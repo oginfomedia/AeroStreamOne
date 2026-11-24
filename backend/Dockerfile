@@ -15,9 +15,13 @@ RUN find ${SERVICE}/src -name 'V*.sql' -exec sed -i -E '/^[\\](un)?restrict /d' 
 RUN --mount=type=cache,target=/root/.m2 mvn -q -B -f ${SERVICE}/pom.xml package -DskipTests \
     && cp ${SERVICE}/target/*.jar /app.jar
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 COPY --from=build /app.jar app.jar
-# 13 JVMs on one machine - cap each one's heap.
-ENV JAVA_TOOL_OPTIONS="-Xms64m -Xmx400m"
+# Lightweight JVM settings for microservices running in constrained environments (VPS or 8GB laptop):
+# - SerialGC: cuts GC memory overhead & eliminates multi-thread GC contention (stops 100% CPU lockups)
+# - TieredStopAtLevel=1: cuts JIT compiler memory & startup CPU spike
+# - Xss256k: reduces thread stack size from default 1MB (saves ~75% thread memory)
+# - Xmx180m / MaxMetaspace: prevents heap/metaspace ballooning (each service stays under ~220MB RSS)
+ENV JAVA_TOOL_OPTIONS="-Xms32m -Xmx180m -Xss256k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxMetaspaceSize=96m"
 ENTRYPOINT ["java", "-jar", "app.jar"]

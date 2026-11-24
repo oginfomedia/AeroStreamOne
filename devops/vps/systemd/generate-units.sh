@@ -56,6 +56,16 @@ for entry in "${SERVICES[@]}"; do
         wants_line="Wants=$after"
     fi
 
+    # Low-memory JVM options to keep total RAM footprint below 4GB across all 13 services:
+    # - SerialGC eliminates multi-threaded GC CPU thrashing (which causes 100% CPU lockups)
+    # - TieredStopAtLevel=1 cuts JIT compiler memory by ~50%
+    # - Xss256k reduces thread stack memory by ~75%
+    # - Xmx180m caps heap (auth & gateway get 220m for higher request throughput)
+    jvm_max="180m"
+    if [ "$name" = "auth-service" ] || [ "$name" = "api-gateway" ]; then
+        jvm_max="220m"
+    fi
+
     cat > "$unit_file" <<EOF
 [Unit]
 Description=Aerospace-ERP - ${name} (port ${port})
@@ -68,10 +78,7 @@ User=${RUN_USER}
 Group=${RUN_USER}
 WorkingDirectory=${svc_dir}
 EnvironmentFile=${ENV_FILE}
-# Runs the pre-built jar directly (produced by deploy.sh's `mvn package`) — NOT
-# `mvn spring-boot:run`, which recompiles/re-resolves on every start and expects
-# full source + a local Maven cache, neither appropriate for a running service.
-ExecStart=/usr/bin/java -jar ${svc_dir}/target/*.jar
+ExecStart=/usr/bin/java -Xms32m -Xmx${jvm_max} -Xss256k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxMetaspaceSize=96m -jar ${svc_dir}/target/*.jar
 Restart=on-failure
 RestartSec=5
 # A crash-looping service still gets 5 tries before systemd gives up entirely —

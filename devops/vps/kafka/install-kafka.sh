@@ -96,6 +96,8 @@ After=network.target
 [Service]
 Type=simple
 User=${RUN_USER}
+Environment="KAFKA_HEAP_OPTS=-Xms32m -Xmx64m"
+Environment="KAFKA_JVM_PERFORMANCE_OPTS=-XX:+UseSerialGC"
 ExecStart=${INSTALL_DIR}/bin/zookeeper-server-start.sh ${INSTALL_DIR}/config/zookeeper.properties
 ExecStop=${INSTALL_DIR}/bin/zookeeper-server-stop.sh
 Restart=on-failure
@@ -114,7 +116,8 @@ After=zookeeper.service network.target
 [Service]
 Type=simple
 User=${RUN_USER}
-Environment="KAFKA_HEAP_OPTS=-Xmx512M -Xms512M"
+Environment="KAFKA_HEAP_OPTS=-Xms64m -Xmx256m"
+Environment="KAFKA_JVM_PERFORMANCE_OPTS=-XX:+UseSerialGC"
 Environment="KAFKA_OPTS=-Djava.security.auth.login.config=${JAAS_FILE}"
 ExecStart=${INSTALL_DIR}/bin/kafka-server-start.sh ${INSTALL_DIR}/config/server.properties
 ExecStop=${INSTALL_DIR}/bin/kafka-server-stop.sh

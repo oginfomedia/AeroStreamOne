@@ -4,6 +4,15 @@ name: aerospace-erp
 
 x-service: &service
   restart: unless-stopped
+  deploy:
+    resources:
+      limits:
+        memory: 260M
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
   depends_on:
     postgres: {condition: service_healthy}
     kafka: {condition: service_healthy}
@@ -40,17 +49,37 @@ services:
       - ./devops/docker/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     ports:
       - "5433:5432"   # 5433 so it does not clash with a Postgres installed on the host
+    deploy:
+      resources:
+        limits:
+          memory: 256M
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
     restart: unless-stopped
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
+      KAFKA_HEAP_OPTS: "-Xms32m -Xmx64m"
+      KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseSerialGC"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
@@ -67,21 +96,45 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+      KAFKA_JVM_PERFORMANCE_OPTS: "-XX:+UseSerialGC"
+    deploy:
+      resources:
+        limits:
+          memory: 450M
     healthcheck:
       test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29092 --list"]
       interval: 10s
       timeout: 10s
       retries: 20
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   service-registry:
     build: {context: ./backend, args: {SERVICE: service-registry}}
     restart: unless-stopped
     ports:
       - "8761:8761"
+    deploy:
+      resources:
+        limits:
+          memory: 220M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   auth-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: auth-service}}
+    deploy:
+      resources:
+        limits:
+          memory: 320M
     environment:
       <<: *service-env
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
@@ -183,16 +236,34 @@ services:
     restart: unless-stopped
     depends_on:
       - service-registry
+    deploy:
+      resources:
+        limits:
+          memory: 320M
     environment:
       <<: *service-env
     ports:
       - "8089:8089"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   frontend:
     build: ./frontend/web-app
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 64M
     ports:
       - "3000:80"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   pgdata:
