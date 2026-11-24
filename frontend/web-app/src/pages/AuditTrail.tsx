@@ -38,12 +38,12 @@ const AuditTrail: React.FC = () => {
     setLoading(true);
     try {
       const [invRes, procRes, qaRes, orderRes, productionRes, productionResourceRes] = await Promise.allSettled([
-        api.get<AuditLogEntry[]>('http://localhost:8081/api/audit-log'),
+        api.get<AuditLogEntry[]>('/audit-log'),
         procurementApi.get<AuditLogEntry[]>('/audit-log'),
-        qaApi.get<AuditLogEntry[]>('http://localhost:8082/api/audit-log'),
-        workOrderApi.get<AuditLogEntry[]>('http://localhost:8084/api/audit-log'),
-        productionApi.get<AuditLogEntry[]>('http://localhost:8085/api/audit-log'),
-        productionResourceApi.get<AuditLogEntry[]>('http://localhost:8090/api/audit-log')
+        qaApi.get<AuditLogEntry[]>('/audit-log'),
+        workOrderApi.get<AuditLogEntry[]>('/audit-log'),
+        productionApi.get<AuditLogEntry[]>('/audit-log'),
+        productionResourceApi.get<AuditLogEntry[]>('/audit-log')
       ]);
 
       const invRows: AuditLogRow[] =
@@ -179,3 +179,4 @@ const AuditTrail: React.FC = () => {
 };
 
 export default AuditTrail;
+

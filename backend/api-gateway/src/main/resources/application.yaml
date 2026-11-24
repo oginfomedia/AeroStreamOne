@@ -28,9 +28,8 @@ spring:
       globalcors:
         cors-configurations:
           '[/**]':
-            allowed-origins:
-              - "http://localhost:3000"
-              - "http://localhost:3001"
+            allowed-origin-patterns:
+              - "*"
             allowed-methods:
               - "GET"
               - "POST"
