@@ -37,4 +37,8 @@ public class SupplierRequest {
     private String certifyingBody;
     private java.time.LocalDate certificationExpiryDate;
 
+    private String cageCode;
+    private String iso9001Status;
+    private java.time.LocalDate iso9001ExpiryDate;
+
 }

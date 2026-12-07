@@ -25,6 +25,9 @@ export interface Supplier {
   certificateNumber?: string | null;
   certifyingBody?: string | null;
   certificationExpiryDate?: string | null; // ISO date, e.g. "2027-03-15"
+  cageCode?: string | null;
+  iso9001Status?: string | null;
+  iso9001ExpiryDate?: string | null;
   active: boolean;
   confirmationStatus: 'PENDING' | 'CONFIRMED' | 'REJECTED';
   confirmationRemarks?: string | null;
@@ -52,6 +55,9 @@ export interface SupplierRequest {
   certificateNumber?: string;
   certifyingBody?: string;
   certificationExpiryDate?: string;
+  cageCode?: string;
+  iso9001Status?: string;
+  iso9001ExpiryDate?: string;
 }
 
 export interface POLineItemDTO {
@@ -299,7 +305,7 @@ export interface ApprovalMatrixRequest {
   escalationToRole?: string | null;
 }
 
-export type PRStatus = 'DRAFT' | 'RFQ_SENT' | 'QUOTES_RECEIVED' | 'SUPPLIER_SELECTED' | 'PO_RAISED' | 'CANCELLED';
+export type PRStatus = 'PENDING_APPROVAL' | 'DRAFT' | 'RFQ_SENT' | 'QUOTES_RECEIVED' | 'SUPPLIER_SELECTED' | 'PO_RAISED' | 'CANCELLED';
 export type PRSourceType = 'WORK_ORDER_SHORTAGE' | 'STOCK_LOW' | 'MANUAL';
 export type RfqStatus = 'OPEN' | 'AWARDED' | 'CANCELLED';
 export type QuotationStatus = 'SUBMITTED' | 'SELECTED' | 'REJECTED';

@@ -31,6 +31,9 @@ const emptyForm = {
   certificateNumber: '',
   certifyingBody: '',
   certificationExpiryDate: '',
+  cageCode: '',
+  iso9001Status: '',
+  iso9001ExpiryDate: '',
 };
 
 const ProcurementSuppliers = () => {
@@ -108,6 +111,9 @@ const ProcurementSuppliers = () => {
       certificateNumber: supplier.certificateNumber || '',
       certifyingBody: supplier.certifyingBody || '',
       certificationExpiryDate: supplier.certificationExpiryDate || '',
+      cageCode: supplier.cageCode || '',
+      iso9001Status: supplier.iso9001Status || '',
+      iso9001ExpiryDate: supplier.iso9001ExpiryDate || '',
     });
     setShowModal(true);
   };
@@ -134,6 +140,9 @@ const ProcurementSuppliers = () => {
       certificateNumber: form.certificateNumber || undefined,
       certifyingBody: form.certifyingBody || undefined,
       certificationExpiryDate: form.certificationExpiryDate || undefined,
+      cageCode: form.cageCode || undefined,
+      iso9001Status: form.iso9001Status || undefined,
+      iso9001ExpiryDate: form.iso9001ExpiryDate || undefined,
     };
 
     try {
@@ -314,6 +323,11 @@ const ProcurementSuppliers = () => {
                     <span className="px-2 py-1 bg-slate-100 text-slate-600 font-mono text-xs rounded-md border border-slate-200">
                       {supplier.vendorCode}
                     </span>
+                    {supplier.cageCode && (
+                      <div className="text-[10px] font-mono font-bold text-indigo-600 mt-1">
+                        CAGE: {supplier.cageCode}
+                      </div>
+                    )}
                   </td>
                   <td className="px-6 py-4">
                     <div className="text-slate-900">{supplier.email}</div>
@@ -334,6 +348,17 @@ const ProcurementSuppliers = () => {
                         if (daysLeft <= 30) return <span className="px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full bg-amber-100 text-amber-700">Expires in {daysLeft}d</span>;
                         return null;
                       })()}
+                      {supplier.iso9001Status && (
+                        <span className={`px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full ${
+                          supplier.iso9001Status === 'EXPIRED' || (supplier.iso9001ExpiryDate && new Date(supplier.iso9001ExpiryDate) < new Date())
+                            ? 'bg-red-100 text-red-700'
+                            : supplier.iso9001Status === 'CERTIFIED'
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}>
+                          ISO 9001: {supplier.iso9001Status === 'NOT_APPLICABLE' ? 'N/A' : supplier.iso9001Status}
+                        </span>
+                      )}
                       {!supplier.active && (
                         <span className="px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full bg-slate-200 text-slate-600">
                           INACTIVE
@@ -619,6 +644,29 @@ const ProcurementSuppliers = () => {
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1.5">Expires On</label>
                   <input type="date" value={form.certificationExpiryDate} onChange={e => setForm({ ...form, certificationExpiryDate: e.target.value })}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">CAGE Code</label>
+                  <input type="text" maxLength={10} value={form.cageCode} onChange={e => setForm({ ...form, cageCode: e.target.value.toUpperCase() })}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono"
+                    placeholder="1A2B3" />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">ISO 9001 Status</label>
+                  <select value={form.iso9001Status} onChange={e => setForm({ ...form, iso9001Status: e.target.value })}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
+                    <option value="">— Not set —</option>
+                    <option value="CERTIFIED">CERTIFIED</option>
+                    <option value="EXPIRED">EXPIRED</option>
+                    <option value="NOT_APPLICABLE">N/A</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1.5">ISO 9001 Expiry</label>
+                  <input type="date" value={form.iso9001ExpiryDate} onChange={e => setForm({ ...form, iso9001ExpiryDate: e.target.value })}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all" />
                 </div>
               </div>

@@ -30,6 +30,9 @@ public class SupplierMapper {
                 .certificateNumber(dto.getCertificateNumber())
                 .certifyingBody(dto.getCertifyingBody())
                 .certificationExpiryDate(dto.getCertificationExpiryDate())
+                .cageCode(dto.getCageCode())
+                .iso9001Status(dto.getIso9001Status())
+                .iso9001ExpiryDate(dto.getIso9001ExpiryDate())
                 .build();
     }
 
@@ -54,5 +57,8 @@ public class SupplierMapper {
         supplier.setCertificateNumber(dto.getCertificateNumber());
         supplier.setCertifyingBody(dto.getCertifyingBody());
         supplier.setCertificationExpiryDate(dto.getCertificationExpiryDate());
+        supplier.setCageCode(dto.getCageCode());
+        supplier.setIso9001Status(dto.getIso9001Status());
+        supplier.setIso9001ExpiryDate(dto.getIso9001ExpiryDate());
     }
 }

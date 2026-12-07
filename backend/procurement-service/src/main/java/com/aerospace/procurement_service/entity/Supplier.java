@@ -8,6 +8,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -50,9 +51,19 @@ public class Supplier {
 
     private String rating; // e.g., "A", "B", "C" based on performance
 
-    private String certificateNumber;      // e.g. "AS9100D-4471"
-    private String certifyingBody;          // e.g. "NADCAP", "AS9100", "ISO 9001"
+    private String certificateNumber; // e.g. "AS9100D-4471"
+    private String certifyingBody; // e.g. "NADCAP", "AS9100", "ISO 9001"
     private java.time.LocalDate certificationExpiryDate;
+
+    // ASL Aerospace verification fields (Step 1)
+    @Column(name = "cage_code")
+    private String cageCode;                 // 5-char NATO/Defense CAGE Code (e.g. "1A2B3")
+
+    @Column(name = "iso9001_status")
+    private String iso9001Status;            // e.g. "CERTIFIED", "EXPIRED", "NOT_APPLICABLE"
+
+    @Column(name = "iso9001_expiry_date")
+    private LocalDate iso9001ExpiryDate;
 
     // Soft delete (ARC-BR-003 pattern) — deactivated suppliers stay for history/audit
     // but are blocked from new POs

@@ -79,13 +79,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         // 1. Fetch the supplier. (If not found, it throws our custom exception)
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
 
-        // Aerospace Business Rule: Is the supplier certified?
-        if (!"CERTIFIED".equalsIgnoreCase(supplier.getCertificationStatus())) {
-            throw new IllegalStateException("Cannot create PO for an uncertified supplier!");
-        }
-        if (!supplier.isActive()) {
-            throw new IllegalStateException("Cannot create PO for a deactivated supplier!");
-        }
+        // Aerospace Business Rule: Verify supplier ASL compliance & valid certifications
+        validateSupplierAslCompliance(supplier);
 
         // 2. Map the request to an Entity
         PurchaseOrder po = poMapper.toEntity(request);
@@ -214,6 +209,9 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException("Only a DRAFT PO can be submitted for approval (current: " + po.getStatus() + ").");
         }
 
+        // Re-verify ASL compliance at submission time in case certification expired while PO was in DRAFT
+        validateSupplierAslCompliance(po.getSupplier());
+
         // Only bump the version on a RESUBMISSION (i.e. a prior chain already exists for this PO —
         // it was rejected). The very first submission keeps the PO's initial documentVersion (1).
         boolean hasPriorSubmission = !approvalEngine.getHistory(MODULE, id).isEmpty();
@@ -298,12 +296,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         }
 
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
-        if (!"CERTIFIED".equalsIgnoreCase(supplier.getCertificationStatus())) {
-            throw new IllegalStateException("Cannot assign an uncertified supplier to this PO!");
-        }
-        if (!supplier.isActive()) {
-            throw new IllegalStateException("Cannot assign a deactivated supplier to this PO!");
-        }
+        validateSupplierAslCompliance(supplier);
 
         po.setSupplier(supplier);
         po.setDeliveryDate(request.getDeliveryDate());
@@ -663,5 +656,36 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 .filter(po -> !NOT_YET_SENT.contains(po.getStatus()))
                 .map(poMapper::toDTO)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * Enforces AS9100 / ISO 9001 Approved Supplier List (ASL) compliance before creating,
+     * updating, or submitting a Purchase Order. Blocks uncertified, deactivated, or
+     * certification-expired suppliers.
+     *
+     * A missing expiry date is treated as "not tracked" (allowed) rather than "expired", so
+     * suppliers created before expiry dates were recorded are not suddenly locked out of POs.
+     */
+    private void validateSupplierAslCompliance(Supplier supplier) {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        if (!"CERTIFIED".equalsIgnoreCase(supplier.getCertificationStatus())) {
+            throw new IllegalStateException("ASL Block: Cannot create/submit PO for an uncertified supplier ("
+                    + supplier.getVendorCode() + ").");
+        }
+        if (!supplier.isActive()) {
+            throw new IllegalStateException("ASL Block: Cannot create/submit PO for a deactivated supplier ("
+                    + supplier.getVendorCode() + ").");
+        }
+        if (supplier.getCertificationExpiryDate() != null
+                && supplier.getCertificationExpiryDate().isBefore(today)) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " AS9100 certification expired on " + supplier.getCertificationExpiryDate() + ".");
+        }
+        if ("EXPIRED".equalsIgnoreCase(supplier.getIso9001Status())
+                || (supplier.getIso9001ExpiryDate() != null
+                    && supplier.getIso9001ExpiryDate().isBefore(today))) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " ISO 9001 certification is expired.");
+        }
     }
 }
