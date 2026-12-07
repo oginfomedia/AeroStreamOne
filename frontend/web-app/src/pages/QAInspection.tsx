@@ -10,6 +10,19 @@ import toast from 'react-hot-toast';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { CertificateOfConformanceDocument } from '../components/CertificateOfConformanceDocument';
 import { CertificateOfConformance } from '../types/qa';
+import { useAuth } from '../context/AuthContext';
+import { authApi } from '../api/authAxios';
+import { personLabel } from '../utils/personLabel';
+
+// Operator proven by auth-service (login or badge scan + password). The token is
+// valid 5 minutes and only for the batch it was issued for.
+interface VerifiedOperator {
+  username: string;
+  fullName: string | null;
+  badgeNumber: string | null;
+  token: string;
+  expiresAt: number; // epoch ms
+}
 
 // This page talks to TWO services:
 // api      → inventory-service (localhost:8081) — fetch PENDING_QA batches
@@ -31,6 +44,11 @@ interface PendingBatch {
 }
 
 const QAInspection = () => {
+  // The QA signature is the logged-in user — the backend overwrites inspectorName with the
+  // JWT identity anyway, so the UI shows it read-only instead of a free-text box.
+  const { user } = useAuth();
+  const currentInspector = user?.username || '';  // unique ID — used for comparisons
+  const currentInspectorLabel = personLabel(user?.fullName, user?.username);
   const [pendingBatches, setPendingBatches] = useState<PendingBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PendingBatch | null>(null);
@@ -38,6 +56,22 @@ const QAInspection = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [printCoc, setPrintCoc] = useState<CertificateOfConformance | null>(null);
+  const [showQaSignOffModal, setShowQaSignOffModal] = useState(false);
+
+  // Operator sign-off (step 1 of dual sign-off)
+  const [opMode, setOpMode] = useState<'login' | 'badge'>('badge');
+  const [opUsername, setOpUsername] = useState('');
+  const [opBadge, setOpBadge] = useState('');
+  const [opPassword, setOpPassword] = useState('');
+  const [opVerifying, setOpVerifying] = useState(false);
+  const [verifiedOperator, setVerifiedOperator] = useState<VerifiedOperator | null>(null);
+
+  const resetOperatorSignOff = () => {
+    setVerifiedOperator(null);
+    setOpUsername('');
+    setOpBadge('');
+    setOpPassword('');
+  };
 
   const [equipmentList, setEquipmentList] = useState<{ id: number; assetTag: string; name: string; overdue: boolean }[]>([]);
 
@@ -53,10 +87,13 @@ const QAInspection = () => {
     inspectorName: '',
     location: '',
     equipmentAssetTag: '',
+    operatorName: '',
+    operatorStampCode: '',
+    qaBadgeNumber: '',
   });
 
   // Fetch all parts and flatten every PENDING_QA batch across all of them
-  const fetchPending = async () => {
+  const fetchPending = async (): Promise<PendingBatch[]> => {
     setLoading(true);
     try {
       const res = await api.get<ApiResponse<Part[]>>('/inventory');
@@ -67,8 +104,10 @@ const QAInspection = () => {
           .forEach(balance => pending.push({ part, balance }));
       });
       setPendingBatches(pending);
+      return pending;
     } catch {
       toast.error('Failed to fetch pending batches.');
+      return [];
     } finally {
       setLoading(false);
     }
@@ -84,6 +123,7 @@ const QAInspection = () => {
   // When user clicks a pending batch — populate form and fetch this part's QA history
   const handleSelectBatch = async (entry: PendingBatch) => {
     setSelected(entry);
+    resetOperatorSignOff(); // a sign-off is only valid for the batch it was given for
     setForm({
       partId: entry.part.id,
       batchNumber: entry.balance.batchNumber,
@@ -95,9 +135,12 @@ const QAInspection = () => {
       criteria: '',
       remarks: '',
       certificateNumber: '',
-      inspectorName: '',
+      inspectorName: currentInspector,
       location: entry.balance.location || '',
       equipmentAssetTag: '',
+      operatorName: '',
+      operatorStampCode: '',
+      qaBadgeNumber: '',
     });
 
     // Fetch inspection history for this part from qa-service
@@ -114,7 +157,52 @@ const QAInspection = () => {
     }
   };
 
-  // Submit QA decision → qa-service → Kafka → inventory auto-updates
+  // Operator proves identity with THEIR OWN password (typed username, or scanned badge).
+  // auth-service checks it and returns a short-lived co-sign token for this exact batch.
+  const verifyOperator = async () => {
+    if (!selected) return;
+    const id = opMode === 'badge' ? opBadge.trim() : opUsername.trim();
+    if (!id || !opPassword) {
+      toast.error(opMode === 'badge' ? 'Scan the operator badge and enter their password.' : 'Enter the operator username and password.');
+      return;
+    }
+    setOpVerifying(true);
+    try {
+      const res = await authApi.post<{ signOffToken: string; username: string; fullName: string | null; badgeNumber: string | null; expiresAt: string }>(
+        '/cosign',
+        {
+          ...(opMode === 'badge' ? { badgeNumber: id } : { username: id }),
+          password: opPassword,
+          partId: form.partId,
+          batchNumber: form.batchNumber,
+        }
+      );
+      const parsed = Date.parse(res.data.expiresAt);
+      const op: VerifiedOperator = {
+        username: res.data.username,
+        fullName: res.data.fullName,
+        badgeNumber: res.data.badgeNumber,
+        token: res.data.signOffToken,
+        expiresAt: Number.isNaN(parsed) ? Date.now() + 5 * 60 * 1000 : parsed,
+      };
+      setVerifiedOperator(op);
+      setForm(f => ({
+        ...f,
+        operatorName: personLabel(op.fullName, op.username),
+        operatorStampCode: f.operatorStampCode || op.badgeNumber || '',
+      }));
+      toast.success(`Operator verified: ${personLabel(op.fullName, op.username)}`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Operator verification failed.');
+    } finally {
+      setOpPassword(''); // never keep the operator's password around
+      setOpVerifying(false);
+    }
+  };
+
+  const operatorSignOffValid = () => !!verifiedOperator && verifiedOperator.expiresAt > Date.now();
+
+  // Step 1: Validate form & open Secondary QA Buy-Off modal if approving any qty
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.remarks.trim()) {
@@ -126,13 +214,53 @@ const QAInspection = () => {
       return;
     }
 
+    if (form.approvedQty > 0) {
+      if (!verifiedOperator) {
+        toast.error('Operator must verify first (login or badge scan) before QA Buy-Off.');
+        return;
+      }
+      if (!operatorSignOffValid()) {
+        resetOperatorSignOff();
+        toast.error('Operator sign-off expired (5 minutes). Please verify the operator again.');
+        return;
+      }
+      if (!form.operatorStampCode?.trim()) {
+        toast.error('Operator Stamp Code is required (scan the badge or enter the stamp).');
+        return;
+      }
+      setShowQaSignOffModal(true);
+      return;
+    }
+
+    // Pure rejection does not require QA dual release buy-off
+    await executeSubmit();
+  };
+
+  // Step 2: Submit QA decision → qa-service → Kafka → inventory auto-updates
+  const executeSubmit = async () => {
+    if (form.approvedQty > 0) {
+      if (!currentInspector || !form.qaBadgeNumber?.trim()) {
+        toast.error('QA Badge Number is mandatory (and you must be logged in).');
+        return;
+      }
+      if (verifiedOperator?.username.trim().toLowerCase() === currentInspector.trim().toLowerCase()) {
+        toast.error('AS9100 Rule: Operator and QA Inspector must be two different individuals.');
+        return;
+      }
+    }
+
     const isPartial = form.approvedQty > 0 && form.rejectedQty > 0;
     const isApproved = form.rejectedQty === 0;
 
+    setShowQaSignOffModal(false);
     setSubmitting(true);
     try {
       await toast.promise(
-        qaApi.post<ApiResponse<InspectionReport>>('/qa/inspect', form),
+        qaApi.post<ApiResponse<InspectionReport>>('/qa/inspect', {
+          ...form,
+          inspectorName: currentInspector,
+          operatorSignOffToken: verifiedOperator?.token,
+        }),
         {
           loading: 'Processing QA decision for GRN batch...',
           success: (res) =>
@@ -145,11 +273,12 @@ const QAInspection = () => {
         }
       );
 
-      // Refresh pending list and history after decision
-      await fetchPending();
+      // Refresh pending list and history after decision. Use the list fetchPending
+      // RETURNS — `pendingBatches` state still holds the old (pre-decision) list here.
+      const freshPending = await fetchPending();
 
       // If the batch we had selected is no longer pending, clear the selection
-      const stillPending = pendingBatches.find(
+      const stillPending = freshPending.find(
         p => p.part.id === selected?.part.id && p.balance.batchNumber === selected?.balance.batchNumber
       );
       if (!stillPending) {
@@ -399,6 +528,90 @@ const QAInspection = () => {
                   />
                 </div>
 
+                {/* Dual Sign-Off: Step 1 — Operator verifies with their OWN login or badge scan */}
+                <div className="p-3 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
+                      <User size={10} /> Operator Sign-Off {form.approvedQty > 0 ? '*' : '(optional for rejection)'}
+                    </span>
+                    {!verifiedOperator && (
+                      <div className="flex bg-white rounded-lg border border-slate-200 p-0.5 text-[10px] font-black">
+                        {(['badge', 'login'] as const).map(m => (
+                          <button key={m} type="button" onClick={() => setOpMode(m)}
+                            className={`px-2.5 py-1 rounded-md ${opMode === m ? 'bg-blue-600 text-white' : 'text-slate-500'}`}>
+                            {m === 'badge' ? 'SCAN BADGE' : 'LOGIN'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {verifiedOperator ? (
+                    <div className="flex items-center justify-between p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl">
+                      <span className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 size={14} /> Verified: {personLabel(verifiedOperator.fullName, verifiedOperator.username)}
+                        {verifiedOperator.badgeNumber && <span className="font-mono">({verifiedOperator.badgeNumber})</span>}
+                        <span className="text-emerald-600/70 font-medium">
+                          · valid until {new Date(verifiedOperator.expiresAt).toLocaleTimeString()}
+                        </span>
+                      </span>
+                      <button type="button" onClick={() => { resetOperatorSignOff(); setForm(f => ({ ...f, operatorName: '', operatorStampCode: '' })); }}
+                        className="text-[10px] font-black text-slate-500 hover:text-red-600">
+                        CHANGE
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-[1fr_1fr_auto] gap-2"
+                      // Enter inside these fields verifies the operator instead of submitting the inspection form
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); verifyOperator(); } }}>
+                      {opMode === 'badge' ? (
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          placeholder="Scan operator badge..."
+                          value={opBadge}
+                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none text-sm font-mono focus:border-blue-500"
+                          onChange={e => setOpBadge(e.target.value.toUpperCase())}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          autoComplete="off"
+                          placeholder="Operator username"
+                          value={opUsername}
+                          className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none text-sm focus:border-blue-500"
+                          onChange={e => setOpUsername(e.target.value)}
+                        />
+                      )}
+                      <input
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Operator password"
+                        value={opPassword}
+                        className="w-full px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none text-sm focus:border-blue-500"
+                        onChange={e => setOpPassword(e.target.value)}
+                      />
+                      <button type="button" onClick={verifyOperator} disabled={opVerifying}
+                        className="px-3 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-black rounded-xl disabled:opacity-60">
+                        {opVerifying ? <Loader2 size={14} className="animate-spin" /> : 'Verify Operator'}
+                      </button>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-xs font-bold text-slate-600 uppercase mb-1.5 block tracking-wider">
+                      Operator Stamp Code {form.approvedQty > 0 ? '*' : ''}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="OP-STAMP-104"
+                      value={form.operatorStampCode || ''}
+                      className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm font-mono"
+                      onChange={e => setForm({ ...form, operatorStampCode: e.target.value.toUpperCase() })}
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
@@ -418,10 +631,10 @@ const QAInspection = () => {
                     </label>
                     <input
                       type="text"
-                      placeholder="Inspector name"
-                      value={form.inspectorName}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm"
-                      onChange={e => setForm({ ...form, inspectorName: e.target.value })}
+                      readOnly
+                      title="QA sign-off is recorded as the logged-in user"
+                      value={currentInspectorLabel}
+                      className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl outline-none text-sm text-slate-600 cursor-not-allowed"
                     />
                   </div>
                   <div>
@@ -530,7 +743,9 @@ const QAInspection = () => {
                       <p className="text-xs text-slate-600 font-medium italic">{report.remarks}</p>
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-[10px] text-slate-400 font-bold">
-                          {report.inspectorName || 'Unknown Inspector'}
+                          {report.operatorName && `Op: ${personLabel(report.operatorName, report.operatorUsername)} [${report.operatorStampCode}] · `}
+                          QA: {personLabel(report.inspectorName, report.inspectorUsername)}
+                          {report.qaBadgeNumber && ` (${report.qaBadgeNumber})`}
                           {report.certificateNumber && ` · ${report.certificateNumber}`}
                         </span>
                         <span className="text-[10px] text-slate-400 font-bold">
@@ -549,6 +764,61 @@ const QAInspection = () => {
         documentNumber={printCoc?.cocNumber || ''} plain onClose={() => setPrintCoc(null)}>
         {printCoc && <CertificateOfConformanceDocument coc={printCoc} />}
       </ReceiptModal>
+
+      {/* AS9100 Dual Buy-Off Confirmation Modal */}
+      {showQaSignOffModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center gap-2 text-emerald-700">
+              <ShieldCheck size={20} />
+              <h2 className="text-lg font-black text-slate-900">AS9100 Dual Buy-Off Stamp</h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Operator Sign-Off: <b>{form.operatorName}</b> (<span className="font-mono">{form.operatorStampCode}</span>).
+              <br />
+              To release <b>{form.approvedQty}</b> unit(s) to APPROVED stock, the independent QA Inspector (you) must confirm with your badge number:
+            </p>
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">QA Inspector (logged-in user)</label>
+                <input
+                  type="text"
+                  readOnly
+                  value={currentInspectorLabel}
+                  className="w-full px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600 cursor-not-allowed"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">QA Stamp / Badge Number *</label>
+                <input
+                  type="text"
+                  placeholder="QA-BADGE-88"
+                  value={form.qaBadgeNumber || ''}
+                  onChange={e => setForm({ ...form, qaBadgeNumber: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowQaSignOffModal(false)}
+                className="px-4 py-2 text-sm font-bold text-slate-500 hover:bg-slate-100 rounded-xl"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeSubmit}
+                disabled={submitting}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black rounded-xl disabled:opacity-60"
+              >
+                Verify QA Stamp &amp; Approve
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

@@ -28,7 +28,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         try {
             String jwt = parseJwt(request);
-            if (jwt != null && jwtService.validateToken(jwt)) {
+            // An operator co-sign token (purpose claim set) is NOT a login session — never
+            // authenticate a request with it, or it would grant the operator's DB roles here.
+            if (jwt != null && jwtService.validateToken(jwt)
+                    && jwtService.getAllClaimsFromToken(jwt).get("purpose") == null) {
                 String username = jwtService.getUsernameFromToken(jwt);
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
                 UsernamePasswordAuthenticationToken authentication =

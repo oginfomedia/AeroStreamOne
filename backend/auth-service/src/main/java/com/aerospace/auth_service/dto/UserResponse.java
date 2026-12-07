@@ -17,5 +17,7 @@ public class UserResponse {
     private String email;
     private Set<String> roles;
     private Boolean enabled;
+    private String badgeNumber;
+    private String fullName;
     private LocalDateTime createdAt;
 }

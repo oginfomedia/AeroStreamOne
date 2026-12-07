@@ -23,6 +23,9 @@ public class AdminCreateUserRequest {
     @Email(message = "Email must be valid")
     private String email;
 
+    @Size(max = 150, message = "Full name must be at most 150 characters")
+    private String fullName; // optional
+
     @NotEmpty(message = "At least one role is required")
     private Set<String> roles;
 }

@@ -40,4 +40,19 @@ public class InspectionRequestDTO {
     private String certificateNumber;  // e.g. "CERT-2024-00123"
     private String inspectorName;
     private String location;           // needed so inventory knows which bin to update
+    // Dual Buy-Off Credentials
+    private String operatorName;
+    private String operatorStampCode;
+    private String qaBadgeNumber;
+
+    // Operator co-sign token from auth-service (/api/auth/cosign) — proves the operator
+    // logged in or scanned their badge with their own password. The operator's name (and
+    // badge, if no stamp is entered) are taken from this token, never from typed text.
+    private String operatorSignOffToken;
+
+    // SERVER-SET ONLY (anything the client sends is overwritten): the unique login IDs of
+    // the two signers. The *Name fields hold the display (full) name; separation of duties
+    // is checked on these usernames, because two different people can share a full name.
+    private String inspectorUsername;
+    private String operatorUsername;
 }

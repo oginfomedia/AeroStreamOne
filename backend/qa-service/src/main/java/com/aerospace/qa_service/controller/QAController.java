@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -28,7 +29,19 @@ public class QAController {
     @Audited(action = "CREATE", entityType = "Inspection")
     @PostMapping("/inspect")
     public ResponseEntity<ApiResponse<InspectionResponseDTO>> submitDecision(
-            @Valid @RequestBody InspectionRequestDTO dto) {
+            @Valid @RequestBody InspectionRequestDTO dto, Authentication authentication) {
+        // AS9100 dual sign-off: the QA signature is always the logged-in user from the JWT,
+        // never a free-typed name — otherwise one person could sign as both operator and QA
+        // just by typing two different names. The service's separation-of-duties check then
+        // compares the operator against this authenticated identity.
+        // operatorUsername is only ever set from a verified co-sign token in the service.
+        dto.setOperatorUsername(null);
+        dto.setInspectorUsername(null);
+        if (authentication != null && authentication.getName() != null) {
+            String fullName = authentication.getDetails() instanceof String s && !s.isBlank() ? s : null;
+            dto.setInspectorUsername(authentication.getName());
+            dto.setInspectorName(fullName != null ? fullName : authentication.getName());
+        }
         InspectionResponseDTO response = inspectionService.submitDecision(dto);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("QA_DECISION_SUBMITTED", response));

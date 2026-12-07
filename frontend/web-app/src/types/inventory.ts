@@ -147,6 +147,10 @@ export interface InspectionRequest {
   inspectorName?: string;
   location?: string;
   equipmentAssetTag?: string;
+  operatorName?: string;
+  operatorStampCode?: string;
+  qaBadgeNumber?: string;
+  operatorSignOffToken?: string; // from auth-service /cosign — proves operator login/badge scan
 }
 
 // ============================================================
@@ -163,8 +167,15 @@ export interface InspectionReport {
   remarks: string;
   certificateNumber: string | null;
   inspectorName: string | null;
+  inspectorUsername?: string | null;
   inspectedAt: string;
   publishedToInventory: boolean;
+  operatorName?: string | null;
+  operatorUsername?: string | null;
+  operatorStampCode?: string | null;
+  operatorSignedAt?: string | null;
+  qaBadgeNumber?: string | null;
+  qaSignedAt?: string | null;
 }
 
 // ============================================================

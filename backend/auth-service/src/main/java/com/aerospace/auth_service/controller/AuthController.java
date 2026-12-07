@@ -2,11 +2,14 @@ package com.aerospace.auth_service.controller;
 
 import com.aerospace.auth_service.dto.*;
 import com.aerospace.auth_service.service.AuthService;
+import com.aerospace.auth_service.service.OperatorSignOffService;
 import com.aerospace.auth_service.service.PasswordResetService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -16,6 +19,17 @@ public class AuthController {
 
     private final AuthService authService;
     private final PasswordResetService passwordResetService;
+    private final OperatorSignOffService operatorSignOffService;
+
+    // AS9100 dual sign-off: the logged-in QA user's session calls this with the OPERATOR's
+    // credentials (username+password, or scanned badge+password). Returns a 5-minute,
+    // single-batch co-sign token that qa-service verifies when the inspection is submitted.
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','MANAGER','ADMIN')")
+    @PostMapping("/cosign")
+    public ResponseEntity<OperatorCosignResponse> cosign(@Valid @RequestBody OperatorCosignRequest request,
+                                                         Authentication authentication) {
+        return ResponseEntity.ok(operatorSignOffService.cosign(request, authentication.getName()));
+    }
 
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterRequest request) {

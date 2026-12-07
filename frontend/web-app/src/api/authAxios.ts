@@ -42,11 +42,11 @@ export const loginUser = async (credentials:{
     password:string
 }) => {
     const response = await authApi.post('/login', credentials);
-    const { token, refreshToken, username, email, roles } = response.data;
+    const { token, refreshToken, username, email, roles, fullName } = response.data;
     
     // Store both tokens
     tokenStorage.setTokens(token, refreshToken);
-    tokenStorage.setUser({ username, email, roles });
+    tokenStorage.setUser({ username, email, roles, fullName });
     
     return response.data;
 };

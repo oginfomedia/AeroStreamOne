@@ -38,11 +38,38 @@ public class JwtTokenService {
     // Overload used for SUPPLIER logins — bakes supplierId into the token so every
     // downstream service can scope a request without trusting a client-supplied ID.
     public String generateToken(String username, String email, Set<String> roles, Long supplierId) {
+        return generateToken(username, email, roles, supplierId, null);
+    }
+
+    // fullName (optional) lets other services record "who" by real name — e.g. qa-service
+    // stamps it on inspection sign-offs — without calling auth-service.
+    public String generateToken(String username, String email, Set<String> roles, Long supplierId, String fullName) {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("email", email);
         extraClaims.put("roles", roles);
         if (supplierId != null) extraClaims.put("supplierId", supplierId);
+        if (fullName != null && !fullName.isBlank()) extraClaims.put("fullName", fullName);
         return buildToken(extraClaims, username, jwtExpiration);
+    }
+
+    // Short-lived OPERATOR co-sign token for AS9100 dual sign-off. It is NOT a login token:
+    // it carries no roles (so every service's @PreAuthorize rejects it as a bearer token),
+    // a "purpose" claim that qa-service requires, and is bound to the QA user who requested
+    // it and to the exact part + batch being released, so it can't be replayed elsewhere.
+    public static final String OPERATOR_SIGNOFF_PURPOSE = "OPERATOR_SIGNOFF";
+
+    public String generateOperatorSignOffToken(String operatorUsername, String fullName, String badgeNumber,
+                                               String cosignFor, Long partId, String batchNumber,
+                                               long ttlMs) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("purpose", OPERATOR_SIGNOFF_PURPOSE);
+        claims.put("roles", java.util.List.of());
+        claims.put("cosignFor", cosignFor);
+        claims.put("partId", partId);
+        claims.put("batchNumber", batchNumber);
+        if (badgeNumber != null) claims.put("badgeNumber", badgeNumber);
+        if (fullName != null && !fullName.isBlank()) claims.put("fullName", fullName);
+        return buildToken(claims, operatorUsername, ttlMs);
     }
 
     private String buildToken(Map<String, Object> extraClaims, String username, long expiration) {

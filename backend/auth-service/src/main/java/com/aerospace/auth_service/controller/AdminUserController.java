@@ -5,6 +5,8 @@ import com.aerospace.auth_service.dto.UpdateUserRolesRequest;
 import com.aerospace.auth_service.dto.UpdateUserStatusRequest;
 import com.aerospace.auth_service.dto.UserResponse;
 import com.aerospace.auth_service.service.AuthService;
+import com.aerospace.auth_service.service.OperatorSignOffService;
+import com.aerospace.auth_service.dto.UpdateUserProfileRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
@@ -21,6 +23,15 @@ import org.springframework.web.bind.annotation.*;
 public class AdminUserController {
 
     private final AuthService authService;
+    private final OperatorSignOffService operatorSignOffService;
+
+    // Set / change / clear (blank) a user's full name and shop-floor badge number
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/{id}/profile")
+    public ResponseEntity<UserResponse> updateProfile(
+            @PathVariable Long id, @Valid @RequestBody UpdateUserProfileRequest request) {
+        return ResponseEntity.ok(operatorSignOffService.updateProfile(id, request.getFullName(), request.getBadgeNumber()));
+    }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping

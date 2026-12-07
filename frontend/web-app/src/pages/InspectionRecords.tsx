@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
+import { personLabel } from '../utils/personLabel';
 import { Search, CheckCircle2, XCircle, Loader2, Archive } from 'lucide-react';
 import api from '../api/axios';
 import qaApi from '../api/qaAxios';
@@ -156,7 +157,9 @@ const InspectionRecords: React.FC = () => {
                   <p className="text-xs text-slate-600 font-medium italic">{report.remarks}</p>
                   <div className="flex items-center justify-between mt-2">
                     <span className="text-[10px] text-slate-400 font-bold">
-                      {report.inspectorName || 'Unknown Inspector'}
+                      {report.operatorName && `Op: ${personLabel(report.operatorName, report.operatorUsername)} [${report.operatorStampCode}] · `}
+                      QA: {personLabel(report.inspectorName, report.inspectorUsername)}
+                      {report.qaBadgeNumber && ` (${report.qaBadgeNumber})`}
                       {report.certificateNumber && ` · ${report.certificateNumber}`}
                     </span>
                     <span className="text-[10px] text-slate-400 font-bold">

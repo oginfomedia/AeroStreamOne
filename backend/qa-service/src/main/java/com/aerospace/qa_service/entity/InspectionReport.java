@@ -48,7 +48,29 @@ public class InspectionReport {
     private String certificateNumber;
 
     // Who made the decision
-    private String inspectorName;
+    private String inspectorName;           // display name (full name, or username if none)
+
+    @Column(name = "inspector_username")
+    private String inspectorUsername;       // unique login ID of the QA signer
+
+    // Dual Sign-Off: Operator Stamp (Technician) + QA Inspector Badge
+    @Column(name = "operator_name")
+    private String operatorName;            // display name (full name, or username if none)
+
+    @Column(name = "operator_username")
+    private String operatorUsername;        // unique login ID of the verified operator
+
+    @Column(name = "operator_stamp_code")
+    private String operatorStampCode;
+
+    @Column(name = "operator_signed_at")
+    private LocalDateTime operatorSignedAt;
+
+    @Column(name = "qa_badge_number")
+    private String qaBadgeNumber;
+
+    @Column(name = "qa_signed_at")
+    private LocalDateTime qaSignedAt;
 
     // When the inspection happened
     @Column(nullable = false)

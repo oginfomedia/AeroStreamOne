@@ -38,6 +38,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(username, null, authorities);
+                // The user's full name (if any) rides along as the authentication "details",
+                // so controllers can record "Full Name (username)" on sign-offs.
+                authentication.setDetails(jwtUtil.extractFullName(token));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
         } catch (Exception e) {

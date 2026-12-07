@@ -36,6 +36,15 @@ public class User {
     //same denormalized ID convention used everywhere else in this repo.
     private Long supplierId;
 
+    // Person's real name, shown on QA sign-offs / certificates as "Full Name (username)"
+    @Column(name = "full_name", length = 150)
+    private String fullName;
+
+    // Shop-floor ID badge (barcode/RFID value). Lets an operator co-sign a QA release by
+    // scanning their badge instead of typing a username. Stored upper-cased; unique.
+    @Column(name = "badge_number", unique = true, length = 64)
+    private String badgeNumber;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 

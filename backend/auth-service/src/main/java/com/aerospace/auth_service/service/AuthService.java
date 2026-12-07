@@ -73,6 +73,8 @@ public class AuthService {
                 .email(savedUser.getEmail())
                 .roles(savedUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                 .enabled(savedUser.getEnabled())
+                .badgeNumber(savedUser.getBadgeNumber())
+                .fullName(savedUser.getFullName())
                 .createdAt(savedUser.getCreatedAt())
                 .build();
     }
@@ -106,7 +108,8 @@ public class AuthService {
                 .map(Role::getName)
                 .collect(Collectors.toSet());
 
-        String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames, user.getSupplierId());
+        String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames,
+                user.getSupplierId(), user.getFullName());
         String refreshToken = createRefreshToken(user, LocalDateTime.now());
         log.info("🔐 User logged in: {} with roles: {}", user.getUsername(), roleNames);
 
@@ -115,6 +118,7 @@ public class AuthService {
                 .refreshToken(refreshToken)
                 .username(user.getUsername())
                 .email(user.getEmail())
+                .fullName(user.getFullName())
                 .roles(roleNames)
                 .build();
     }
@@ -151,7 +155,10 @@ public class AuthService {
         storedToken.setRevoked(true);
         refreshTokenRepository.save(storedToken);
 
-        String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames);
+        // Same claims as login — this used to omit supplierId, so a supplier-portal session
+        // lost its supplier scoping after its first token refresh.
+        String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames,
+                user.getSupplierId(), user.getFullName());
         String refreshToken = createRefreshToken(user, sessionStartAt);
 
         return AuthResponse.builder()
@@ -159,6 +166,7 @@ public class AuthService {
                 .refreshToken(refreshToken)
                 .username(user.getUsername())
                 .email(user.getEmail())
+                .fullName(user.getFullName())
                 .roles(roleNames)
                 .build();
     }
@@ -174,7 +182,9 @@ public class AuthService {
     private static final int MAX_FAILED_LOGIN_ATTEMPTS = 5;
     private static final long ACCOUNT_LOCK_MINUTES = 15;
 
-    private void registerFailedLogin(User user) {
+    // Package-private so OperatorSignOffService applies the SAME lockout to operator
+    // co-sign attempts — otherwise the co-sign endpoint would be a way to guess passwords.
+    void registerFailedLogin(User user) {
         int attempts = user.getFailedLoginAttempts() == null ? 0 : user.getFailedLoginAttempts();
         attempts++;
         if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
@@ -252,6 +262,8 @@ public class AuthService {
                 .username(request.getUsername())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .email(request.getEmail())
+                .fullName(request.getFullName() == null || request.getFullName().isBlank()
+                        ? null : request.getFullName().trim())
                 .roles(roles)
                 .enabled(true)
                 .build();
@@ -266,6 +278,8 @@ public class AuthService {
                 .email(savedUser.getEmail())
                 .roles(savedUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
                 .enabled(savedUser.getEnabled())
+                .badgeNumber(savedUser.getBadgeNumber())
+                .fullName(savedUser.getFullName())
                 .createdAt(savedUser.getCreatedAt())
                 .build();
     }
@@ -275,7 +289,7 @@ public class AuthService {
                 .map(u -> UserResponse.builder()
                         .id(u.getId()).username(u.getUsername()).email(u.getEmail())
                         .roles(u.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                        .enabled(u.getEnabled()).createdAt(u.getCreatedAt())
+                        .enabled(u.getEnabled()).badgeNumber(u.getBadgeNumber()).fullName(u.getFullName()).createdAt(u.getCreatedAt())
                         .build())
                 .toList();
     }
@@ -289,7 +303,7 @@ public class AuthService {
         return UserResponse.builder()
                 .id(saved.getId()).username(saved.getUsername()).email(saved.getEmail())
                 .roles(saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(saved.getEnabled()).createdAt(saved.getCreatedAt())
+                .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber()).fullName(saved.getFullName()).createdAt(saved.getCreatedAt())
                 .build();
     }
 
@@ -317,7 +331,7 @@ public class AuthService {
         return UserResponse.builder()
                 .id(saved.getId()).username(saved.getUsername()).email(saved.getEmail())
                 .roles(saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(saved.getEnabled()).createdAt(saved.getCreatedAt())
+                .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber()).fullName(saved.getFullName()).createdAt(saved.getCreatedAt())
                 .build();
     }
 }

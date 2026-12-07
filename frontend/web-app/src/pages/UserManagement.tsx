@@ -9,6 +9,8 @@ interface AdminUser {
   email: string;
   roles: string[];
   enabled: boolean;
+  badgeNumber?: string | null;
+  fullName?: string | null;
 }
 
 const ALL_ROLES = [
@@ -18,7 +20,7 @@ const ALL_ROLES = [
 ];
 
 const UserManagement: React.FC = () => {
-  const [form, setForm] = useState({ username: '', password: '', email: '' });
+  const [form, setForm] = useState({ username: '', fullName: '', password: '', email: '' });
   const [roles, setRoles] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -26,6 +28,31 @@ const UserManagement: React.FC = () => {
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [editRoles, setEditRoles] = useState<string[]>([]);
   const [savingRoles, setSavingRoles] = useState(false);
+  // Full name + shop-floor badge (badge lets operators co-sign QA releases by scanning it)
+  const [editingProfileId, setEditingProfileId] = useState<number | null>(null);
+  const [nameValue, setNameValue] = useState('');
+  const [badgeValue, setBadgeValue] = useState('');
+
+  const startEditProfile = (u: AdminUser) => {
+    setEditingProfileId(u.id);
+    setNameValue(u.fullName || '');
+    setBadgeValue(u.badgeNumber || '');
+  };
+
+  const saveProfile = async (u: AdminUser) => {
+    try {
+      await toast.promise(
+        authApi.patch(`/admin/users/${u.id}/profile`, {
+          fullName: nameValue.trim() || null,
+          badgeNumber: badgeValue.trim() || null,
+        }),
+        { loading: 'Saving...', success: 'Name / badge saved',
+          error: (err) => err.response?.data?.message || 'Failed to save' }
+      );
+      setEditingProfileId(null);
+      fetchUsers();
+    } catch {}
+  };
 
   const toggleRole = (role: string) =>
     setRoles(r => r.includes(role) ? r.filter(x => x !== role) : [...r, role]);
@@ -36,10 +63,10 @@ const UserManagement: React.FC = () => {
     setSubmitting(true);
     try {
       await toast.promise(
-        authApi.post('/admin/users', { ...form, roles }),
+        authApi.post('/admin/users', { ...form, fullName: form.fullName.trim() || undefined, roles }),
         { loading: 'Creating user...', success: 'User created', error: (err) => err.response?.data?.message || 'Failed to create user' }
       );
-      setForm({ username: '', password: '', email: '' });
+      setForm({ username: '', fullName: '', password: '', email: '' });
       setRoles([]);
     } catch {} finally { setSubmitting(false); }
   };
@@ -90,7 +117,7 @@ const UserManagement: React.FC = () => {
   };
 
   return (
-    <div className="p-8 max-w-4xl">
+    <div className="p-8 max-w-6xl">
       <div className="flex items-center gap-3 mb-6">
         <div className="p-2.5 bg-indigo-600 rounded-2xl text-white shadow-lg shadow-indigo-200">
           <UserPlus size={20} />
@@ -107,6 +134,13 @@ const UserManagement: React.FC = () => {
           <input required minLength={3} value={form.username} onChange={e => setForm({ ...form, username: e.target.value })}
             className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           <p className="text-[11px] text-slate-400 mt-1">At least 3 characters</p>
+        </div>
+        <div>
+          <label className="text-xs font-black text-slate-500 uppercase block mb-1">Full Name</label>
+          <input maxLength={150} value={form.fullName} placeholder="e.g. Rahul Patil"
+            onChange={e => setForm({ ...form, fullName: e.target.value })}
+            className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          <p className="text-[11px] text-slate-400 mt-1">Shown on QA sign-offs and certificates (optional)</p>
         </div>
         <div>
           <label className="text-xs font-black text-slate-500 uppercase block mb-1">Email</label>
@@ -159,9 +193,10 @@ const UserManagement: React.FC = () => {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-[10px] font-black text-slate-500 uppercase tracking-wider">
                 <tr>
-                  <th className="text-left px-5 py-3">Username</th>
+                  <th className="text-left px-5 py-3">User</th>
                   <th className="text-left px-5 py-3">Email</th>
                   <th className="text-left px-5 py-3">Roles</th>
+                  <th className="text-left px-5 py-3">Badge</th>
                   <th className="text-left px-5 py-3">Status</th>
                   <th className="text-right px-5 py-3">Action</th>
                 </tr>
@@ -169,7 +204,17 @@ const UserManagement: React.FC = () => {
               <tbody className="divide-y divide-slate-50">
                 {users.map(u => (
                   <tr key={u.id}>
-                    <td className="px-5 py-3 font-bold text-slate-900">{u.username}</td>
+                    <td className="px-5 py-3">
+                      {editingProfileId === u.id ? (
+                        <input autoFocus value={nameValue} placeholder="Full name" maxLength={150}
+                          onChange={e => setNameValue(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') saveProfile(u); if (e.key === 'Escape') setEditingProfileId(null); }}
+                          className="w-36 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs" />
+                      ) : (
+                        <div className="font-bold text-slate-900">{u.fullName || <span className="text-slate-300 font-medium">No name set</span>}</div>
+                      )}
+                      <div className="text-[11px] text-slate-500 font-mono">{u.username}</div>
+                    </td>
                     <td className="px-5 py-3 text-slate-500">{u.email}</td>
                     <td className="px-5 py-3">
                       {editingUserId === u.id ? (
@@ -193,6 +238,22 @@ const UserManagement: React.FC = () => {
                       )}
                     </td>
                     <td className="px-5 py-3">
+                      {editingProfileId === u.id ? (
+                        <div className="flex items-center gap-1">
+                          <input value={badgeValue} placeholder="Scan / type badge"
+                            onChange={e => setBadgeValue(e.target.value.toUpperCase())}
+                            onKeyDown={e => { if (e.key === 'Enter') saveProfile(u); if (e.key === 'Escape') setEditingProfileId(null); }}
+                            className="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono" />
+                          <button onClick={() => saveProfile(u)} className="text-[10px] font-black text-indigo-600">SAVE</button>
+                          <button onClick={() => setEditingProfileId(null)} className="text-[10px] font-black text-slate-400">✕</button>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-mono font-bold text-slate-600">
+                          {u.badgeNumber || <span className="text-slate-300 font-sans">—</span>}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3">
                       <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
                         u.enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
                         {u.enabled ? 'ACTIVE' : 'DISABLED'}
@@ -212,6 +273,10 @@ const UserManagement: React.FC = () => {
                         </div>
                       ) : (
                         <div className="flex justify-end gap-2">
+                          <button onClick={() => startEditProfile(u)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-100 text-slate-700 hover:bg-slate-200">
+                            Edit Name / Badge
+                          </button>
                           <button onClick={() => startEditRoles(u)}
                             className="px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
                             Edit Roles

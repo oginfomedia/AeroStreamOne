@@ -8,6 +8,7 @@ import com.aerospace.qa_service.event.QAResultEvent;
 import com.aerospace.qa_service.event.producer.QAProducer;
 import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.InspectionRepository;
+import com.aerospace.qa_service.security.OperatorSignOffVerifier;
 import com.aerospace.qa_service.service.InspectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +25,7 @@ public class InspectionServiceImpl implements InspectionService {
 
     private final InspectionRepository inspectionRepository;
     private final QAProducer qaProducer;
+    private final OperatorSignOffVerifier operatorSignOffVerifier;
 
     @Override
     @Transactional
@@ -37,6 +39,18 @@ public class InspectionServiceImpl implements InspectionService {
         if (approvedQty + rejectedQty != dto.getTotalQuantity()) {
             throw new RuntimeException("Approved qty (" + approvedQty + ") + rejected qty (" + rejectedQty
                     + ") must equal the batch's total quantity (" + dto.getTotalQuantity() + ").");
+        }
+
+        if (approvedQty > 0) {
+            validateDualSignOff(dto);
+        } else if (hasText(dto.getOperatorSignOffToken())) {
+            // Full rejection: operator sign-off optional, but if one was given, record it verified
+            applyVerifiedOperator(dto);
+        } else {
+            // Never store an unverified, free-typed operator identity
+            dto.setOperatorName(null);
+            dto.setOperatorUsername(null);
+            dto.setOperatorStampCode(null);
         }
 
         // Decision is derived from the split, not client-sent — all-approved, all-rejected,
@@ -58,6 +72,13 @@ public class InspectionServiceImpl implements InspectionService {
                 .remarks(dto.getRemarks())
                 .certificateNumber(dto.getCertificateNumber())
                 .inspectorName(dto.getInspectorName())
+                .inspectorUsername(dto.getInspectorUsername())
+                .operatorName(dto.getOperatorName())
+                .operatorUsername(dto.getOperatorUsername())
+                .operatorStampCode(dto.getOperatorStampCode())
+                .operatorSignedAt(dto.getOperatorName() != null ? LocalDateTime.now() : null)
+                .qaBadgeNumber(dto.getQaBadgeNumber())
+                .qaSignedAt(approvedQty > 0 ? LocalDateTime.now() : null)
                 .publishedToInventory(false) // will be set true after successful Kafka publish
                 .build();
 
@@ -162,8 +183,55 @@ public class InspectionServiceImpl implements InspectionService {
                 .remarks(report.getRemarks())
                 .certificateNumber(report.getCertificateNumber())
                 .inspectorName(report.getInspectorName())
+                .inspectorUsername(report.getInspectorUsername())
+                .operatorName(report.getOperatorName())
+                .operatorUsername(report.getOperatorUsername())
+                .operatorStampCode(report.getOperatorStampCode())
+                .operatorSignedAt(report.getOperatorSignedAt())
+                .qaBadgeNumber(report.getQaBadgeNumber())
+                .qaSignedAt(report.getQaSignedAt())
                 .inspectedAt(report.getInspectedAt())
                 .publishedToInventory(report.isPublishedToInventory())
                 .build();
+    }
+
+    /**
+     * Enforces AS9100 dual sign-off (Operator Stamp + independent QA Inspector Badge)
+     * whenever any quantity is approved for stock release.
+     */
+    private void validateDualSignOff(InspectionRequestDTO dto) {
+        if (!hasText(dto.getOperatorSignOffToken())) {
+            throw new IllegalArgumentException(
+                    "Dual Sign-Off Required: the operator must verify by login or badge scan before stock can be approved.");
+        }
+        if (!hasText(dto.getInspectorUsername()) || !hasText(dto.getQaBadgeNumber())) {
+            throw new IllegalArgumentException(
+                    "Dual Sign-Off Required: QA Inspector Name and QA Badge Number are mandatory.");
+        }
+        applyVerifiedOperator(dto);
+        if (!hasText(dto.getOperatorStampCode())) {
+            throw new IllegalArgumentException(
+                    "Dual Sign-Off Required: Operator Stamp Code is mandatory (scan the operator's badge or enter the stamp).");
+        }
+        // Compared on unique usernames, not display names
+        if (dto.getOperatorUsername().trim().equalsIgnoreCase(dto.getInspectorUsername().trim())) {
+            throw new IllegalStateException(
+                    "AS9100 Separation of Duties Violation: Operator and QA Inspector cannot be the same person.");
+        }
+    }
+
+    // Replaces any client-sent operator identity with the one proven by the co-sign token
+    private void applyVerifiedOperator(InspectionRequestDTO dto) {
+        OperatorSignOffVerifier.VerifiedOperator op = operatorSignOffVerifier.verify(
+                dto.getOperatorSignOffToken(), dto.getInspectorUsername(), dto.getPartId(), dto.getBatchNumber());
+        dto.setOperatorUsername(op.username());
+        dto.setOperatorName(hasText(op.fullName()) ? op.fullName().trim() : op.username());
+        if (!hasText(dto.getOperatorStampCode())) {
+            dto.setOperatorStampCode(op.badgeNumber());
+        }
+    }
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
     }
 }

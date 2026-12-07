@@ -9,6 +9,7 @@ interface User {
   username: string;
   email: string;
   roles: string[];
+  fullName?: string | null;
 }
 
 interface AuthContextType {
@@ -59,8 +60,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
       const response = await loginUser({ username, password });
-      const { token, username: uname, email, roles } = response;
-      const userObj = { username: uname, email, roles };
+      const { token, username: uname, email, roles, fullName } = response;
+      const userObj = { username: uname, email, roles, fullName };
       setToken(token);
       setUser(userObj);
       toast.success(`Welcome back, ${uname}!`);
