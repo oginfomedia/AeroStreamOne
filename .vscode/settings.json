@@ -1,3 +1,4 @@
 {
-    "java.configuration.updateBuildConfiguration": "automatic"
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "js/ts.tsdk.path": "frontend/web-app/node_modules/typescript/lib"
 }
