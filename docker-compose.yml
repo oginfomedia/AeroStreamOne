@@ -253,6 +253,10 @@ services:
   frontend:
     build: ./frontend/web-app
     restart: unless-stopped
+    depends_on:
+      - api-gateway
+    volumes:
+      - ./frontend/web-app/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     deploy:
       resources:
         limits:
@@ -267,3 +271,4 @@ services:
 
 volumes:
   pgdata:
+
