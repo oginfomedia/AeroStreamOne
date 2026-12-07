@@ -6,12 +6,14 @@ import {
   FileCheck2, Clock, CheckCircle2, Loader2, ChevronRight, PlusCircle, Trash2, Printer,
 } from 'lucide-react';
 import { ApiResponse, Part } from '../types/inventory';
-import { FaiRecord, FaiCharacteristic } from '../types/qa';
+import { FaiRecord, FaiCharacteristic, FaiReason, FAI_REASON_LABELS } from '../types/qa';
+import { useAuth } from '../context/AuthContext';
+import { personLabel } from '../utils/personLabel';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { FaiReportDocument } from '../components/FaiReportDocument';
 
 const emptyCharacteristic: FaiCharacteristic = {
-  charNo: 1, description: '', requirement: '', measuredResult: '', result: 'PASS', remarks: '',
+  charNo: 1, balloonLocation: '', description: '', requirement: '', measuredResult: '', cmmToolUsed: '', result: 'PASS', remarks: '',
 };
 
 const FaiRecords = () => {
@@ -30,9 +32,20 @@ const FaiRecords = () => {
   const [batchNumber, setBatchNumber] = useState('');
   const [partRevision, setPartRevision] = useState('');
   const [materialCertRef, setMaterialCertRef] = useState('');
-  const [inspectorName, setInspectorName] = useState('');
+  const { user } = useAuth();
+  const currentInspectorLabel = personLabel(user?.fullName, user?.username);
   const [equipmentAssetTag, setEquipmentAssetTag] = useState('');
   const [equipmentList, setEquipmentList] = useState<{ id: number; assetTag: string; name: string; overdue: boolean }[]>([]);
+  // AS9102 Form 1 & Form 2 states
+  const [drawingNumber, setDrawingNumber] = useState('');
+  const [parentAssemblyPartNo, setParentAssemblyPartNo] = useState('');
+  const [faiType, setFaiType] = useState<'FULL' | 'PARTIAL'>('FULL');
+  const [poNumber, setPoNumber] = useState('');
+  const [faiReason, setFaiReason] = useState<FaiReason>('NEW_PART');
+  const [rawMaterialSpec, setRawMaterialSpec] = useState('');
+  const [specialProcessRef, setSpecialProcessRef] = useState('');
+  const [specialProcessCertRef, setSpecialProcessCertRef] = useState('');
+  const [functionalTestRef, setFunctionalTestRef] = useState('');
   const [remarks, setRemarks] = useState('');
   const [overallResult, setOverallResult] = useState<'CONFORMING' | 'NON_CONFORMING'>('CONFORMING');
   const [characteristics, setCharacteristics] = useState<FaiCharacteristic[]>([{ ...emptyCharacteristic }]);
@@ -91,7 +104,10 @@ const FaiRecords = () => {
     setSelected(record);
     setFaiCompleted(false);
     setBatchNumber(''); setPartRevision(''); setMaterialCertRef('');
-    setInspectorName(''); setEquipmentAssetTag(''); setRemarks(''); setOverallResult('CONFORMING');
+    setEquipmentAssetTag(''); setRemarks(''); setOverallResult('CONFORMING');
+    setDrawingNumber(''); setParentAssemblyPartNo(''); setFaiType('FULL');
+    setPoNumber(''); setFaiReason('NEW_PART');
+    setRawMaterialSpec(''); setSpecialProcessRef(''); setSpecialProcessCertRef(''); setFunctionalTestRef('');
     setCharacteristics([{ ...emptyCharacteristic }]);
     await fetchHistory(record.partId);
   };
@@ -118,7 +134,10 @@ const FaiRecords = () => {
     try {
       await toast.promise(
         qaApi.post(`/qa/fai/${selected.id}/perform`, {
-          batchNumber, partRevision, materialCertRef, inspectorName, equipmentAssetTag, remarks, overallResult, characteristics,
+          batchNumber, partRevision, materialCertRef, equipmentAssetTag,
+          drawingNumber, parentAssemblyPartNo, faiType, poNumber, faiReason,
+          rawMaterialSpec, specialProcessRef, specialProcessCertRef, functionalTestRef,
+          remarks, overallResult, characteristics,
         }),
         {
           loading: 'Completing FAI...',
@@ -253,9 +272,9 @@ const FaiRecords = () => {
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Inspector</label>
-                    <input value={inspectorName} onChange={e => setInspectorName(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Inspector (you)</label>
+                    <input value={currentInspectorLabel} readOnly
+                      className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600 cursor-not-allowed" />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Calibrated Tool</label>
@@ -268,6 +287,76 @@ const FaiRecords = () => {
                         </option>
                       ))}
                     </select>
+                  </div>
+                </div>
+
+                {/* AS9102 Form 1: Part Accountability */}
+                <div className="p-3 bg-indigo-50/40 rounded-2xl border border-indigo-100 space-y-3">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                    AS9102 Form 1 — Part &amp; Drawing Accountability
+                  </p>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Drawing No.</label>
+                      <input value={drawingNumber} onChange={e => setDrawingNumber(e.target.value)}
+                        placeholder="DRW-772-A" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Parent Assembly</label>
+                      <input value={parentAssemblyPartNo} onChange={e => setParentAssemblyPartNo(e.target.value)}
+                        placeholder="N/A or Top Part" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">FAI Type</label>
+                      <select value={faiType} onChange={e => setFaiType(e.target.value as 'FULL' | 'PARTIAL')}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold">
+                        <option value="FULL">FULL FAI</option>
+                        <option value="PARTIAL">PARTIAL FAI</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">PO Number</label>
+                      <input value={poNumber} onChange={e => setPoNumber(e.target.value)}
+                        placeholder="PO-2026-0042" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Reason for FAI *</label>
+                      <select value={faiReason} onChange={e => setFaiReason(e.target.value as FaiReason)}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm">
+                        {(Object.keys(FAI_REASON_LABELS) as FaiReason[]).map(k => (
+                          <option key={k} value={k}>{FAI_REASON_LABELS[k]}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* AS9102 Form 2: Product & Process Accountability */}
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-slate-600">
+                    AS9102 Form 2 — Material &amp; Special Processes
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Raw Material Spec</label>
+                      <input value={rawMaterialSpec} onChange={e => setRawMaterialSpec(e.target.value)}
+                        placeholder="AMS 4911 (Ti-6Al-4V)" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Special Process Ref</label>
+                      <input value={specialProcessRef} onChange={e => setSpecialProcessRef(e.target.value)}
+                        placeholder="Heat Treat / NDT Cert" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Special Process Cert No.</label>
+                      <input value={specialProcessCertRef} onChange={e => setSpecialProcessCertRef(e.target.value)}
+                        placeholder="HT-CERT-8812 / NDT-0441" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Functional Test Ref</label>
+                      <input value={functionalTestRef} onChange={e => setFunctionalTestRef(e.target.value)}
+                        placeholder="ATP-2026-01" className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm" />
+                    </div>
                   </div>
                 </div>
 
@@ -301,23 +390,30 @@ const FaiRecords = () => {
                         <div className="flex items-center gap-2">
                           <input type="number" value={c.charNo ?? ''} onChange={e => updateCharacteristic(i, { charNo: Number(e.target.value) })}
                             placeholder="#" className="w-14 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                          <input value={c.balloonLocation ?? ''} onChange={e => updateCharacteristic(i, { balloonLocation: e.target.value })}
+                            placeholder="Zone (e.g. Sht 1 B4)" className="w-28 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                           <input value={c.description ?? ''} onChange={e => updateCharacteristic(i, { description: e.target.value })}
                             placeholder="Description" className="flex-1 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                           <button type="button" onClick={() => removeCharacteristic(i)} className="text-red-400 hover:text-red-600">
                             <Trash2 size={14} />
                           </button>
                         </div>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-4 gap-2">
                           <input value={c.requirement ?? ''} onChange={e => updateCharacteristic(i, { requirement: e.target.value })}
                             placeholder="Requirement" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                           <input value={c.measuredResult ?? ''} onChange={e => updateCharacteristic(i, { measuredResult: e.target.value })}
                             placeholder="Measured" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                          <input value={c.cmmToolUsed ?? ''} onChange={e => updateCharacteristic(i, { cmmToolUsed: e.target.value })}
+                            placeholder="CMM / Gauge" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                           <select value={c.result ?? 'PASS'} onChange={e => updateCharacteristic(i, { result: e.target.value as 'PASS' | 'FAIL' })}
                             className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
                             <option value="PASS">PASS</option>
                             <option value="FAIL">FAIL</option>
                           </select>
                         </div>
+                        <input value={c.remarks ?? ''} onChange={e => updateCharacteristic(i, { remarks: e.target.value })}
+                          placeholder="Row remarks (e.g. re-measured after deburr)" maxLength={1000}
+                          className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                       </div>
                     ))}
                   </div>
@@ -365,11 +461,13 @@ const FaiRecords = () => {
                         {r.status === 'COMPLETE' && (
                           <button onClick={() => setPrintRecord(r)}
                             className="flex items-center gap-1 text-[10px] font-black text-indigo-600 hover:text-indigo-700">
-                            <Printer size={12} /> Print FAI Report
+                            <Printer size={12} /> Export AS9102 Forms 1-3 (PDF)
                           </button>
                         )}
                       </div>
-                      <p className="text-xs text-slate-600 font-medium">{r.faiNumber}</p>
+                      <p className="text-xs text-slate-600 font-medium">
+                        {r.faiNumber}{(r.inspectorName || r.inspectorUsername) ? ` · ${personLabel(r.inspectorName, r.inspectorUsername)}` : ''}
+                      </p>
                     </div>
                   ))}
                 </div>

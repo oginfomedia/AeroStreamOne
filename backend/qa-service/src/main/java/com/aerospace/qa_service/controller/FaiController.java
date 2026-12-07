@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -48,7 +49,22 @@ public class FaiController {
     @Audited(action = "COMPLETE", entityType = "Fai")
     @PostMapping("/{id}/perform")
     public ResponseEntity<ApiResponse<FaiResponseDTO>> perform(
-            @PathVariable Long id, @Valid @RequestBody FaiPerformRequestDTO dto) {
+            @PathVariable Long id, @Valid @RequestBody FaiPerformRequestDTO dto,
+            Authentication authentication) {
+        // The signer is whoever is logged in; anything the browser sent is discarded.
+        // Same pattern as QAController.submitDecision (lines 37-44).
+        dto.setInspectorUsername(null);
+        dto.setInspectorName(null);
+        if (authentication != null && authentication.getName() != null) {
+            String fullName = authentication.getDetails() instanceof String s && !s.isBlank() ? s : null;
+            dto.setInspectorUsername(authentication.getName());
+            dto.setInspectorName(fullName != null ? fullName : authentication.getName());
+        }
         return ResponseEntity.ok(new ApiResponse<>("FAI_COMPLETED", faiService.performFai(id, dto)));
+    }
+
+    @GetMapping("/{id}/verify-signature")
+    public ResponseEntity<ApiResponse<FaiResponseDTO>> verifySignature(@PathVariable Long id) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", faiService.verifySignature(id)));
     }
 }

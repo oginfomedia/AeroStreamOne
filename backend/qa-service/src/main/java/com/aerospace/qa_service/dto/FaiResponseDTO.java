@@ -20,10 +20,22 @@ public class FaiResponseDTO {
     private String overallResult;
     private String materialCertRef;
     private String inspectorName;
+    private String inspectorUsername;
     private String equipmentAssetTag;
+    private String drawingNumber;
+    private String parentAssemblyPartNo;
+    private String faiType;
+    private String poNumber;
+    private String faiReason;
+    private String rawMaterialSpec;
+    private String specialProcessRef;
+    private String specialProcessCertRef;
+    private String functionalTestRef;
     private LocalDateTime performedAt;
     private String remarks;
     private String signatureHash;
+    private Integer signatureVersion;
+    private Boolean signatureValid;
     private LocalDateTime createdAt;
     private List<FaiCharacteristicDTO> characteristics;
 }

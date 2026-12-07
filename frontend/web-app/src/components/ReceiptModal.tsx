@@ -24,8 +24,8 @@ export const ReceiptModal: React.FC<Props> = ({ isOpen, onClose, title, document
   const handlePrint = () => window.print();
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in zoom-in-95 duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl border border-slate-200 flex flex-col max-h-[90vh]">
+    <div className="receipt-modal-overlay fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in zoom-in-95 duration-200">
+      <div className="receipt-modal-box bg-white rounded-2xl shadow-2xl w-full max-w-3xl border border-slate-200 flex flex-col max-h-[90vh]">
 
         <div className="bg-slate-50 px-6 py-4 border-b flex justify-between items-center shrink-0 no-print">
           <div>

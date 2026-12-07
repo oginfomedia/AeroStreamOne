@@ -54,8 +54,23 @@ export interface CalibrationRequest {
 // ============================================================
 // Matches: FaiResponseDTO.java / FaiCharacteristicDTO.java (qa-service)
 // ============================================================
+export type FaiReason =
+  | 'NEW_PART' | 'DESIGN_CHANGE' | 'MANUFACTURING_SOURCE_CHANGE'
+  | 'PROCESS_CHANGE' | 'PRODUCTION_LAPSE_2_YEARS' | 'CUSTOMER_REQUEST';
+
+export const FAI_REASON_LABELS: Record<FaiReason, string> = {
+  NEW_PART: 'New part (first production)',
+  DESIGN_CHANGE: 'Design / drawing change',
+  MANUFACTURING_SOURCE_CHANGE: 'Change of manufacturing source / location',
+  PROCESS_CHANGE: 'Change in process, tooling or NC program',
+  PRODUCTION_LAPSE_2_YEARS: 'Production lapse > 2 years',
+  CUSTOMER_REQUEST: 'Customer request',
+};
+
 export interface FaiCharacteristic {
   charNo: number | null;
+  balloonLocation?: string | null;
+  cmmToolUsed?: string | null;
   description: string | null;
   requirement: string | null;
   measuredResult: string | null;
@@ -75,9 +90,22 @@ export interface FaiRecord {
   overallResult: 'CONFORMING' | 'NON_CONFORMING' | null;
   materialCertRef: string | null;
   inspectorName: string | null;
+  inspectorUsername?: string | null;
   performedAt: string | null;
+  equipmentAssetTag?: string | null;
+  drawingNumber?: string | null;
+  parentAssemblyPartNo?: string | null;
+  faiType?: string | null;
+  poNumber?: string | null;
+  faiReason?: FaiReason | null;
+  rawMaterialSpec?: string | null;
+  specialProcessRef?: string | null;
+  specialProcessCertRef?: string | null;
+  functionalTestRef?: string | null;
   remarks: string | null;
   signatureHash: string | null;
+  signatureVersion?: number | null;
+  signatureValid?: boolean | null;
   createdAt: string;
   characteristics: FaiCharacteristic[];
 }

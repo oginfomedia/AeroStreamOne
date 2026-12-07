@@ -46,7 +46,44 @@ public class FaiRecord {
 
     private String materialCertRef;
     private String inspectorName;
+
+    @Column(name = "inspector_username")
+    private String inspectorUsername;
+
     private String equipmentAssetTag;
+
+    // AS9102 Form 1: Part Number Accountability
+    @Column(name = "drawing_number")
+    private String drawingNumber;
+
+    @Column(name = "parent_assembly_part_no")
+    private String parentAssemblyPartNo;
+
+    @Column(name = "po_number", length = 100)
+    private String poNumber;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fai_reason", length = 50)
+    private FaiReason faiReason;
+
+    @Column(name = "fai_type")
+    private String faiType; // "FULL" or "PARTIAL"
+
+    @Column(name = "special_process_cert_ref", length = 500)
+    private String specialProcessCertRef; // e.g. "HT-CERT-8812 / NDT-RPT-0441"
+
+    // AS9102 Form 2: Product & Process Accountability
+    @Column(name = "raw_material_spec")
+    private String rawMaterialSpec;
+
+    @Column(name = "special_process_ref", length = 500)
+    private String specialProcessRef; // Heat treat, Anodizing, NDT certs
+
+    @Column(name = "signature_version")
+    private Integer signatureVersion;     // 1 = legacy payload, 2 = full-record payload
+
+    @Column(name = "functional_test_ref")
+    private String functionalTestRef;
 
     private LocalDateTime performedAt;
 

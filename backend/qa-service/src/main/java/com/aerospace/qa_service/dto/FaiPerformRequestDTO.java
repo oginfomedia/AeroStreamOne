@@ -13,7 +13,21 @@ public class FaiPerformRequestDTO {
     private String partRevision;
     private String materialCertRef;
     private String inspectorName;
+    private String inspectorUsername;   // server-set from JWT in FaiController; client value ignored
     private String equipmentAssetTag;
+    // AS9102 Form 1 & Form 2 fields
+    private String drawingNumber;
+    private String parentAssemblyPartNo;
+    private String faiType;
+    private String poNumber;
+
+    @NotBlank(message = "Reason for FAI is required (AS9102 Form 1)")
+    private String faiReason;           // FaiReason enum name
+
+    private String rawMaterialSpec;
+    private String specialProcessRef;
+    private String specialProcessCertRef;
+    private String functionalTestRef;
 
     @NotBlank(message = "Remarks are mandatory for aerospace traceability")
     private String remarks;

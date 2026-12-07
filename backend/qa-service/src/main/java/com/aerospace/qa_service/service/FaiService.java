@@ -13,4 +13,5 @@ public interface FaiService {
     FaiResponseDTO getById(Long id);
     List<FaiResponseDTO> getByPartId(Long partId);
     FaiResponseDTO performFai(Long id, FaiPerformRequestDTO dto);
+    FaiResponseDTO verifySignature(Long id);
 }
