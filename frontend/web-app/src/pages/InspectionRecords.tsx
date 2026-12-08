@@ -64,7 +64,8 @@ const InspectionRecords: React.FC = () => {
           skuCode: resolvedPart.serialNumber,
           // issuedBy is set by the server from the logged-in user
         }),
-        { loading: 'Preparing certificate...', success: 'Certificate ready', error: 'Failed to generate certificate' }
+        { loading: 'Preparing certificate...', success: 'Certificate ready',
+          error: (err) => err.response?.data?.message || 'Failed to generate certificate' }
       );
       setPrintCoc(res.data.data);
     } catch {}

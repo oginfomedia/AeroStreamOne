@@ -2,6 +2,15 @@
 # Needs only Docker + a .env file (copy .env.example). Then open http://localhost:3000
 name: aerospace-erp
 
+# Larger services (inventory, qa, procurement) load more classes than the Dockerfile's
+# default 96m Metaspace allows — they crashed at startup with OutOfMemoryError: Metaspace.
+# Same flags as backend/Dockerfile, with more Metaspace/heap and a matching memory limit.
+x-large-service-jvm: &large-service-jvm "-Xms32m -Xmx200m -Xss256k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:MaxMetaspaceSize=160m"
+x-large-service-deploy: &large-service-deploy
+  resources:
+    limits:
+      memory: 400M
+
 x-service: &service
   restart: unless-stopped
   deploy:
@@ -144,8 +153,10 @@ services:
   inventory-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: inventory-service}}
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_db
     ports:
       - "8081:8081"
@@ -153,8 +164,10 @@ services:
   qa-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: qa-service}}
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/qa_db
     ports:
       - "8082:8082"
@@ -189,8 +202,10 @@ services:
   procurement-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: procurement-service}}
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/procurement_db
     ports:
       - "8086:8086"

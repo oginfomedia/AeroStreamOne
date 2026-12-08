@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import api from '../api/axios';
 import qaApi from '../api/qaAxios';
 import {
@@ -50,8 +50,16 @@ const QAInspection = () => {
   const currentInspector = user?.username || '';  // unique ID — used for comparisons
   const currentInspectorLabel = personLabel(user?.fullName, user?.username);
   const [pendingBatches, setPendingBatches] = useState<PendingBatch[]>([]);
+  const [allParts, setAllParts] = useState<Part[]>([]); // for the history part picker
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PendingBatch | null>(null);
+  // The part whose history is shown. Separate from `selected` so the history (and its
+  // Generate CoC buttons) stays visible after the decided batch leaves the queue.
+  const [historyPart, setHistoryPart] = useState<Part | null>(null);
+  // Batches decided in this session. inventory-service applies a QA decision a moment
+  // later (via Kafka), so a fresh fetch can still list them as PENDING_QA — hide them
+  // until inventory confirms they're gone, instead of making the user refresh.
+  const decidedKeys = useRef<Set<string>>(new Set());
   const [history, setHistory] = useState<InspectionReport[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -93,23 +101,48 @@ const QAInspection = () => {
   });
 
   // Fetch all parts and flatten every PENDING_QA batch across all of them
-  const fetchPending = async (): Promise<PendingBatch[]> => {
-    setLoading(true);
+  const batchKey = (partId: number, batchNumber: string) => `${partId}|${batchNumber}`;
+
+  // silent = background refresh (no spinner, no error toast)
+  const fetchPending = async (silent = false): Promise<PendingBatch[]> => {
+    if (!silent) setLoading(true);
     try {
       const res = await api.get<ApiResponse<Part[]>>('/inventory');
+      setAllParts(res.data.data);
+      const listed = new Set<string>();
       const pending: PendingBatch[] = [];
       res.data.data.forEach(part => {
         (part.balances || [])
           .filter(b => b.status === 'PENDING_QA')
-          .forEach(balance => pending.push({ part, balance }));
+          .forEach(balance => {
+            const key = batchKey(part.id, balance.batchNumber);
+            listed.add(key);
+            // Already decided here; inventory just hasn't applied it yet
+            if (!decidedKeys.current.has(key)) pending.push({ part, balance });
+          });
       });
+      // Once inventory stops listing a decided batch, stop tracking it
+      decidedKeys.current.forEach(k => { if (!listed.has(k)) decidedKeys.current.delete(k); });
       setPendingBatches(pending);
       return pending;
     } catch {
-      toast.error('Failed to fetch pending batches.');
+      if (!silent) toast.error('Failed to fetch pending batches.');
       return [];
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+    }
+  };
+
+  const loadHistory = async (part: Part) => {
+    setHistoryPart(part);
+    setHistoryLoading(true);
+    try {
+      const res = await qaApi.get<ApiResponse<InspectionReport[]>>(`/qa/part/${part.id}/history`);
+      setHistory(res.data.data);
+    } catch {
+      setHistory([]);
+    } finally {
+      setHistoryLoading(false);
     }
   };
 
@@ -144,17 +177,7 @@ const QAInspection = () => {
     });
 
     // Fetch inspection history for this part from qa-service
-    setHistoryLoading(true);
-    try {
-      const res = await qaApi.get<ApiResponse<InspectionReport[]>>(
-        `/qa/part/${entry.part.id}/history`
-      );
-      setHistory(res.data.data);
-    } catch {
-      setHistory([]);
-    } finally {
-      setHistoryLoading(false);
-    }
+    await loadHistory(entry.part);
   };
 
   // Operator proves identity with THEIR OWN password (typed username, or scanned badge).
@@ -247,6 +270,13 @@ const QAInspection = () => {
         toast.error('AS9100 Rule: Operator and QA Inspector must be two different individuals.');
         return;
       }
+      // The operator may have expired while the QA Buy-Off modal was open
+      if (!operatorSignOffValid()) {
+        setShowQaSignOffModal(false);
+        resetOperatorSignOff();
+        toast.error('Operator sign-off expired (5 minutes). Please verify the operator again.');
+        return;
+      }
     }
 
     const isPartial = form.approvedQty > 0 && form.rejectedQty > 0;
@@ -268,25 +298,24 @@ const QAInspection = () => {
               ? `⚠️ Partial: ${form.approvedQty} Accepted / ${form.rejectedQty} Rejected for batch ${res.data.data.batchNumber}.`
               : isApproved
               ? `✅ GRN Approved — OK Qty transferred to store. Stock updated for batch ${res.data.data.batchNumber}.`
-              : `❌ GRN Rejected — Material blocked. Batch ${res.data.data.batchNumber} remains in PENDING_QA.`,
+              : `❌ GRN Rejected — Material blocked. Batch ${res.data.data.batchNumber} moved to REJECTED stock.`,
           error: (err) => err.response?.data?.message || 'Submission failed.',
         }
       );
 
-      // Refresh pending list and history after decision. Use the list fetchPending
-      // RETURNS — `pendingBatches` state still holds the old (pre-decision) list here.
-      const freshPending = await fetchPending();
-
-      // If the batch we had selected is no longer pending, clear the selection
-      const stillPending = freshPending.find(
-        p => p.part.id === selected?.part.id && p.balance.batchNumber === selected?.balance.batchNumber
-      );
-      if (!stillPending) {
+      // The whole batch is decided (approved + rejected = total), so it leaves the queue now.
+      // inventory-service applies the decision a moment later via Kafka; hide the batch
+      // until then and re-check in the background instead of making the user refresh.
+      const decided = selected;
+      if (decided) {
+        const key = batchKey(decided.part.id, decided.balance.batchNumber);
+        decidedKeys.current.add(key);
+        setPendingBatches(prev => prev.filter(p => batchKey(p.part.id, p.balance.batchNumber) !== key));
         setSelected(null);
-        setHistory([]);
-      } else {
-        await handleSelectBatch(stillPending);
+        resetOperatorSignOff();
+        await loadHistory(decided.part); // the new report shows in history right away
       }
+      setTimeout(() => fetchPending(true), 2500);
     } catch {
       // toast.promise handles display
     } finally {
@@ -295,13 +324,13 @@ const QAInspection = () => {
   };
 
   const handleGenerateCoc = async (report: InspectionReport) => {
-    if (!selected) return;
+    if (!historyPart) return;
     try {
       const res = await toast.promise(
         qaApi.post<ApiResponse<CertificateOfConformance>>('/qa/coc', {
           inspectionReportId: report.id,
-          partName: selected.part.name,
-          skuCode: selected.part.serialNumber,
+          partName: historyPart.name,
+          skuCode: historyPart.serialNumber,
           // issuedBy is set by the server from the logged-in user
         }),
         { loading: 'Generating certificate...', success: 'Certificate ready', error: (err) => err.response?.data?.message || 'Failed to generate certificate' }
@@ -686,14 +715,29 @@ const QAInspection = () => {
             )}
           </div>
 
-          {/* Inspection History for selected part */}
-          {selected && (
+          {/* Inspection History for the last selected/decided part */}
+          {(
+
             <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
               <div className="p-5 border-b border-slate-100 flex items-center gap-2">
                 <Clock size={16} className="text-slate-400" />
                 <h2 className="font-black text-slate-800 uppercase tracking-wider text-sm">
-                  Inspection History — {selected.balance.batchNumber}
+                  Inspection History
                 </h2>
+                {/* Pick any part — history is visible even when the queue is empty */}
+                <select
+                  value={historyPart?.id ?? ''}
+                  onChange={e => {
+                    const part = allParts.find(p => p.id === Number(e.target.value));
+                    if (part) loadHistory(part); else { setHistoryPart(null); setHistory([]); }
+                  }}
+                  className="ml-auto px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 max-w-[60%]"
+                >
+                  <option value="">Select a part…</option>
+                  {allParts.map(p => (
+                    <option key={p.id} value={p.id}>{p.name}{p.serialNumber ? ` (${p.serialNumber})` : ''}</option>
+                  ))}
+                </select>
               </div>
 
               {historyLoading ? (
@@ -702,7 +746,7 @@ const QAInspection = () => {
                 </div>
               ) : history.length === 0 ? (
                 <div className="p-10 text-center text-slate-300 text-xs font-bold uppercase tracking-widest">
-                  No previous inspections for this batch
+                  {historyPart ? "No previous inspections for this part" : "Select a part above to see its inspection history"}
                 </div>
               ) : (
                 <div className="divide-y divide-slate-50">

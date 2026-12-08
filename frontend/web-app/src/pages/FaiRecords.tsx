@@ -129,6 +129,17 @@ const FaiRecords = () => {
     if (!selected) return;
     if (!remarks.trim()) { toast.error('Remarks are mandatory for aerospace traceability.'); return; }
     if (characteristics.length === 0) { toast.error('Add at least one characteristic.'); return; }
+    // Same rule the server enforces — checked here too so the message appears instantly
+    const seen = new Set<number>();
+    for (const c of characteristics) {
+      if (c.charNo == null || Number.isNaN(c.charNo) || c.charNo <= 0) {
+        toast.error('Every characteristic needs a balloon number (Char #).'); return;
+      }
+      if (seen.has(c.charNo)) {
+        toast.error(`Duplicate balloon number ${c.charNo} — each Char # must be unique.`); return;
+      }
+      seen.add(c.charNo);
+    }
 
     setSubmitting(true);
     try {
@@ -423,7 +434,9 @@ const FaiRecords = () => {
                   <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
                     Remarks * <span className="text-slate-400 font-normal normal-case">(required for traceability)</span>
                   </label>
-                  <textarea required rows={2} value={remarks} onChange={e => setRemarks(e.target.value)}
+                  {/* No `required` attribute: handleSubmit shows the app's own clear message instead
+                      of the browser's generic "Please fill out this field" bubble */}
+                  <textarea rows={2} value={remarks} onChange={e => setRemarks(e.target.value)}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm resize-none" />
                 </div>
 

@@ -38,12 +38,14 @@ const AuditTrail: React.FC = () => {
     setLoading(true);
     try {
       const [invRes, procRes, qaRes, orderRes, productionRes, productionResourceRes] = await Promise.allSettled([
-        api.get<AuditLogEntry[]>('/audit-log'),
-        procurementApi.get<AuditLogEntry[]>('/audit-log'),
-        qaApi.get<AuditLogEntry[]>('/audit-log'),
-        workOrderApi.get<AuditLogEntry[]>('/audit-log'),
-        productionApi.get<AuditLogEntry[]>('/audit-log'),
-        productionResourceApi.get<AuditLogEntry[]>('/audit-log')
+        // Each service has its own gateway address (all services serve /api/audit-log,
+        // which one gateway can't route by path alone — see api-gateway application.yaml)
+        api.get<AuditLogEntry[]>('/audit/inventory'),
+        procurementApi.get<AuditLogEntry[]>('/v1/audit/procurement'),
+        qaApi.get<AuditLogEntry[]>('/audit/qa'),
+        workOrderApi.get<AuditLogEntry[]>('/audit/work-orders'),
+        productionApi.get<AuditLogEntry[]>('/audit/production'),
+        productionResourceApi.get<AuditLogEntry[]>('/audit/production-resource')
       ]);
 
       const invRows: AuditLogRow[] =
@@ -59,12 +61,16 @@ const AuditTrail: React.FC = () => {
       const productionResourceRows: AuditLogRow[] =
         productionResourceRes.status === 'fulfilled' ? productionResourceRes.value.data.map(r => ({ ...r, service: 'productionResource' as const })) : [];
 
-      if (invRes.status === 'rejected') toast.error('Inventory audit log unavailable');
-      if (procRes.status === 'rejected') toast.error('Procurement audit log unavailable');
-      if (qaRes.status === 'rejected') toast.error('QA audit log unavailable');
-      if (orderRes.status === 'rejected') toast.error('Work Order audit log unavailable');
-      if (productionRes.status === 'rejected') toast.error('Production audit log unavailable');
-      if (productionResourceRes.status === 'rejected') toast.error('Production Resource audit log unavailable');
+      // One message listing every service whose log couldn't be loaded (usually: not running)
+      const unavailable = [
+        [invRes, 'Inventory'], [procRes, 'Procurement'], [qaRes, 'QA'],
+        [orderRes, 'Work Order'], [productionRes, 'Production'], [productionResourceRes, 'Production Resource'],
+      ].filter(([res]) => (res as PromiseSettledResult<unknown>).status === 'rejected').map(([, name]) => name as string);
+      if (unavailable.length === 6) {
+        toast.error('No audit logs could be loaded — are the services running?');
+      } else if (unavailable.length > 0) {
+        toast(`Audit log not available from: ${unavailable.join(', ')} (service not running?)`, { icon: 'ℹ️' });
+      }
 
       setRows([...invRows, ...procRows, ...qaRows, ...orderRows, ...productionRows, ...productionResourceRows]
         .sort((a, b) => b.timestamp.localeCompare(a.timestamp)));

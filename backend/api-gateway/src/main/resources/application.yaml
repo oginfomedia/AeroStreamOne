@@ -43,6 +43,40 @@ spring:
       
       # Route definitions
       routes:
+        # Audit-log viewer. Every service serves its log at the SAME path (/api/audit-log,
+        # from common-lib), so one gateway can't tell them apart by that path. Each service
+        # gets its own /api/v1/audit/<service> address, rewritten to /api/audit-log on it.
+        - id: audit-inventory
+          uri: http://${INVENTORY_HOST:localhost}:8081
+          predicates: [Path=/api/v1/audit/inventory]
+          filters:
+            - RewritePath=/api/v1/audit/inventory, /api/audit-log
+        - id: audit-qa
+          uri: http://${QA_HOST:localhost}:8082
+          predicates: [Path=/api/v1/audit/qa]
+          filters:
+            - RewritePath=/api/v1/audit/qa, /api/audit-log
+        - id: audit-procurement
+          uri: http://${PROCUREMENT_HOST:localhost}:8086
+          predicates: [Path=/api/v1/audit/procurement]
+          filters:
+            - RewritePath=/api/v1/audit/procurement, /api/audit-log
+        - id: audit-work-orders
+          uri: http://${ORDER_HOST:localhost}:8084
+          predicates: [Path=/api/v1/audit/work-orders]
+          filters:
+            - RewritePath=/api/v1/audit/work-orders, /api/audit-log
+        - id: audit-production
+          uri: http://${PRODUCTION_HOST:localhost}:8085
+          predicates: [Path=/api/v1/audit/production]
+          filters:
+            - RewritePath=/api/v1/audit/production, /api/audit-log
+        - id: audit-production-resource
+          uri: http://${PRODUCTION_RESOURCE_HOST:localhost}:8090
+          predicates: [Path=/api/v1/audit/production-resource]
+          filters:
+            - RewritePath=/api/v1/audit/production-resource, /api/audit-log
+
         # Auth Service Routes (public - no authentication)
         - id: auth-service
           uri: http://${AUTH_HOST:localhost}:8087
@@ -126,7 +160,8 @@ spring:
         - id: procurement-service
           uri: http://${PROCUREMENT_HOST:localhost}:8086
           predicates:
-            - Path=/api/purchase-orders/**, /api/suppliers/**
+            # Every base path procurement-service serves — a path missing here returns 404 at the gateway
+            - Path=/api/purchase-orders/**, /api/suppliers/**, /api/purchase-requisitions/**, /api/rfqs/**, /api/vendor-invoices/**, /api/debit-notes/**, /api/organization-profile/**, /api/supplier-portal/**
           filters:
             - name: DedupeResponseHeader
               args:

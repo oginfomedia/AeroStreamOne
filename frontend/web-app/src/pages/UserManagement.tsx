@@ -68,6 +68,7 @@ const UserManagement: React.FC = () => {
       );
       setForm({ username: '', fullName: '', password: '', email: '' });
       setRoles([]);
+      fetchUsers(); // show the new user in the list immediately, no page refresh needed
     } catch {} finally { setSubmitting(false); }
   };
 

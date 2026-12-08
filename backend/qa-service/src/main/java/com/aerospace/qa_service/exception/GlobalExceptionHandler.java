@@ -27,8 +27,20 @@ public class GlobalExceptionHandler {
             String message = error.getDefaultMessage();
             errors.put(field, message);
         });
+        // message = the readable field errors, so the UI (which shows response.message) can display them
+        String readable = String.join(" ", errors.values());
         return ResponseEntity.badRequest()
-                .body(new ApiResponse<>("VALIDATION_FAILED", errors));
+                .body(new ApiResponse<>(readable.isBlank() ? "Validation failed." : readable, errors));
+    }
+
+    // Business-rule violations (expired operator sign-off, duplicate balloon number, invalid
+    // FAI reason, 0 approved qty...). These messages are written for the user, so return them
+    // as-is instead of hiding them behind the generic "Internal server error" below.
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    public ResponseEntity<ApiResponse<String>> handleBusinessRule(RuntimeException ex) {
+        log.warn("[BUSINESS RULE] {}", ex.getMessage());
+        return ResponseEntity.badRequest()
+                .body(new ApiResponse<>(ex.getMessage(), "ERROR"));
     }
 
     // Handles 404 — resource not found
