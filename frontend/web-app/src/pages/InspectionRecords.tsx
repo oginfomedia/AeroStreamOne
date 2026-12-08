@@ -62,7 +62,7 @@ const InspectionRecords: React.FC = () => {
           inspectionReportId: report.id,
           partName: resolvedPart.name,
           skuCode: resolvedPart.serialNumber,
-          issuedBy: report.inspectorName || 'QA',
+          // issuedBy is set by the server from the logged-in user
         }),
         { loading: 'Preparing certificate...', success: 'Certificate ready', error: 'Failed to generate certificate' }
       );

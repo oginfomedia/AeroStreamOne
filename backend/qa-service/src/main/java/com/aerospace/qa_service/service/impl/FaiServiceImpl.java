@@ -12,6 +12,7 @@ import com.aerospace.qa_service.entity.FaiResult;
 import com.aerospace.qa_service.entity.FaiStatus;
 import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.FaiRecordRepository;
+import com.aerospace.qa_service.security.SignaturePayload;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.qa_service.service.FaiService;
 import lombok.RequiredArgsConstructor;
@@ -19,15 +20,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 
@@ -199,69 +196,48 @@ public class FaiServiceImpl implements FaiService {
 
     // v2 — covers every Form 1/2/3 field and every characteristic row.
     String computeSignatureHashV2(FaiRecord r) {
-        StringBuilder sb = new StringBuilder(512);
-        put(sb, "v", "2");
-        put(sb, "id", r.getId());
-        put(sb, "faiNumber", r.getFaiNumber());
-        put(sb, "partId", r.getPartId());
-        put(sb, "partName", r.getPartName());
-        put(sb, "sku", r.getSkuCode());
-        put(sb, "rev", r.getPartRevision());
-        put(sb, "batch", r.getBatchNumber());
-        put(sb, "po", r.getPoNumber());
-        put(sb, "reason", r.getFaiReason());
-        put(sb, "drawing", r.getDrawingNumber());
-        put(sb, "parentAsm", r.getParentAssemblyPartNo());
-        put(sb, "faiType", r.getFaiType());
-        put(sb, "rawMat", r.getRawMaterialSpec());
-        put(sb, "matCert", r.getMaterialCertRef());
-        put(sb, "spProc", r.getSpecialProcessRef());
-        put(sb, "spProcCert", r.getSpecialProcessCertRef());
-        put(sb, "funcTest", r.getFunctionalTestRef());
-        put(sb, "equip", r.getEquipmentAssetTag());
-        put(sb, "inspUser", r.getInspectorUsername());
-        put(sb, "inspName", r.getInspectorName());
-        put(sb, "result", r.getOverallResult());
-        put(sb, "performedAt", r.getPerformedAt());
-        put(sb, "remarks", r.getRemarks());
+        SignaturePayload p = new SignaturePayload();
+        p.put("v", "2");
+        p.put("id", r.getId());
+        p.put("faiNumber", r.getFaiNumber());
+        p.put("partId", r.getPartId());
+        p.put("partName", r.getPartName());
+        p.put("sku", r.getSkuCode());
+        p.put("rev", r.getPartRevision());
+        p.put("batch", r.getBatchNumber());
+        p.put("po", r.getPoNumber());
+        p.put("reason", r.getFaiReason());
+        p.put("drawing", r.getDrawingNumber());
+        p.put("parentAsm", r.getParentAssemblyPartNo());
+        p.put("faiType", r.getFaiType());
+        p.put("rawMat", r.getRawMaterialSpec());
+        p.put("matCert", r.getMaterialCertRef());
+        p.put("spProc", r.getSpecialProcessRef());
+        p.put("spProcCert", r.getSpecialProcessCertRef());
+        p.put("funcTest", r.getFunctionalTestRef());
+        p.put("equip", r.getEquipmentAssetTag());
+        p.put("inspUser", r.getInspectorUsername());
+        p.put("inspName", r.getInspectorName());
+        p.put("result", r.getOverallResult());
+        p.put("performedAt", r.getPerformedAt());
+        p.put("remarks", r.getRemarks());
 
         // Sort a COPY by charNo so the hash never depends on list/DB return order.
         List<FaiCharacteristic> rows = new ArrayList<>(r.getCharacteristics());
         rows.sort(Comparator.comparing(FaiCharacteristic::getCharNo,
                 Comparator.nullsLast(Comparator.naturalOrder())));
-        put(sb, "rows", rows.size());
+        p.put("rows", rows.size());
         for (FaiCharacteristic c : rows) {
-            put(sb, "c.no", c.getCharNo());
-            put(sb, "c.loc", c.getBalloonLocation());
-            put(sb, "c.desc", c.getDescription());
-            put(sb, "c.req", c.getRequirement());
-            put(sb, "c.meas", c.getMeasuredResult());
-            put(sb, "c.tool", c.getCmmToolUsed());
-            put(sb, "c.res", c.getResult());
-            put(sb, "c.rmk", c.getRemarks());
+            p.put("c.no", c.getCharNo());
+            p.put("c.loc", c.getBalloonLocation());
+            p.put("c.desc", c.getDescription());
+            p.put("c.req", c.getRequirement());
+            p.put("c.meas", c.getMeasuredResult());
+            p.put("c.tool", c.getCmmToolUsed());
+            p.put("c.res", c.getResult());
+            p.put("c.rmk", c.getRemarks());
         }
-        return sha256Hex(sb.toString());
-    }
-
-    // Length-prefixed "key=len:value;" so no value can fake a field boundary.
-    // null is written as "key=-1;" and empty as "key=0:;", so null != "".
-    private static void put(StringBuilder sb, String key, Object value) {
-        sb.append(key).append('=');
-        if (value == null) {
-            sb.append("-1;");
-            return;
-        }
-        String s = value.toString();
-        sb.append(s.length()).append(':').append(s).append(';');
-    }
-
-    private static String sha256Hex(String payload) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(payload.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 not available", e);
-        }
+        return p.sha256Hex();
     }
 
     // Returns null for legacy v1 records: they hashed LocalDateTime.now() with up to
@@ -273,10 +249,7 @@ public class FaiServiceImpl implements FaiService {
             return null;
         }
         if (r.getSignatureHash() == null) return false;
-        String expected = computeSignatureHashV2(r);
-        // Constant-time compare
-        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                                     r.getSignatureHash().getBytes(StandardCharsets.UTF_8));
+        return SignaturePayload.matches(computeSignatureHashV2(r), r.getSignatureHash());
     }
 
     @Override

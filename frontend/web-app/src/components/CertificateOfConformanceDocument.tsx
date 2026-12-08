@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import procurementApi from '../api/procurementAxios';
+import qaApi from '../api/qaAxios';
 import { OrganizationProfile } from '../types/procurement';
 import { CertificateOfConformance } from '../types/qa';
+import { personLabel } from '../utils/personLabel';
 
 interface Props {
   coc: CertificateOfConformance;
@@ -9,10 +11,21 @@ interface Props {
 
 export const CertificateOfConformanceDocument: React.FC<Props> = ({ coc }) => {
   const [org, setOrg] = useState<OrganizationProfile | null>(null);
+  // null = not checked yet / can't verify; true/false = server recomputed the hash
+  const [sigValid, setSigValid] = useState<boolean | null>(null);
+  const version = coc.signatureVersion ?? 1;
 
   useEffect(() => {
     procurementApi.get('/organization-profile').then(res => setOrg(res.data)).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setSigValid(null);
+    if (version < 2) return; // legacy certificates can't be re-verified
+    qaApi.get(`/qa/coc/${coc.id}/verify-signature`)
+      .then(res => setSigValid(res.data.data.signatureValid ?? null))
+      .catch(() => setSigValid(null));
+  }, [coc.id, version]);
 
   return (
     <div className="text-black font-sans">
@@ -45,12 +58,20 @@ export const CertificateOfConformanceDocument: React.FC<Props> = ({ coc }) => {
 
       <div className="flex justify-between text-[10px] mt-10">
         <div>
-          <p>Issued By: {coc.issuedBy}</p>
+          <p>Issued By: <b>{personLabel(coc.issuedBy, coc.issuedByUsername)}</b></p>
           <p>Issued At: {new Date(coc.issuedAt).toLocaleString()}</p>
         </div>
         <div className="text-right">
-          <p>Signature Hash:</p>
-          <p className="font-mono break-all max-w-[200px]">{coc.signatureHash}</p>
+          <p>Digital Signature (SHA-256, v{version}):</p>
+          <p className="font-mono break-all max-w-[240px]">{coc.signatureHash}</p>
+          {version < 2 && (
+            <p className="font-bold text-slate-500">Legacy signature (v1) — cannot be re-verified</p>
+          )}
+          {version >= 2 && sigValid !== null && (
+            <p className={`font-bold ${sigValid ? 'text-emerald-700' : 'text-red-700'}`}>
+              {sigValid ? '✔ Signature VALID — certificate unchanged since issue' : '✖ Signature INVALID — certificate altered after issue'}
+            </p>
+          )}
         </div>
       </div>
     </div>

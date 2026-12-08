@@ -125,7 +125,10 @@ export interface CertificateOfConformance {
   inspectionReportId: number;
   certifyingStandard: string | null;
   issuedBy: string;
+  issuedByUsername?: string | null;
   issuedAt: string;
   signatureHash: string;
+  signatureVersion?: number | null;
+  signatureValid?: boolean | null;
 }
 

@@ -10,4 +10,5 @@ public interface CocService {
     CocResponse getById(Long id);
     List<CocResponse> getByBatch(String batchNumber);
     List<CocResponse> getByPart(Long partId);
+    CocResponse verifySignature(Long id);
 }

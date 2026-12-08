@@ -19,6 +19,9 @@ public class CocResponse {
     private Long inspectionReportId;
     private String certifyingStandard;
     private String issuedBy;
+    private String issuedByUsername;
     private LocalDateTime issuedAt;
     private String signatureHash;
+    private Integer signatureVersion;
+    private Boolean signatureValid;   // set only by the verify-signature endpoint; null = can't verify (v1)
 }

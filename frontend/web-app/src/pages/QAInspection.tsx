@@ -302,7 +302,7 @@ const QAInspection = () => {
           inspectionReportId: report.id,
           partName: selected.part.name,
           skuCode: selected.part.serialNumber,
-          issuedBy: report.inspectorName || 'QA',
+          // issuedBy is set by the server from the logged-in user
         }),
         { loading: 'Generating certificate...', success: 'Certificate ready', error: (err) => err.response?.data?.message || 'Failed to generate certificate' }
       );

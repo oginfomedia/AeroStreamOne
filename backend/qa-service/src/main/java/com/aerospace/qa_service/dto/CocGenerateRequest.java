@@ -1,6 +1,5 @@
 package com.aerospace.qa_service.dto;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -15,6 +14,7 @@ public class CocGenerateRequest {
     private String poNumber;
     private String certifyingStandard;
 
-    @NotBlank(message = "Issuer name is required")
+    // Server-set from the JWT in CocController; anything the client sends is discarded.
     private String issuedBy;
+    private String issuedByUsername;
 }

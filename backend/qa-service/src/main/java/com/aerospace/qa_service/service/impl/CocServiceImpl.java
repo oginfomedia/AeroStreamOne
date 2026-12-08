@@ -7,6 +7,7 @@ import com.aerospace.qa_service.entity.InspectionReport;
 import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.CertificateOfConformanceRepository;
 import com.aerospace.qa_service.repository.InspectionRepository;
+import com.aerospace.qa_service.security.SignaturePayload;
 import com.aerospace.qa_service.service.CocService;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import lombok.RequiredArgsConstructor;
@@ -14,17 +15,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
-import java.util.HexFormat;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class CocServiceImpl implements CocService {
+
+    static final int CURRENT_SIGNATURE_VERSION = 2;
 
     private final CertificateOfConformanceRepository cocRepository;
     private final InspectionRepository inspectionRepository;
@@ -38,6 +38,10 @@ public class CocServiceImpl implements CocService {
             return toDTO(existing.get()); // idempotent — same inspection, same certificate
         }
 
+        if (request.getIssuedByUsername() == null || request.getIssuedByUsername().isBlank()) {
+            throw new IllegalStateException("Cannot issue CoC: no authenticated issuer.");
+        }
+
         InspectionReport report = inspectionRepository.findById(request.getInspectionReportId())
                 .orElseThrow(() -> new ResourceNotFoundException("Inspection report not found: " + request.getInspectionReportId()));
 
@@ -45,7 +49,10 @@ public class CocServiceImpl implements CocService {
             throw new IllegalStateException("Cannot certify a report with 0 approved quantity.");
         }
 
-        LocalDateTime issuedAt = LocalDateTime.now();
+        // Postgres timestamp(6) keeps microseconds; truncating here means the value that is
+        // hashed is exactly the value that comes back from the DB, so verification is stable.
+        LocalDateTime issuedAt = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+
         CertificateOfConformance coc = CertificateOfConformance.builder()
                 .cocNumber(documentSequenceService.generate("COC"))
                 .partId(report.getPartId())
@@ -57,18 +64,21 @@ public class CocServiceImpl implements CocService {
                 .inspectionReport(report)
                 .certifyingStandard(request.getCertifyingStandard())
                 .issuedBy(request.getIssuedBy())
-                .signatureHash(computeSignatureHash(request.getIssuedBy(), issuedAt, report.getId(), request.getCertifyingStandard()))
+                .issuedByUsername(request.getIssuedByUsername())
+                .issuedAt(issuedAt)                       // stored = signed (was never set before)
+                .signatureVersion(CURRENT_SIGNATURE_VERSION)
                 .build();
+        coc.setSignatureHash(computeSignatureHashV2(coc));
 
         CertificateOfConformance saved = cocRepository.save(coc);
-        log.info("[COC] {} issued for batch {} ({} units)", saved.getCocNumber(), saved.getBatchNumber(), saved.getQuantityCertified());
+        log.info("[COC] {} issued by {} for batch {} ({} units)",
+                saved.getCocNumber(), saved.getIssuedByUsername(), saved.getBatchNumber(), saved.getQuantityCertified());
         return toDTO(saved);
     }
 
     @Override
     public CocResponse getById(Long id) {
-        return toDTO(cocRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found: " + id)));
+        return toDTO(findOrThrow(id));
     }
 
     @Override
@@ -81,15 +91,49 @@ public class CocServiceImpl implements CocService {
         return cocRepository.findByPartIdOrderByIssuedAtDesc(partId).stream().map(this::toDTO).toList();
     }
 
-    private String computeSignatureHash(String issuedBy, LocalDateTime timestamp, Long entityId, String standard) {
-        try {
-            String payload = issuedBy + "|" + timestamp + "|" + entityId + "|1|" + (standard != null ? standard : "");
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(payload.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 not available", e);
+    @Override
+    @Transactional(readOnly = true)
+    public CocResponse verifySignature(Long id) {
+        CertificateOfConformance c = findOrThrow(id);
+        CocResponse dto = toDTO(c);
+        dto.setSignatureValid(isSignatureValid(c));
+        return dto;
+    }
+
+    private CertificateOfConformance findOrThrow(Long id) {
+        return cocRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Certificate not found: " + id));
+    }
+
+    // v2 — every field printed on the certificate. The DB id is not included because it
+    // only exists after INSERT; cocNumber is unique and already identifies the certificate.
+    String computeSignatureHashV2(CertificateOfConformance c) {
+        return new SignaturePayload()
+                .put("v", "2")
+                .put("cocNumber", c.getCocNumber())
+                .put("inspectionReportId", c.getInspectionReport() != null ? c.getInspectionReport().getId() : null)
+                .put("partId", c.getPartId())
+                .put("partName", c.getPartName())
+                .put("sku", c.getSkuCode())
+                .put("batch", c.getBatchNumber())
+                .put("po", c.getPoNumber())
+                .put("qty", c.getQuantityCertified())
+                .put("standard", c.getCertifyingStandard())
+                .put("issuerUser", c.getIssuedByUsername())
+                .put("issuerName", c.getIssuedBy())
+                .put("issuedAt", c.getIssuedAt())
+                .sha256Hex();
+    }
+
+    // Returns null for legacy v1 certificates: v1 hashed a local issuedAt that was never
+    // saved (@PrePersist stamped a different now()), so it can't be recomputed. Reporting
+    // INVALID for certificates nobody touched would be wrong, so v1 = "cannot be re-verified".
+    private Boolean isSignatureValid(CertificateOfConformance c) {
+        if (c.getSignatureVersion() == null || c.getSignatureVersion() < CURRENT_SIGNATURE_VERSION) {
+            return null;
         }
+        if (c.getSignatureHash() == null) return false;
+        return SignaturePayload.matches(computeSignatureHashV2(c), c.getSignatureHash());
     }
 
     private CocResponse toDTO(CertificateOfConformance c) {
@@ -105,8 +149,10 @@ public class CocServiceImpl implements CocService {
                 .inspectionReportId(c.getInspectionReport().getId())
                 .certifyingStandard(c.getCertifyingStandard())
                 .issuedBy(c.getIssuedBy())
+                .issuedByUsername(c.getIssuedByUsername())
                 .issuedAt(c.getIssuedAt())
                 .signatureHash(c.getSignatureHash())
+                .signatureVersion(c.getSignatureVersion())
                 .build();
     }
 }
