@@ -17,6 +17,7 @@ public class InspectionResponseDTO {
     private String criteria;
     private String remarks;
     private String certificateNumber;
+    private String equipmentAssetTag;
     private String inspectorName;
     private String inspectorUsername;
     private String operatorName;

@@ -3,11 +3,9 @@ package com.aerospace.qa_service.repository;
 import com.aerospace.qa_service.entity.InspectionReport;
 import com.aerospace.qa_service.entity.QADecision;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
-
+import java.time.LocalDateTime;
 import java.util.List;
 
-@Repository
 public interface InspectionRepository extends JpaRepository<InspectionReport, Long> {
 
     // All inspections for a specific part — full audit trail
@@ -24,4 +22,10 @@ public interface InspectionRepository extends JpaRepository<InspectionReport, Lo
 
     // Check if a batch already has an inspection
     boolean existsByPartIdAndBatchNumber(Long partId, String batchNumber);
+
+        List<InspectionReport> findByEquipmentAssetTagIgnoreCaseAndInspectedAtAfterOrderByInspectedAtDesc(
+            String equipmentAssetTag, LocalDateTime after);
+
+    List<InspectionReport> findByEquipmentAssetTagIgnoreCaseOrderByInspectedAtDesc(
+            String equipmentAssetTag);
 }

@@ -9,7 +9,7 @@ import { Part, StockBalance, ApiResponse, InspectionRequest, InspectionReport } 
 import toast from 'react-hot-toast';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { CertificateOfConformanceDocument } from '../components/CertificateOfConformanceDocument';
-import { CertificateOfConformance } from '../types/qa';
+import { CertificateOfConformance, Equipment } from '../types/qa';
 import { useAuth } from '../context/AuthContext';
 import { authApi } from '../api/authAxios';
 import { personLabel } from '../utils/personLabel';
@@ -81,7 +81,7 @@ const QAInspection = () => {
     setOpPassword('');
   };
 
-  const [equipmentList, setEquipmentList] = useState<{ id: number; assetTag: string; name: string; overdue: boolean }[]>([]);
+  const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
 
   const [form, setForm] = useState<InspectionRequest>({
     partId: 0,
@@ -148,7 +148,7 @@ const QAInspection = () => {
 
   useEffect(() => {
     fetchPending();
-    qaApi.get<ApiResponse<{ id: number; assetTag: string; name: string; overdue: boolean }[]>>('/qa/calibration/equipment')
+    qaApi.get<ApiResponse<Equipment[]>>('/qa/calibration/equipment')
       .then(res => setEquipmentList(res.data.data))
       .catch(() => {});
   }, []);
@@ -676,11 +676,15 @@ const QAInspection = () => {
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none text-sm font-medium"
                     >
                       <option value="">Select Gauge / Tool...</option>
-                      {equipmentList.map(e => (
-                        <option key={e.id} value={e.assetTag}>
-                          {e.assetTag} - {e.name} {e.overdue ? '(CAL OVERDUE)' : ''}
-                        </option>
-                      ))}
+                      {equipmentList.map(e => {
+                        const locked = e.status !== 'ACTIVE' || !e.nextCalibrationDueAt || e.overdue;
+                        const reason = e.status !== 'ACTIVE' ? e.status : !e.nextCalibrationDueAt ? 'UNCALIBRATED' : e.overdue ? 'OVERDUE' : '';
+                        return (
+                          <option key={e.id} value={e.assetTag} disabled={locked}>
+                            {e.assetTag} - {e.name}{reason ? ` (${reason} — LOCKED)` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>

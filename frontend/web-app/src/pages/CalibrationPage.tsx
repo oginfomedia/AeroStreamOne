@@ -5,32 +5,40 @@ import {
   Gauge, Clock, CheckCircle2, Loader2, ChevronRight, AlertTriangle, PlusCircle, History,
 } from 'lucide-react';
 import { ApiResponse } from '../types/inventory';
-import { Equipment, CalibrationRecord, CalibrationRequest } from '../types/qa';
+import { Equipment, CalibrationRecord, CalibrationRequest, OutOfToleranceImpact } from '../types/qa';
 import { RegisterEquipmentModal } from '../components/RegisterEquipmentModal';
+import { useAuth } from '../context/AuthContext';
+import { personLabel } from '../utils/personLabel';
 
 const CalibrationPage = () => {
+  const { user } = useAuth();
+  const currentCalibratorLabel = personLabel(user?.fullName, user?.username);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Equipment | null>(null);
   const [history, setHistory] = useState<CalibrationRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [impactReport, setImpactReport] = useState<OutOfToleranceImpact | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showRegister, setShowRegister] = useState(false);
   const [dueOnly, setDueOnly] = useState(false);
 
   const [form, setForm] = useState<CalibrationRequest>({
-    performedBy: '', certificateNumber: '', result: 'PASS', remarks: '',
+    certificateNumber: '', result: 'PASS', remarks: '',
   });
 
-  const fetchEquipment = async () => {
+  const fetchEquipment = async (): Promise<Equipment[]> => {
     setLoading(true);
     try {
       const res = dueOnly
         ? await qaApi.get<ApiResponse<Equipment[]>>('/qa/calibration/equipment/due', { params: { withinDays: 30 } })
         : await qaApi.get<ApiResponse<Equipment[]>>('/qa/calibration/equipment');
       setEquipment(res.data.data);
+      return res.data.data;
     } catch {
       toast.error('Failed to fetch equipment.');
+      return [];
     } finally {
       setLoading(false);
     }
@@ -40,7 +48,8 @@ const CalibrationPage = () => {
 
   const handleSelect = async (eq: Equipment) => {
     setSelected(eq);
-    setForm({ performedBy: '', certificateNumber: '', result: 'PASS', remarks: '' });
+    setImpactReport(null);
+    setForm({ certificateNumber: '', result: 'PASS', remarks: '' });
     setHistoryLoading(true);
     try {
       const res = await qaApi.get<ApiResponse<CalibrationRecord[]>>(`/qa/calibration/equipment/${eq.id}/history`);
@@ -49,6 +58,20 @@ const CalibrationPage = () => {
       setHistory([]);
     } finally {
       setHistoryLoading(false);
+    }
+  };
+
+  const fetchImpactReport = async () => {
+    if (!selected) return;
+    setImpactLoading(true);
+    try {
+      const res = await qaApi.get<ApiResponse<OutOfToleranceImpact>>(`/qa/calibration/equipment/${selected.id}/impact-report`);
+      setImpactReport(res.data.data);
+    } catch (err: any) {
+      setImpactReport(null);
+      toast.error(err?.response?.data?.message || 'Failed to run impact trace.');
+    } finally {
+      setImpactLoading(false);
     }
   };
 
@@ -67,8 +90,8 @@ const CalibrationPage = () => {
           error: (err) => err.response?.data?.message || 'Failed to record calibration.',
         }
       );
-      await fetchEquipment();
-      const refreshed = equipment.find(e => e.id === selected.id);
+      const updated = await fetchEquipment();
+      const refreshed = updated.find(e => e.id === selected.id);
       if (refreshed) await handleSelect(refreshed);
     } catch {
       // toast.promise handles display
@@ -148,6 +171,11 @@ const CalibrationPage = () => {
                       {eq.overdue && <AlertTriangle size={10} className="inline mr-1 -mt-0.5" />}
                       {badge.text}
                     </span>
+                    {eq.status !== 'ACTIVE' && (
+                      <span className="inline-block mt-2 ml-1.5 text-[10px] font-black px-2.5 py-1 rounded-full border bg-red-600 text-white border-red-600">
+                        {eq.status.replace(/_/g, ' ')}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -170,11 +198,18 @@ const CalibrationPage = () => {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="p-5 space-y-4">
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                  <div className="font-black text-slate-900">{selected.name}</div>
-                  <div className="text-xs text-slate-500 font-medium mt-0.5">
-                    {selected.assetTag} · every {selected.calibrationFrequencyDays} days
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                  <div>
+                    <div className="font-black text-slate-900">{selected.name}</div>
+                    <div className="text-xs text-slate-500 font-medium mt-0.5">
+                      {selected.assetTag} · every {selected.calibrationFrequencyDays} days
+                    </div>
                   </div>
+                  {selected.status !== 'ACTIVE' && (
+                    <span className="text-[10px] font-black px-2.5 py-1 rounded-full bg-red-600 text-white">
+                      {selected.status.replace(/_/g, ' ')}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -193,9 +228,9 @@ const CalibrationPage = () => {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Performed By</label>
-                    <input value={form.performedBy} onChange={e => setForm({ ...form, performedBy: e.target.value })}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Performed By (you)</label>
+                    <input value={currentCalibratorLabel} readOnly
+                      className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600 cursor-not-allowed" />
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Certificate No.</label>
@@ -250,12 +285,71 @@ const CalibrationPage = () => {
                       <p className="text-xs text-slate-600 font-medium italic">{r.remarks}</p>
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-[10px] text-slate-400 font-bold">
-                          {r.performedBy || 'Unknown'}{r.certificateNumber && ` · ${r.certificateNumber}`}
+                          {personLabel(r.performedBy, r.performedByUsername)}{r.certificateNumber && ` · ${r.certificateNumber}`}
                         </span>
                         <span className="text-[10px] text-slate-400 font-bold">Next due {new Date(r.nextDueAt).toLocaleDateString()}</span>
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {selected && (selected.status === 'OUT_OF_SERVICE' || history.some(h => h.result === 'FAIL')) && (
+            <div className="bg-white rounded-3xl shadow-sm border border-red-200 overflow-hidden">
+              <div className="p-5 border-b border-red-100 bg-red-50/60 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle size={16} className="text-red-600" />
+                  <h2 className="font-black text-red-900 uppercase tracking-wider text-sm">
+                    Out-of-Tolerance Impact Trace
+                  </h2>
+                </div>
+                <button type="button" onClick={fetchImpactReport} disabled={impactLoading}
+                  className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[10px] font-black rounded-xl disabled:opacity-60">
+                  {impactLoading ? 'Tracing...' : 'Run Impact Trace'}
+                </button>
+              </div>
+              {impactReport && (
+                <div className="p-5 space-y-4 text-xs">
+                  <p className="text-slate-600">
+                    Failed on <b>{new Date(impactReport.failedCalibratedAt).toLocaleString()}</b> · Window since last passing calibration:{' '}
+                    <b>{impactReport.windowStart ? new Date(impactReport.windowStart).toLocaleString() : 'All prior history'}</b>
+                  </p>
+                  <div>
+                    <p className="font-black text-slate-700 uppercase text-[10px] mb-1">
+                      Impacted QA Inspections ({impactReport.impactedInspections.length})
+                    </p>
+                    {impactReport.impactedInspections.length === 0 ? (
+                      <p className="text-slate-400">None</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 border rounded-xl">
+                        {impactReport.impactedInspections.map(ir => (
+                          <div key={ir.id} className="p-2.5 flex justify-between">
+                            <span>Part #{ir.partId} · Batch <b className="font-mono">{ir.batchNumber}</b> ({ir.decision})</span>
+                            <span className="text-slate-400">{personLabel(ir.inspectorName, ir.inspectorUsername)} · {new Date(ir.inspectedAt).toLocaleDateString()}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-black text-slate-700 uppercase text-[10px] mb-1">
+                      Impacted FAIs ({impactReport.impactedFais.length})
+                    </p>
+                    {impactReport.impactedFais.length === 0 ? (
+                      <p className="text-slate-400">None</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 border rounded-xl">
+                        {impactReport.impactedFais.map(f => (
+                          <div key={f.id} className="p-2.5 flex justify-between">
+                            <span><b className="font-mono">{f.faiNumber}</b> · {f.partName || `Part #${f.partId}`} ({f.overallResult})</span>
+                            <span className="text-slate-400">{personLabel(f.inspectorName, f.inspectorUsername)} · {f.performedAt ? new Date(f.performedAt).toLocaleDateString() : ''}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

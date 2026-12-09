@@ -47,6 +47,9 @@ public class InspectionReport {
     // Optional: certificate or test report reference
     private String certificateNumber;
 
+    @Column(name = "equipment_asset_tag")
+    private String equipmentAssetTag;
+
     // Who made the decision
     private String inspectorName;           // display name (full name, or username if none)
 

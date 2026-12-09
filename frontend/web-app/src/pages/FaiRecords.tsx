@@ -6,7 +6,7 @@ import {
   FileCheck2, Clock, CheckCircle2, Loader2, ChevronRight, PlusCircle, Trash2, Printer,
 } from 'lucide-react';
 import { ApiResponse, Part } from '../types/inventory';
-import { FaiRecord, FaiCharacteristic, FaiReason, FAI_REASON_LABELS } from '../types/qa';
+import { FaiRecord, FaiCharacteristic, FaiReason, FAI_REASON_LABELS, Equipment } from '../types/qa';
 import { useAuth } from '../context/AuthContext';
 import { personLabel } from '../utils/personLabel';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -35,7 +35,7 @@ const FaiRecords = () => {
   const { user } = useAuth();
   const currentInspectorLabel = personLabel(user?.fullName, user?.username);
   const [equipmentAssetTag, setEquipmentAssetTag] = useState('');
-  const [equipmentList, setEquipmentList] = useState<{ id: number; assetTag: string; name: string; overdue: boolean }[]>([]);
+  const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
   // AS9102 Form 1 & Form 2 states
   const [drawingNumber, setDrawingNumber] = useState('');
   const [parentAssemblyPartNo, setParentAssemblyPartNo] = useState('');
@@ -64,7 +64,7 @@ const FaiRecords = () => {
 
   useEffect(() => {
     fetchPending();
-    qaApi.get<ApiResponse<{ id: number; assetTag: string; name: string; overdue: boolean }[]>>('/qa/calibration/equipment')
+    qaApi.get<ApiResponse<Equipment[]>>('/qa/calibration/equipment')
       .then(res => setEquipmentList(res.data.data))
       .catch(() => {});
   }, []);
@@ -292,11 +292,15 @@ const FaiRecords = () => {
                     <select value={equipmentAssetTag} onChange={e => setEquipmentAssetTag(e.target.value)}
                       className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm">
                       <option value="">— None —</option>
-                      {equipmentList.map(eq => (
-                        <option key={eq.id} value={eq.assetTag}>
-                          {eq.assetTag} ({eq.name}){eq.overdue ? ' ⚠️ OVERDUE' : ''}
-                        </option>
-                      ))}
+                      {equipmentList.map(eq => {
+                        const locked = eq.status !== 'ACTIVE' || !eq.nextCalibrationDueAt || eq.overdue;
+                        const reason = eq.status !== 'ACTIVE' ? eq.status : !eq.nextCalibrationDueAt ? 'UNCALIBRATED' : eq.overdue ? 'OVERDUE' : '';
+                        return (
+                          <option key={eq.id} value={eq.assetTag} disabled={locked}>
+                            {eq.assetTag} ({eq.name}){reason ? ` (${reason} — LOCKED)` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>
@@ -414,8 +418,18 @@ const FaiRecords = () => {
                             placeholder="Requirement" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                           <input value={c.measuredResult ?? ''} onChange={e => updateCharacteristic(i, { measuredResult: e.target.value })}
                             placeholder="Measured" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
-                          <input value={c.cmmToolUsed ?? ''} onChange={e => updateCharacteristic(i, { cmmToolUsed: e.target.value })}
-                            placeholder="CMM / Gauge" className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                          <select value={c.cmmToolUsed ?? ''} onChange={e => updateCharacteristic(i, { cmmToolUsed: e.target.value })}
+                            className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                            <option value="">— No gauge (visual) —</option>
+                            {equipmentList.map(eq => {
+                              const locked = eq.status !== 'ACTIVE' || !eq.nextCalibrationDueAt || eq.overdue;
+                              return (
+                                <option key={eq.id} value={eq.assetTag} disabled={locked}>
+                                  {eq.assetTag}{locked ? ' (LOCKED)' : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
                           <select value={c.result ?? 'PASS'} onChange={e => updateCharacteristic(i, { result: e.target.value as 'PASS' | 'FAIL' })}
                             className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
                             <option value="PASS">PASS</option>

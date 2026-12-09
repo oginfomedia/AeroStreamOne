@@ -9,6 +9,7 @@ import com.aerospace.qa_service.event.producer.QAProducer;
 import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.InspectionRepository;
 import com.aerospace.qa_service.security.OperatorSignOffVerifier;
+import com.aerospace.qa_service.service.CalibrationService;
 import com.aerospace.qa_service.service.InspectionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,7 @@ public class InspectionServiceImpl implements InspectionService {
     private final InspectionRepository inspectionRepository;
     private final QAProducer qaProducer;
     private final OperatorSignOffVerifier operatorSignOffVerifier;
+    private final CalibrationService calibrationService;
 
     @Override
     @Transactional
@@ -59,6 +61,9 @@ public class InspectionServiceImpl implements InspectionService {
                 : approvedQty == 0 ? QADecision.REJECTED
                 : QADecision.PARTIALLY_APPROVED;
 
+        if (hasText(dto.getEquipmentAssetTag())) {
+            calibrationService.assertUsableForMeasurement(dto.getEquipmentAssetTag());
+        }
         // Step 1: Save inspection report to QA database
         // This is saved BEFORE Kafka publish — if Kafka fails, we still have the record
         // and can retry later via retryFailedPublications()
@@ -71,6 +76,7 @@ public class InspectionServiceImpl implements InspectionService {
                 .criteria(dto.getCriteria())
                 .remarks(dto.getRemarks())
                 .certificateNumber(dto.getCertificateNumber())
+                .equipmentAssetTag(hasText(dto.getEquipmentAssetTag()) ? dto.getEquipmentAssetTag().trim() : null)
                 .inspectorName(dto.getInspectorName())
                 .inspectorUsername(dto.getInspectorUsername())
                 .operatorName(dto.getOperatorName())
@@ -182,6 +188,7 @@ public class InspectionServiceImpl implements InspectionService {
                 .criteria(report.getCriteria())
                 .remarks(report.getRemarks())
                 .certificateNumber(report.getCertificateNumber())
+                .equipmentAssetTag(report.getEquipmentAssetTag())
                 .inspectorName(report.getInspectorName())
                 .inspectorUsername(report.getInspectorUsername())
                 .operatorName(report.getOperatorName())

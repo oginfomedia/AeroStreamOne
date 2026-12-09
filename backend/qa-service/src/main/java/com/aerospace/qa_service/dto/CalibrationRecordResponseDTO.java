@@ -12,6 +12,7 @@ public class CalibrationRecordResponseDTO {
     private String assetTag;
     private LocalDateTime calibratedAt;
     private String performedBy;
+    private String performedByUsername;
     private String certificateNumber;
     private String result;
     private String remarks;

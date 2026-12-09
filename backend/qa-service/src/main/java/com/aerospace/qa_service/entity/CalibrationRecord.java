@@ -26,6 +26,8 @@ public class CalibrationRecord {
     private LocalDateTime calibratedAt;
 
     private String performedBy;
+    @Column(name = "performed_by_username")
+    private String performedByUsername;
 
     // External cal-lab certificate reference — freeform, same convention as
     // InspectionReport.certificateNumber.

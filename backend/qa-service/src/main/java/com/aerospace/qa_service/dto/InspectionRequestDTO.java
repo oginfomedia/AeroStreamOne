@@ -40,6 +40,10 @@ public class InspectionRequestDTO {
     private String certificateNumber;  // e.g. "CERT-2024-00123"
     private String inspectorName;
     private String location;           // needed so inventory knows which bin to update
+
+    // Asset tag of the gauge/CMM used for this inspection. If given, it must be calibrated
+    // and not locked out (checked server-side); stored for out-of-tolerance impact tracing.
+    private String equipmentAssetTag;
     // Dual Buy-Off Credentials
     private String operatorName;
     private String operatorStampCode;

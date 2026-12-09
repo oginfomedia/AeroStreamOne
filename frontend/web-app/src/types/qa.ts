@@ -36,6 +36,7 @@ export interface CalibrationRecord {
   assetTag: string;
   calibratedAt: string;
   performedBy: string | null;
+  performedByUsername?: string | null;
   certificateNumber: string | null;
   result: 'PASS' | 'FAIL' | 'ADJUSTED';
   remarks: string;
@@ -49,6 +50,41 @@ export interface CalibrationRequest {
   certificateNumber?: string;
   result: string;
   remarks: string;
+}
+
+export interface OutOfToleranceImpact {
+  equipmentId: number;
+  assetTag: string;
+  equipmentName: string;
+  equipmentStatus: 'ACTIVE' | 'OUT_OF_SERVICE' | 'RETIRED';
+  failedCalibrationId: number;
+  failedCalibratedAt: string;
+  failedPerformedBy: string | null;
+  failedRemarks: string;
+  windowStart: string | null;
+  impactedInspections: {
+    id: number;
+    partId: number;
+    batchNumber: string;
+    decision: string;
+    approvedQty: number | null;
+    rejectedQty: number | null;
+    inspectorName: string | null;
+    inspectorUsername: string | null;
+    inspectedAt: string;
+  }[];
+  impactedFais: {
+    id: number;
+    faiNumber: string;
+    partId: number;
+    partName: string | null;
+    skuCode: string | null;
+    batchNumber: string | null;
+    overallResult: string | null;
+    inspectorName: string | null;
+    inspectorUsername: string | null;
+    performedAt: string | null;
+  }[];
 }
 
 // ============================================================

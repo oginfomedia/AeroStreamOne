@@ -14,6 +14,7 @@ import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.FaiRecordRepository;
 import com.aerospace.qa_service.security.SignaturePayload;
 import com.aerospace.common.numbering.DocumentSequenceService;
+import com.aerospace.qa_service.service.CalibrationService;
 import com.aerospace.qa_service.service.FaiService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,7 @@ public class FaiServiceImpl implements FaiService {
     private final FaiRecordRepository faiRecordRepository;
     private final DocumentSequenceService documentSequenceService;
     private final com.aerospace.qa_service.event.producer.QAProducer qaProducer;
+    private final CalibrationService calibrationService;
 
     @Override
     @Transactional
@@ -107,7 +109,12 @@ public class FaiServiceImpl implements FaiService {
         if (record.getInspectorUsername() == null) {
             throw new IllegalStateException("Cannot sign FAI: no authenticated inspector.");
         }
-        record.setEquipmentAssetTag(dto.getEquipmentAssetTag());
+        if (dto.getEquipmentAssetTag() != null && !dto.getEquipmentAssetTag().isBlank()) {
+            calibrationService.assertUsableForMeasurement(dto.getEquipmentAssetTag());
+            record.setEquipmentAssetTag(dto.getEquipmentAssetTag().trim());
+        } else {
+            record.setEquipmentAssetTag(null);
+        }
         record.setDrawingNumber(dto.getDrawingNumber());
         record.setParentAssemblyPartNo(dto.getParentAssemblyPartNo());
         record.setFaiType(dto.getFaiType() != null && !dto.getFaiType().isBlank() ? dto.getFaiType() : "FULL");
@@ -131,6 +138,11 @@ public class FaiServiceImpl implements FaiService {
             }
             if (!seenCharNos.add(c.getCharNo())) {
                 throw new IllegalArgumentException("Duplicate balloon number " + c.getCharNo() + " — each Char # must be unique.");
+            }
+            // Any gauge named on a row must be a registered, in-calibration asset —
+            // free text would bypass the AS9100 §7.1.5 lockout. Blank = visual check.
+            if (c.getCmmToolUsed() != null && !c.getCmmToolUsed().isBlank()) {
+                calibrationService.assertUsableForMeasurement(c.getCmmToolUsed());
             }
         }
 

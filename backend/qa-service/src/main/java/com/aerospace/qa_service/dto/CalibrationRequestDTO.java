@@ -12,6 +12,7 @@ public class CalibrationRequestDTO {
     private LocalDateTime calibratedAt; // defaults to now() if omitted
 
     private String performedBy;
+    private String performedByUsername; // filled in by CalibrationController from the JWT; whatever the browser sends is overwritten
     private String certificateNumber;
 
     @NotNull(message = "Result is required")
