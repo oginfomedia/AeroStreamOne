@@ -4,17 +4,21 @@ import {
   CheckCircle2, PauseCircle, PlayCircle,
   Users, History, Package, Trash2,
   ChevronRight, Loader2, Edit3, Ban,
-  Wrench, ShieldAlert, Boxes, AlertTriangle
+  Wrench, ShieldAlert, Boxes, AlertTriangle, Gauge, Hash, FileText
 } from 'lucide-react';
 import productionApi from '../api/productionAxios';
 import api from '../api/axios';
 import productionResourceApi from '../api/productionResourceAxios';
+import qaApi from '../api/qaAxios';
+import { Equipment } from '../types/qa';
 import { useAuth } from '../context/AuthContext';
 import { IssueMaterialPickerModal } from './IssueMaterialPickerModal';
+import { ReceiptModal } from './ReceiptModal';
+import { DigitalTravelerDocument } from './DigitalTravelerDocument';
 import { Part as PartType, Location } from '../types/inventory';
 import {
   ProductionOrder, ProductionOrderStatus,
-  ApiResponse, ProductionStageLog, ShopFloorNcr, RoutingTemplate
+  ApiResponse, ProductionStageLog, ShopFloorNcr, RoutingTemplate, SerializedUnit, AsBuiltGenealogy
 } from '../types/production';
 import { Machine, Employee } from '../types/productionResource';
 import { hasAnyRole, CAN_DISPOSITION_NCR } from '../utils/permissions';
@@ -58,17 +62,22 @@ interface StageForm {
   quantityRework: string;
   quantityScrap: string;
   inspectedBy: string;
+  calibratedToolTag: string;
   remarks: string;
 }
 
+// Roles qa-service lets read the calibration register (CalibrationController.listEquipment).
+const CAN_READ_CALIBRATION = ['QA_INSPECTOR', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN'];
+const TOOL_TAG_LIST_ID = 'calibrated-tool-tags';
+
 const emptyForm: StageForm = {
   machineId: '', employeeId: '',
-  operatorName: '', quantityProduced: '', quantityGood: '', quantityRework: '', quantityScrap: '', inspectedBy: '', remarks: '',
+  operatorName: '', quantityProduced: '', quantityGood: '', quantityRework: '', quantityScrap: '', inspectedBy: '', calibratedToolTag: '', remarks: '',
 };
 
 export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, onSuccess, onEdit, onDelete, onCancel }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'details' | 'materials' | 'stages'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'materials' | 'stages' | 'serials'>('details');
   const [loading, setLoading] = useState(false);
   const [actionRemarks, setActionRemarks] = useState('');
   const [qaProducedQty, setQaProducedQty] = useState('');
@@ -87,6 +96,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
   const [outputLocationCode, setOutputLocationCode] = useState('');
   const [machines, setMachines] = useState<Machine[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
+  // Only gauges usable right now — the server re-verifies the tag anyway (fail closed).
+  const [calibratedTools, setCalibratedTools] = useState<Equipment[]>([]);
+  const [serialUnits, setSerialUnits] = useState<SerializedUnit[]>([]);
+  const [serialsLoading, setSerialsLoading] = useState(false);
+  const [genealogy, setGenealogy] = useState<AsBuiltGenealogy | null>(null);
+  const [genealogyLoading, setGenealogyLoading] = useState(false);
+  const canViewGenealogy = hasAnyRole(user?.roles, CAN_READ_CALIBRATION);
 
   useEffect(() => {
     if (isOpen) {
@@ -96,8 +112,23 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         .then(res => setMachines(res.data.data.filter(m => m.status === 'ACTIVE'))).catch(() => {});
       productionResourceApi.get<ApiResponse<Employee[]>>('/resources/employees', { params: { status: 'ACTIVE' } })
         .then(res => setEmployees(res.data.data)).catch(() => {});
+      if (hasAnyRole(user?.roles, CAN_READ_CALIBRATION)) {
+        qaApi.get<ApiResponse<Equipment[]>>('/qa/calibration/equipment', { params: { status: 'ACTIVE' } })
+          .then(res => setCalibratedTools(res.data.data.filter(eq => !eq.overdue && eq.nextCalibrationDueAt)))
+          .catch(() => {});
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, user?.roles]);
+
+  useEffect(() => {
+    if (order && isOpen && activeTab === 'serials') {
+      setSerialsLoading(true);
+      productionApi.get<ApiResponse<SerializedUnit[]>>(`/production/${order.id}/serial-units`)
+        .then(res => setSerialUnits(res.data.data))
+        .catch(() => setSerialUnits([]))
+        .finally(() => setSerialsLoading(false));
+    }
+  }, [order, isOpen, activeTab]);
 
   useEffect(() => {
     if (order && isOpen) {
@@ -243,6 +274,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/start`, {
           machineId: Number(f.machineId), employeeId: Number(f.employeeId),
           operatorName: f.operatorName,
+          calibratedToolTag: f.calibratedToolTag.trim() || null,
         }),
         {
           loading: `Starting ${stage.stageName}...`,
@@ -272,6 +304,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
       await toast.promise(
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/complete-production`, {
           quantityProduced: produced, operatorName: f.operatorName, remarks: f.remarks,
+          calibratedToolTag: f.calibratedToolTag.trim() || null,
         }),
         {
           loading: `Completing ${stage.stageName}...`,
@@ -304,6 +337,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/complete-inspection`, {
           quantityGood: good, quantityRework: rework, quantityScrap: scrap,
           inspectedBy: f.inspectedBy, remarks: f.remarks,
+          calibratedToolTag: f.calibratedToolTag.trim() || null,
         }),
         {
           loading: `Completing ${stage.stageName}...`,
@@ -316,6 +350,40 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
     } catch {
     } finally {
       setStageBusy(null);
+    }
+  };
+
+  // Free text with suggestions from the calibration register; optional. The backend
+  // checks it against qa-service and rejects unknown / out-of-service / overdue gauges.
+  const renderToolTagInput = (stageId: number, className = 'w-full') => (
+    <div className={`relative ${className}`}>
+      <Gauge size={12} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+      <input list={TOOL_TAG_LIST_ID} placeholder="Calibrated tool / gauge tag (optional)"
+        className="w-full pl-6 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+        value={getForm(stageId).calibratedToolTag}
+        onChange={e => setForm(stageId, { calibratedToolTag: e.target.value })} />
+    </div>
+  );
+
+  // eDHR line under a stage: who signed it off (login) and which calibrated tool was used.
+  const renderEdhr = (log: ProductionStageLog) => (log.operatorUsername || log.calibratedToolTag) ? (
+    <span className="text-[8px] text-slate-400 font-bold text-center leading-tight">
+      {log.operatorUsername && <>@{log.operatorUsername}</>}
+      {log.operatorUsername && log.calibratedToolTag && ' · '}
+      {log.calibratedToolTag && <span className="text-indigo-500">{log.calibratedToolTag}</span>}
+    </span>
+  ) : null;
+
+  // Digital Traveler / eDHR — fetched fresh each time so it reflects the latest stages.
+  const openTraveler = async () => {
+    setGenealogyLoading(true);
+    try {
+      const res = await productionApi.get<ApiResponse<AsBuiltGenealogy>>(`/production/${order.id}/genealogy`);
+      setGenealogy(res.data.data);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to load the Digital Traveler');
+    } finally {
+      setGenealogyLoading(false);
     }
   };
 
@@ -507,6 +575,12 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
             </div>
           </div>
           <div className="flex items-center gap-1">
+            {canViewGenealogy && (
+              <button onClick={openTraveler} disabled={genealogyLoading} title="Digital Traveler / e-DHR (as-built record)"
+                className="flex items-center gap-1.5 px-3 py-2 mr-1 bg-white/10 hover:bg-white/20 rounded-xl text-[11px] font-black text-white transition disabled:opacity-50">
+                {genealogyLoading ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} e-DHR
+              </button>
+            )}
             {order.status !== ProductionOrderStatus.COMPLETED && order.status !== ProductionOrderStatus.CANCELLED && (
               <button onClick={() => onEdit(order)} title="Edit production order"
                 className="p-2 hover:bg-white/10 rounded-xl transition text-slate-400 hover:text-white">
@@ -567,7 +641,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
 
         {/* Tabs */}
         <div className="flex border-b border-slate-100 px-8">
-          {(['details', 'materials', 'stages'] as const).map(tab => (
+          {(['details', 'materials', 'stages', 'serials'] as const).map(tab => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -577,7 +651,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                   : 'border-transparent text-slate-400 hover:text-slate-600'
               }`}
             >
-              {tab === 'materials' ? 'BOM & Routing' : tab} {tab === 'materials' && `(${order.materials?.length || 0})`}
+              {tab === 'materials' ? 'BOM & Routing' : tab === 'serials' ? 'Serial Nos' : tab} {tab === 'materials' && `(${order.materials?.length || 0})`}
             </button>
           ))}
         </div>
@@ -687,6 +761,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                           <p className="text-[10px] text-slate-400 font-bold">
                             {m.partNumber ? `${m.partNumber} · ` : ''}Req: {m.quantityRequired} · Consumed: {m.quantityConsumed ?? 0} · Wasted: {m.quantityWasted ?? 0}
                           </p>
+                          {(m.batchNumber || m.materialIssueNumber) && (
+                            <p className="text-[10px] text-slate-400 font-bold">
+                              {m.batchNumber && <>Batch: <span className="text-slate-600">{m.batchNumber}</span></>}
+                              {m.batchNumber && m.materialIssueNumber && ' · '}
+                              {m.materialIssueNumber && <>Issue: <span className="text-slate-600">{m.materialIssueNumber}</span></>}
+                            </p>
+                          )}
                         </div>
                         <span className="text-[10px] font-black px-2 py-1 bg-white border rounded-lg text-slate-600">{m.status}</span>
                       </div>
@@ -735,6 +816,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                       )}
                                     </span>
                                   )}
+                                  {latest.status !== 'PENDING' && renderEdhr(latest)}
                                 </div>
                                 {idx < sequences.length - 1 && <ChevronRight size={14} className="text-slate-300 mt-2 shrink-0" />}
                               </React.Fragment>
@@ -794,6 +876,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                   <option value="">— Employee —</option>
                                   {employees.map(e => <option key={e.id} value={e.id}>{e.name}{e.designation ? ` (${e.designation})` : ''}</option>)}
                                 </select>
+                                {renderToolTagInput(actionable.id, 'flex-1 min-w-[180px]')}
                                 <button disabled={stageBusy === actionable.id}
                                   onClick={() => handleStartStage(m.id, actionable!)}
                                   className="flex items-center gap-1 bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold">
@@ -837,6 +920,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                 <input placeholder="Inspected by" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).inspectedBy}
                                   onChange={e => setForm(actionable!.id, { inspectedBy: e.target.value })} />
+                                {renderToolTagInput(actionable.id)}
                                 <input placeholder="Remarks (reason for rework/scrap, if any)" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}
                                   onChange={e => setForm(actionable!.id, { remarks: e.target.value })} />
@@ -866,6 +950,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                     value={getForm(actionable.id).quantityProduced}
                                     onChange={e => setForm(actionable!.id, { quantityProduced: e.target.value })} />
                                 </div>
+                                {renderToolTagInput(actionable.id)}
                                 <input placeholder="Remarks" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}
                                   onChange={e => setForm(actionable!.id, { remarks: e.target.value })} />
@@ -922,6 +1007,8 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                       <div className="mt-1 flex gap-2">
                          <span className="text-[9px] font-black uppercase text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded">Status: {log.status}</span>
                          {log.operatorName && <span className="text-[9px] font-black uppercase text-slate-400">By: {log.operatorName}</span>}
+                         {log.operatorUsername && <span className="text-[9px] font-black text-slate-400">@{log.operatorUsername}</span>}
+                         {log.calibratedToolTag && <span className="text-[9px] font-black uppercase text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded">Tool: {log.calibratedToolTag}</span>}
                          {log.status === 'COMPLETED' && log.stageName === 'Final Assembly' && (
                           <>
                             <span className='text-[9px] font-black uppercase text-emreld-600 bg-emreld-50 px-1.5 py-0.5 rounded'>Produced: {order.producedQuantity ?? 0}</span>
@@ -937,7 +1024,63 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
               )}
             </div>
           )}
+
+          {activeTab === 'serials' && (
+            <div className="space-y-3">
+              {serialsLoading ? (
+                <div className="flex justify-center py-10 text-slate-300"><Loader2 size={24} className="animate-spin" /></div>
+              ) : serialUnits.length === 0 ? (
+                <div className="text-center py-10 text-slate-300">
+                  <Hash size={40} className="mx-auto mb-2 opacity-20" />
+                  <p className="text-xs font-bold uppercase tracking-widest">No serialized units</p>
+                  <p className="text-[10px] mt-1">Serial numbers are assigned when the order is completed with QA passed.</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    {serialUnits.length} unit{serialUnits.length === 1 ? '' : 's'} · genealogy: materials &amp; batches on "BOM &amp; Routing", operators &amp; tools on each stage
+                  </p>
+                  <div className="overflow-x-auto rounded-2xl border border-slate-100">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-[10px] font-black uppercase text-slate-400">
+                        <tr>
+                          <th className="text-left px-3 py-2">Serial No</th>
+                          <th className="text-left px-3 py-2">Part</th>
+                          <th className="text-left px-3 py-2">Batch</th>
+                          <th className="text-left px-3 py-2">Status</th>
+                          <th className="text-left px-3 py-2">Built By</th>
+                          <th className="text-left px-3 py-2">Built At</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {serialUnits.map(u => (
+                          <tr key={u.id} className="border-t border-slate-100">
+                            <td className="px-3 py-2 font-mono font-bold text-slate-800">{u.serialNumber}</td>
+                            <td className="px-3 py-2 text-slate-600">{u.partNumber || '—'}</td>
+                            <td className="px-3 py-2 text-slate-600">{u.outputBatchNumber || '—'}</td>
+                            <td className="px-3 py-2">
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">{u.status}</span>
+                            </td>
+                            <td className="px-3 py-2 text-slate-600">{u.builtBy || '—'}</td>
+                            <td className="px-3 py-2 text-slate-500">{new Date(u.builtAt).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
+
+        <datalist id={TOOL_TAG_LIST_ID}>
+          {calibratedTools.map(eq => (
+            <option key={eq.id} value={eq.assetTag}>
+              {eq.name}{eq.nextCalibrationDueAt ? ` — cal due ${new Date(eq.nextCalibrationDueAt).toLocaleDateString()}` : ''}
+            </option>
+          ))}
+        </datalist>
 
         {/* Footer */}
         <div className="px-8 py-5 border-t border-slate-100 flex justify-end">
@@ -949,6 +1092,16 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
           </button>
         </div>
       </div>
+
+      <ReceiptModal
+        isOpen={!!genealogy}
+        onClose={() => setGenealogy(null)}
+        title="Digital Traveler / e-DHR"
+        documentNumber={order.poNumber}
+        plain
+      >
+        {genealogy && <DigitalTravelerDocument genealogy={genealogy} machines={machines} employees={employees} />}
+      </ReceiptModal>
 
       <IssueMaterialPickerModal
         isOpen={!!issueMaterialId}

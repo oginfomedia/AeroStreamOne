@@ -29,6 +29,10 @@ public class ProductionMaterial {
     private String partNumber;
     private String batchNumber;
 
+    // Material Issue Record number from inventory-service that this line was drawn
+    // against — links the consumed batch back to its stores issue document (genealogy).
+    private String materialIssueNumber;
+
     @Column(nullable = false)
     private Integer quantityRequired;
 

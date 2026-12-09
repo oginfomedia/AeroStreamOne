@@ -286,6 +286,39 @@ public class ProductionOrderController {
                 productionOrderService.resolveNcr(ncrId, dto.getResolvedBy(), dto.getResolutionRemarks())));
     }
 
+    // ── SERIALIZED UNITS (serial genealogy) ────────────────────────────────────
+    // QA also traces serials (e.g. for an escape/recall investigation), so QA_INSPECTOR
+    // is added on top of the class default.
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/{orderId}/serial-units")
+    public ResponseEntity<ApiResponse<List<SerializedUnitResponseDTO>>> getSerializedUnits(
+            @PathVariable Long orderId) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS",
+                productionOrderService.getSerializedUnits(orderId)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/serial-units/{serialNumber}")
+    public ResponseEntity<ApiResponse<SerializedUnitResponseDTO>> getSerializedUnit(
+            @PathVariable String serialNumber) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS",
+                productionOrderService.getSerializedUnit(serialNumber)));
+    }
+
+    // As-built genealogy / Digital Traveler (eDHR) — printable from the order modal.
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/{id}/genealogy")
+    public ResponseEntity<ApiResponse<AsBuiltGenealogyDTO>> getGenealogy(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(productionOrderService.getAsBuiltGenealogy(id)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/serial/{serialNumber}/genealogy")
+    public ResponseEntity<ApiResponse<AsBuiltGenealogyDTO>> getGenealogyBySerial(@PathVariable String serialNumber) {
+        return ResponseEntity.ok(ApiResponse.success(productionOrderService.getGenealogyBySerial(serialNumber)));
+    }
+
     // Called by sales-service's ATP feature (SalesResourceClient), forwarding the
     // logged-in sales user's own JWT — so this needs its own role override, since the
     // class default (PRODUCTION_ENGINEER, MANAGER, ADMIN) doesn't include sales roles.

@@ -22,4 +22,7 @@ public class MaterialIssuedEvent {
     private String issuedTo;
     private String issuedBy;
     private String location;
+    // inventory-service MaterialIssueRecord.issueNumber (e.g. ISS-2026-000001) — the
+    // stores document this quantity was issued against. Null from older producers.
+    private String issueNumber;
 }

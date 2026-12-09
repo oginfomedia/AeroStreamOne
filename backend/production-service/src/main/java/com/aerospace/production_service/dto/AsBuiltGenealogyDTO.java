@@ -1,0 +1,84 @@
+package com.aerospace.production_service.dto;
+
+import lombok.Builder;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+// As-built record / Digital Traveler (eDHR) for one production order — or for one
+// serial number, in which case serializedUnits holds just that unit. Everything a
+// serial traces back to: raw-material lots (batch + stores issue no.) and every
+// routing operation (who did it, on which machine, with which calibrated tool).
+@Data
+@Builder
+public class AsBuiltGenealogyDTO {
+    private Long productionOrderId;
+    private String poNumber;
+    private String woNumber;
+    private String productName;
+    private String productCode;
+    private Long outputPartId;
+    private String outputPartNumber;
+    private String outputBatchNumber;
+    private Integer plannedQuantity;
+    private Integer producedQuantity;
+    private Integer rejectedQuantity;
+    private String qualityStandard;
+    private Boolean qualityPassed;
+    private String status;
+    private LocalDateTime startedAt;
+    private LocalDateTime completedAt;
+    private List<SerializedUnitItem> serializedUnits;
+    private List<ConsumedMaterialItem> consumedMaterials;
+    private List<OperationTraceItem> operations;
+
+    @Data
+    @Builder
+    public static class SerializedUnitItem {
+        private Long id;
+        private String serialNumber;
+        private String status;
+        private String builtBy;
+        private LocalDateTime builtAt;
+    }
+
+    @Data
+    @Builder
+    public static class ConsumedMaterialItem {
+        private Long materialId;
+        private Long partId;
+        private String partName;
+        private String partNumber;
+        private String batchNumber;
+        private String materialIssueNumber;
+        private Integer quantityRequired;
+        private Integer quantityConsumed;
+        private Integer quantityWasted;
+    }
+
+    @Data
+    @Builder
+    public static class OperationTraceItem {
+        private Long stageId;
+        private Long materialId;
+        private String materialPartNumber; // which BOM line this operation belongs to (null = order-level)
+        private Integer sequenceNumber;
+        private Integer attemptNumber;
+        private String stageName;
+        private String operationType;
+        private String status;
+        private Integer quantityIn;
+        private Integer quantityOut;
+        private Integer scrapCount;
+        private Long machineId;
+        private Long employeeId;
+        private Long toolingId;
+        private String calibratedToolTag;
+        private String operatorName;
+        private String operatorUsername;
+        private LocalDateTime startedAt;
+        private LocalDateTime completedAt;
+        private String remarks;
+    }
+}

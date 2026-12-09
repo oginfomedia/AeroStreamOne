@@ -12,5 +12,7 @@ public class CompleteStageRequestDTO {
     @NotNull
     private Integer quantityScrap;
     private String inspectedBy;
+    // Optional — the calibrated gauge/CMM used for this inspection.
+    private String calibratedToolTag;
     private String remarks;
 }

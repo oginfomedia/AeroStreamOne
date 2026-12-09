@@ -1,6 +1,8 @@
 package com.aerospace.production_service.service.impl;
 
 import com.aerospace.production_service.client.ProductionResourceClient;
+import com.aerospace.production_service.client.QaServiceClient;
+import com.aerospace.production_service.client.dto.CalibrationUsabilityInfo;
 import com.aerospace.production_service.client.dto.EmployeeInfo;
 import com.aerospace.production_service.client.dto.MachineInfo;
 import com.aerospace.production_service.client.dto.ReservationConflictInfo;
@@ -42,11 +44,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     private final RoutingTemplateRepository routingTemplateRepository;
     private final RoutingOperationRepository routingOperationRepository;
     private final ShopFloorNcrRepository shopFloorNcrRepository;
+    private final SerializedUnitRepository serializedUnitRepository;
     private final ProductionOrderMapper mapper;
     private final ShopFloorNcrMapper ncrMapper;
     private final ProductionProducer producer;
     private final DocumentSequenceService documentSequenceService;
     private final ProductionResourceClient productionResourceClient;
+    private final QaServiceClient qaServiceClient;
 
     // ── CREATE ────────────────────────────────────────────────────────────────
 
@@ -398,6 +402,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     s.setStatus(StageStatus.COMPLETED);
                     s.setCompletedAt(LocalDateTime.now());
                     s.setQuantityOut(producedQty);
+                    s.setOperatorUsername(currentUsername());
                     closedAssemblyStage = stageLogRepository.save(s);
                 }
             }
@@ -471,6 +476,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         order.setQualityNotes(qualityNotes);
         order.setClosureNotes(closureNotes);
         orderRepository.save(order);
+
+        serializeUnits(order);
 
         try {
             producer.sendProductionOrderCompleted(
@@ -596,6 +603,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .quantityOut(dto.getQuantityOut())
                 .scrapCount(dto.getScrapCount())
                 .operatorName(dto.getOperatorName())
+                .operatorUsername(currentUsername())
+                .calibratedToolTag(verifiedCalibratedToolTag(dto.getCalibratedToolTag()))
                 .remarks(dto.getRemarks())
                 .startedAt(dto.getStartedAt())
                 .completedAt(dto.getCompletedAt())
@@ -722,6 +731,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             }
         }
 
+        // Verified BEFORE any machine/employee/tool is locked, so a rejected tag never
+        // leaves resources held.
+        String calibratedToolTag = verifiedCalibratedToolTag(dto.getCalibratedToolTag());
+
         productionResourceClient.occupyMachine(dto.getMachineId(), stage.getId());
         try {
             productionResourceClient.occupyEmployee(dto.getEmployeeId(), stage.getId());
@@ -751,6 +764,8 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         stage.setToolingId(requiredToolingId);
         stage.setOperatorName(dto.getOperatorName() != null && !dto.getOperatorName().isBlank()
                 ? dto.getOperatorName() : employee.getName());
+        stage.setOperatorUsername(currentUsername());
+        stage.setCalibratedToolTag(calibratedToolTag);
         log.info("[STAGE] Started — order={} material={} stage={} (seq {}) qtyIn={} machine={} employee={}{}",
                 orderId, materialId, stage.getStageName(), stage.getSequenceNumber(), quantityIn,
                 machine.getMachineCode(), employee.getEmployeeCode(),
@@ -784,6 +799,12 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         stage.setRemarks(dto.getRemarks());
         if (dto.getOperatorName() != null && !dto.getOperatorName().isBlank()) {
             stage.setOperatorName(dto.getOperatorName());
+        }
+        // The person completing the stage is the one signing off its result.
+        stage.setOperatorUsername(currentUsername());
+        String completionToolTag = verifiedCalibratedToolTag(dto.getCalibratedToolTag());
+        if (completionToolTag != null) {
+            stage.setCalibratedToolTag(completionToolTag);
         }
 
         StageLogResponseDTO result = mapper.toStageLogDTO(stageLogRepository.save(stage));
@@ -864,6 +885,11 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         stage.setRemarks(dto.getRemarks());
         if (dto.getInspectedBy() != null && !dto.getInspectedBy().isBlank()) {
             stage.setOperatorName(dto.getInspectedBy());
+        }
+        stage.setOperatorUsername(currentUsername()); // the inspector's own login
+        String inspectionToolTag = verifiedCalibratedToolTag(dto.getCalibratedToolTag());
+        if (inspectionToolTag != null) {
+            stage.setCalibratedToolTag(inspectionToolTag);
         }
         ProductionStageLog savedStage = stageLogRepository.save(stage);
         releaseResources(savedStage); // release on both COMPLETED and FAILED — not just success
@@ -1027,6 +1053,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .productionOrder(order)
                 .productionMaterial(null) // order-level stage — the only kind that's ever null
                 .stageName("Final Assembly")
+                .operatorUsername(currentUsername())
                 .status(StageStatus.IN_PROGRESS)
                 .startedAt(LocalDateTime.now())
                 .build());
@@ -1066,7 +1093,185 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return ncrMapper.toDTO(saved);
     }
 
+    // ── SERIALIZED UNITS (serial genealogy) ──────────────────────────────────
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SerializedUnitResponseDTO> getSerializedUnits(Long orderId) {
+        findOrThrow(orderId);
+        return serializedUnitRepository.findByProductionOrderIdOrderBySerialNumberAsc(orderId)
+                .stream().map(mapper::toSerializedUnitDTO).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SerializedUnitResponseDTO getSerializedUnit(String serialNumber) {
+        return serializedUnitRepository.findBySerialNumber(serialNumber)
+                .map(mapper::toSerializedUnitDTO)
+                .orElseThrow(() -> new ResourceNotFoundException("Serial number not found: " + serialNumber));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AsBuiltGenealogyDTO getAsBuiltGenealogy(Long orderId) {
+        ProductionOrder order = findOrThrow(orderId);
+        return buildGenealogy(order, serializedUnitRepository.findByProductionOrderIdOrderBySerialNumberAsc(orderId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AsBuiltGenealogyDTO getGenealogyBySerial(String serialNumber) {
+        SerializedUnit unit = serializedUnitRepository.findBySerialNumber(serialNumber.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("Serial number not found: " + serialNumber));
+        return buildGenealogy(unit.getProductionOrder(), List.of(unit));
+    }
+
+    private AsBuiltGenealogyDTO buildGenealogy(ProductionOrder order, List<SerializedUnit> units) {
+        // Operations in traveler order: per BOM line by sequence/attempt, order-level
+        // (Final Assembly) last — same ordering the routing UI uses.
+        List<ProductionStageLog> stages = order.getStageLogs().stream()
+                .sorted(Comparator
+                        .comparing((ProductionStageLog s) -> s.getProductionMaterial() == null)
+                        .thenComparing(s -> s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : 0L)
+                        .thenComparing(s -> s.getSequenceNumber() != null ? s.getSequenceNumber() : Integer.MAX_VALUE)
+                        .thenComparing(s -> s.getAttemptNumber() != null ? s.getAttemptNumber() : 1)
+                        .thenComparing(ProductionStageLog::getId))
+                .toList();
+
+        return AsBuiltGenealogyDTO.builder()
+                .productionOrderId(order.getId())
+                .poNumber(order.getPoNumber())
+                .woNumber(order.getWoNumber())
+                .productName(order.getProductName())
+                .productCode(order.getProductCode())
+                .outputPartId(order.getOutputPartId())
+                .outputPartNumber(order.getOutputPartNumber())
+                .outputBatchNumber(order.getBatchNumber())
+                .plannedQuantity(order.getPlannedQuantity())
+                .producedQuantity(order.getProducedQuantity())
+                .rejectedQuantity(order.getRejectedQuantity())
+                .qualityStandard(order.getQualityStandard())
+                .qualityPassed(order.getQualityPassed())
+                .status(order.getStatus() != null ? order.getStatus().name() : null)
+                .startedAt(order.getActualStartDate())
+                .completedAt(order.getActualEndDate())
+                .serializedUnits(units.stream().map(u -> AsBuiltGenealogyDTO.SerializedUnitItem.builder()
+                        .id(u.getId())
+                        .serialNumber(u.getSerialNumber())
+                        .status(u.getStatus() != null ? u.getStatus().name() : null)
+                        .builtBy(u.getBuiltBy())
+                        .builtAt(u.getBuiltAt())
+                        .build()).toList())
+                .consumedMaterials(order.getMaterials().stream().map(m -> AsBuiltGenealogyDTO.ConsumedMaterialItem.builder()
+                        .materialId(m.getId())
+                        .partId(m.getPartId())
+                        .partName(m.getPartName())
+                        .partNumber(m.getPartNumber())
+                        .batchNumber(m.getBatchNumber())
+                        .materialIssueNumber(m.getMaterialIssueNumber())
+                        .quantityRequired(m.getQuantityRequired())
+                        .quantityConsumed(m.getQuantityConsumed())
+                        .quantityWasted(m.getQuantityWasted())
+                        .build()).toList())
+                .operations(stages.stream().map(s -> AsBuiltGenealogyDTO.OperationTraceItem.builder()
+                        .stageId(s.getId())
+                        .materialId(s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : null)
+                        .materialPartNumber(s.getProductionMaterial() != null ? s.getProductionMaterial().getPartNumber() : null)
+                        .sequenceNumber(s.getSequenceNumber())
+                        .attemptNumber(s.getAttemptNumber())
+                        .stageName(s.getStageName())
+                        .operationType(s.getOperationType() != null ? s.getOperationType().name() : null)
+                        .status(s.getStatus() != null ? s.getStatus().name() : null)
+                        .quantityIn(s.getQuantityIn())
+                        .quantityOut(s.getQuantityOut())
+                        .scrapCount(s.getScrapCount())
+                        .machineId(s.getMachineId())
+                        .employeeId(s.getEmployeeId())
+                        .toolingId(s.getToolingId())
+                        .calibratedToolTag(s.getCalibratedToolTag())
+                        .operatorName(s.getOperatorName())
+                        .operatorUsername(s.getOperatorUsername())
+                        .startedAt(s.getStartedAt())
+                        .completedAt(s.getCompletedAt())
+                        .remarks(s.getRemarks())
+                        .build()).toList())
+                .build();
+    }
+
+    // One SerializedUnit per finished unit, created when an order completes with QA
+    // passed — the same quantity inventory-service credits to finished-goods stock.
+    // Each unit points back to its ProductionOrder, from which the genealogy
+    // (materials + batches + issue numbers, stage logs + operators + calibrated tools)
+    // is reachable. Idempotent: an order that already has units is never re-serialized.
+    private void serializeUnits(ProductionOrder order) {
+        if (!Boolean.TRUE.equals(order.getQualityPassed())) {
+            return; // failed QA — nothing goes to stock, so nothing gets a serial
+        }
+        int qty = order.getProducedQuantity() != null ? order.getProducedQuantity() : 0;
+        if (qty <= 0) {
+            return;
+        }
+        if (!serializedUnitRepository.findByProductionOrderIdOrderBySerialNumberAsc(order.getId()).isEmpty()) {
+            log.warn("[SERIAL] Order {} already has serialized units — skipping", order.getPoNumber());
+            return;
+        }
+
+        String builtBy = currentUsername();
+        LocalDateTime builtAt = order.getActualEndDate() != null ? order.getActualEndDate() : LocalDateTime.now();
+        List<SerializedUnit> units = new java.util.ArrayList<>(qty);
+        for (int i = 0; i < qty; i++) {
+            units.add(SerializedUnit.builder()
+                    .serialNumber(documentSequenceService.generate("SN"))
+                    .productionOrder(order)
+                    .partId(order.getOutputPartId())
+                    .partNumber(order.getOutputPartNumber())
+                    .outputBatchNumber(order.getBatchNumber())
+                    .status(SerializedUnit.UnitStatus.BUILT)
+                    .builtBy(builtBy)
+                    .builtAt(builtAt)
+                    .build());
+        }
+        serializedUnitRepository.saveAll(units);
+        log.info("[SERIAL] Order {} — {} unit(s) serialized ({} … {})", order.getPoNumber(), qty,
+                units.get(0).getSerialNumber(), units.get(qty - 1).getSerialNumber());
+    }
+
     // ── Private Helpers ───────────────────────────────────────────────────────
+
+    // eDHR sign-off: the authenticated login from the JWT (set as the principal by
+    // JwtAuthenticationFilter) — unlike operatorName, it can't be typed in freely.
+    // Null when there is no authenticated user (e.g. a Kafka-triggered path).
+    private String currentUsername() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth.getName() == null
+                || "anonymousUser".equals(auth.getName())) {
+            return null;
+        }
+        return auth.getName();
+    }
+
+    // A tag goes into the eDHR only once qa-service confirms the gauge is usable right
+    // now (known, ACTIVE, calibrated, not overdue) — the same lockout rules qa-service
+    // applies to its own inspections and FAI. Blank tag → null, nothing to verify.
+    private String verifiedCalibratedToolTag(String rawTag) {
+        String tag = trimToNull(rawTag);
+        if (tag == null) {
+            return null;
+        }
+        CalibrationUsabilityInfo verdict = qaServiceClient.checkCalibration(tag);
+        if (verdict == null) {
+            throw new IllegalStateException("Could not verify calibration of tool " + tag + " — empty response from qa-service.");
+        }
+        if (!verdict.isUsable()) {
+            throw new IllegalStateException(verdict.getReason() != null
+                    ? verdict.getReason() : "Tool " + tag + " is not usable for measurement.");
+        }
+        return verdict.getAssetTag() != null ? verdict.getAssetTag() : tag;
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
 
     private ProductionOrder findOrThrow(Long id) {
         return orderRepository.findById(id)

@@ -90,6 +90,7 @@ public class ProductionOrderMapper {
                 .partName(m.getPartName())
                 .partNumber(m.getPartNumber())
                 .batchNumber(m.getBatchNumber())
+                .materialIssueNumber(m.getMaterialIssueNumber())
                 .quantityRequired(m.getQuantityRequired())
                 .quantityConsumed(m.getQuantityConsumed())
                 .quantityWasted(m.getQuantityWasted())
@@ -118,10 +119,30 @@ public class ProductionOrderMapper {
                 .employeeId(log.getEmployeeId())
                 .toolingId(log.getToolingId())
                 .operatorName(log.getOperatorName())
+                .operatorUsername(log.getOperatorUsername())
+                .calibratedToolTag(log.getCalibratedToolTag())
                 .remarks(log.getRemarks())
                 .startedAt(log.getStartedAt())
                 .completedAt(log.getCompletedAt())
                 .loggedAt(log.getLoggedAt())
+                .build();
+    }
+
+    public SerializedUnitResponseDTO toSerializedUnitDTO(SerializedUnit u) {
+        if (u == null) return null;
+        ProductionOrder order = u.getProductionOrder();
+        return SerializedUnitResponseDTO.builder()
+                .id(u.getId())
+                .serialNumber(u.getSerialNumber())
+                .productionOrderId(order != null ? order.getId() : null)
+                .poNumber(order != null ? order.getPoNumber() : null)
+                .partId(u.getPartId())
+                .partNumber(u.getPartNumber())
+                .outputBatchNumber(u.getOutputBatchNumber())
+                .status(u.getStatus())
+                .builtBy(u.getBuiltBy())
+                .builtAt(u.getBuiltAt())
+                .createdAt(u.getCreatedAt())
                 .build();
     }
 

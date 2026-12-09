@@ -23,6 +23,7 @@ public class StageLogRequestDTO {
     private Integer scrapCount;
 
     private String operatorName;
+    private String calibratedToolTag;
     private String remarks;
 
     private LocalDateTime startedAt;

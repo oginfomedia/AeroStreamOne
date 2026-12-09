@@ -66,6 +66,14 @@ public interface ProductionOrderService {
     List<ShopFloorNcrResponseDTO> getNcrsForMaterial(Long materialId);
     ShopFloorNcrResponseDTO resolveNcr(Long ncrId, String resolvedBy, String resolutionRemarks);
 
+    // ── Serialized units (serial genealogy) ──────────────────────────────────
+    List<SerializedUnitResponseDTO> getSerializedUnits(Long orderId);
+    SerializedUnitResponseDTO getSerializedUnit(String serialNumber);
+
+    // As-built genealogy / Digital Traveler (eDHR) — whole order, or one serial.
+    AsBuiltGenealogyDTO getAsBuiltGenealogy(Long orderId);
+    AsBuiltGenealogyDTO getGenealogyBySerial(String serialNumber);
+
     // ── Queries ───────────────────────────────────────────────────────────────
     List<ProductionOrderResponseDTO> getByStatus(ProductionOrderStatus status);
     List<ProductionOrderResponseDTO> searchByProductName(String name);

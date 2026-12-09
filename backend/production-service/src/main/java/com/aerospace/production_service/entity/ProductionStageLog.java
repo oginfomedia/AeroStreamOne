@@ -69,6 +69,13 @@ public class ProductionStageLog {
     private Long toolingId; // set only when the routing operation had a requiredToolingId
 
     private String operatorName;
+
+    // eDHR (electronic Device History Record): the authenticated login of whoever
+    // performed the stage, and the tag of the calibrated tool/gauge used — so each
+    // step can be traced to a person and to an in-calibration instrument.
+    private String operatorUsername;
+    private String calibratedToolTag;
+
     private String remarks;
 
     private LocalDateTime startedAt;

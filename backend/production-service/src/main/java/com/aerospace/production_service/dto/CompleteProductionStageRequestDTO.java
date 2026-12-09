@@ -10,5 +10,7 @@ public class CompleteProductionStageRequestDTO {
     @NotNull
     private Integer quantityProduced;
     private String operatorName;
+    // Optional — overrides the tag recorded at start (e.g. a different gauge was used).
+    private String calibratedToolTag;
     private String remarks;
 }

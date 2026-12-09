@@ -16,6 +16,7 @@ public class ProductionMaterialDTO {
     private String partName;
     private String partNumber;
     private String batchNumber;
+    private String materialIssueNumber; // inventory-service Material Issue Record no.
 
     private Integer quantityRequired;
     private Integer quantityConsumed;

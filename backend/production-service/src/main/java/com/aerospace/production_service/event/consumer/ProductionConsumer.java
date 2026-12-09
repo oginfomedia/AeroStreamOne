@@ -64,6 +64,8 @@ public class ProductionConsumer {
                         int newTotalConsumed = alreadyConsumed + event.getQuantityIssued();
                         material.setQuantityConsumed(newTotalConsumed);
                         material.setBatchNumber(event.getBatchNumber());
+                        material.setMaterialIssueNumber(
+                                appendIssueNumber(material.getMaterialIssueNumber(), event.getIssueNumber()));
                         if (newTotalConsumed >= material.getQuantityRequired()) {
                             material.setStatus(ProductionMaterial.MaterialStatus.CONSUMED);
                         }
@@ -72,6 +74,31 @@ public class ProductionConsumer {
                                 order.getPoNumber(), event.getPartId(), newTotalConsumed, material.getQuantityRequired());
                     });
         }
+    }
+
+    // A BOM line can be filled by several partial issues (ISS-…-000001, then -000007),
+    // so keep every issue number, comma-separated, without duplicates. Column is
+    // varchar(255): if another number would overflow it, keep what fits and log it —
+    // inventory-service's issue records remain the full source of truth.
+    static String appendIssueNumber(String existing, String incoming) {
+        if (incoming == null || incoming.isBlank()) {
+            return existing;
+        }
+        String next = incoming.trim();
+        if (existing == null || existing.isBlank()) {
+            return next;
+        }
+        for (String part : existing.split(",")) {
+            if (part.trim().equals(next)) {
+                return existing;
+            }
+        }
+        String combined = existing + "," + next;
+        if (combined.length() > 255) {
+            log.warn("[CONSUMER] materialIssueNumber full — not recording {} (already: {})", next, existing);
+            return existing;
+        }
+        return combined;
     }
 
     // Listens to inventory-service STOCK_LOW events.

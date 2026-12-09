@@ -28,6 +28,8 @@ public class StageLogResponseDTO {
     private Long employeeId;
     private Long toolingId;
     private String operatorName;
+    private String operatorUsername;   // authenticated login (JWT subject) — eDHR sign-off
+    private String calibratedToolTag;
     private String remarks;
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;

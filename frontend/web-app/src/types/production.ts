@@ -26,6 +26,7 @@ export interface ProductionMaterial {
   partName: string;
   partNumber?: string | null;
   batchNumber?: string | null;
+  materialIssueNumber?: string | null; // inventory Material Issue Record no(s), comma-separated
   quantityRequired: number;
   quantityConsumed: number | null;
   quantityWasted: number | null;
@@ -58,6 +59,8 @@ export interface ProductionStageLog {
   employeeId?: number | null;
   toolingId?: number | null;
   operatorName?: string | null;
+  operatorUsername?: string | null;  // eDHR sign-off — login from the JWT
+  calibratedToolTag?: string | null; // qa-service Equipment.assetTag, verified at entry
   remarks?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;
@@ -107,6 +110,7 @@ export interface StartStageRequest {
   machineId: number;
   employeeId: number;
   operatorName?: string;
+  calibratedToolTag?: string | null;
 }
 
 // A PRODUCTION-type stage just reports quantity produced — no accept/reject decision.
@@ -114,6 +118,7 @@ export interface CompleteProductionStageRequest {
   quantityProduced: number;
   operatorName?: string;
   remarks?: string;
+  calibratedToolTag?: string | null;
 }
 
 // A QA_INSPECTION-type stage — the good/rework/scrap decision.
@@ -123,6 +128,7 @@ export interface CompleteStageRequest {
   quantityScrap: number;
   inspectedBy?: string;
   remarks?: string;
+  calibratedToolTag?: string | null;
 }
 
 // ============================================================
@@ -222,4 +228,79 @@ export interface ApiResponse<T> {
   data: T;
   timestamp: string;
   errors: string[] | null;
+}
+
+// Matches: SerializedUnitResponseDTO.java (production-service)
+export interface SerializedUnit {
+  id: number;
+  serialNumber: string;
+  productionOrderId: number;
+  poNumber: string;
+  partId?: number | null;
+  partNumber?: string | null;
+  outputBatchNumber?: string | null;
+  status: 'BUILT';
+  builtBy?: string | null;
+  builtAt: string;
+  createdAt: string;
+}
+
+// Matches: AsBuiltGenealogyDTO.java (production-service) — Digital Traveler / eDHR
+export interface AsBuiltGenealogy {
+  productionOrderId: number;
+  poNumber: string;
+  woNumber?: string | null;
+  productName?: string | null;
+  productCode?: string | null;
+  outputPartId?: number | null;
+  outputPartNumber?: string | null;
+  outputBatchNumber?: string | null;
+  plannedQuantity?: number | null;
+  producedQuantity?: number | null;
+  rejectedQuantity?: number | null;
+  qualityStandard?: string | null;
+  qualityPassed?: boolean | null;
+  status?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  serializedUnits: {
+    id: number;
+    serialNumber: string;
+    status: string;
+    builtBy?: string | null;
+    builtAt: string;
+  }[];
+  consumedMaterials: {
+    materialId: number;
+    partId?: number | null;
+    partName?: string | null;
+    partNumber?: string | null;
+    batchNumber?: string | null;
+    materialIssueNumber?: string | null;
+    quantityRequired?: number | null;
+    quantityConsumed?: number | null;
+    quantityWasted?: number | null;
+  }[];
+  operations: {
+    stageId: number;
+    materialId?: number | null;
+    materialPartNumber?: string | null;
+    sequenceNumber?: number | null;
+    attemptNumber?: number | null;
+    stageName: string;
+    operationType?: string | null;
+    status: string;
+    quantityIn?: number | null;
+    quantityOut?: number | null;
+    scrapCount?: number | null;
+    machineId?: number | null;
+    employeeId?: number | null;
+    toolingId?: number | null;
+    calibratedToolTag?: string | null;
+    operatorName?: string | null;
+    operatorUsername?: string | null;
+    startedAt?: string | null;
+    completedAt?: string | null;
+    remarks?: string | null;
+  }[];
 }
