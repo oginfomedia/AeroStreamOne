@@ -24,4 +24,5 @@ public class MaterialIssueRecordLine {
     private Integer quantityTaken;
     private String location;
     private LocalDateTime expiryDate;
+    private LocalDateTime manufacturedAt;
 }

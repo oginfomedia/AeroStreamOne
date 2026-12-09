@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -251,7 +252,9 @@ public class SalesOrderServiceImpl implements SalesOrderService {
             PartStockInfo stock = salesResourceClient.getPartStock(line.getPartId());
             List<StockBalanceInfo> approvedBatches = stock.getBalances() == null ? List.of()
                     : stock.getBalances().stream()
-                        .filter(b -> "APPROVED".equalsIgnoreCase(b.getStatus()) && b.getQuantity() != null && b.getQuantity() > 0)
+                        .filter(b -> "APPROVED".equalsIgnoreCase(b.getStatus())
+                                && b.getQuantity() != null && b.getQuantity() > 0
+                                && (b.getExpiryDate() == null || b.getExpiryDate().isAfter(LocalDateTime.now())))
                         .sorted(Comparator.comparing(StockBalanceInfo::getExpiryDate,
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                         .toList();

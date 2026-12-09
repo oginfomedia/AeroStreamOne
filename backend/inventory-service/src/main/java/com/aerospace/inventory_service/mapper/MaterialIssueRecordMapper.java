@@ -40,6 +40,7 @@ public class MaterialIssueRecordMapper {
                 .quantityTaken(line.getQuantityTaken())
                 .location(line.getLocation())
                 .expiryDate(line.getExpiryDate())
+                .manufacturedAt(line.getManufacturedAt())
                 .build();
     }
 }

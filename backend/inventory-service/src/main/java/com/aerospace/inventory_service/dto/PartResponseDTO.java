@@ -27,6 +27,7 @@ public class PartResponseDTO {
     private String status;        // Maps to qaStatus — APPROVED-first summary, see `balances` for full state
     private String qaRemarks;     // Added
     private LocalDateTime expiryDate;
+    private LocalDateTime manufacturedAt;
 
     // Authoritative per-batch/status breakdown (a part can have APPROVED, PENDING_QA,
     // RESERVED and REJECTED stock simultaneously, across different batches). Anything

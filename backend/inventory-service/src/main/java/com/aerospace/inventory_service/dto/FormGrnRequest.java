@@ -10,5 +10,6 @@ import java.time.LocalDateTime;
 public class FormGrnRequest {
     private String location;
     private LocalDateTime expiryDate;
+    private LocalDateTime manufacturedAt;
     private Integer inspectionQty;
 }

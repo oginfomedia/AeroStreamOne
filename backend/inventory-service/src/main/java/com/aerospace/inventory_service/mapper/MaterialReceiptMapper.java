@@ -37,6 +37,7 @@ public class MaterialReceiptMapper {
                 .batchNumber(item.getBatchNumber())
                 .location(item.getLocation())
                 .expiryDate(item.getExpiryDate())
+                .manufacturedAt(item.getManufacturedAt())
                 .inspectionQty(item.getInspectionQty())
                 .build();
     }

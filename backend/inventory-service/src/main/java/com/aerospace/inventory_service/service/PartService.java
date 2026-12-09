@@ -22,9 +22,10 @@ public interface PartService {
     // ignored — the batch number is generated internally (system-assigned, like grnNumber)
     // so every receipt, whatever its source, becomes its own distinct, uniformly-formatted lot.
     PartResponseDTO addStock(Long id, int quantity, String batchNumber, String location,
-                             LocalDateTime expiryDate, String grnNumber, String challanNumber,
-                             String supplierName, String transportName, Integer inspectionQty,
-                             String poNumber);
+                             LocalDateTime manufacturedAt, LocalDateTime expiryDate,
+                             String grnNumber, String challanNumber, String supplierName,
+                             String transportName, Integer inspectionQty, String poNumber);
+
     PartResponseDTO issueToProduction(Long id, int quantity, String batchNumber,
                                        Long workOrderId, String woNumber, Long lineItemId);
 

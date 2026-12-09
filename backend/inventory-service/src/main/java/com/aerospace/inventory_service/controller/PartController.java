@@ -103,6 +103,9 @@ public class PartController {
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
             LocalDateTime expiryDate,
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+            LocalDateTime manufacturedAt,
             // GRN traceability fields (F-36 GRN form)
             @RequestParam(required = false) String grnNumber,
             @RequestParam(required = false) String challanNumber,
@@ -110,7 +113,7 @@ public class PartController {
             @RequestParam(required = false) String transportName,
             @RequestParam(required = false) Integer inspectionQty,
             @RequestParam(required = false) String poNumber) {
-        PartResponseDTO result = partService.addStock(id, qty, batchNumber, location, expiryDate,
+        PartResponseDTO result = partService.addStock(id, qty, batchNumber, location, manufacturedAt, expiryDate,
                 grnNumber, challanNumber, supplierName, transportName, inspectionQty, poNumber);
         return ResponseEntity.ok(new ApiResponse<>(
                 "STOCK_RECEIVED_" + result.getStatus(), result));

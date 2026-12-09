@@ -22,5 +22,6 @@ public class MaterialReceiptItemResponse {
     private String batchNumber;
     private String location;
     private LocalDateTime expiryDate;
+    private LocalDateTime manufacturedAt;
     private Integer inspectionQty;
 }

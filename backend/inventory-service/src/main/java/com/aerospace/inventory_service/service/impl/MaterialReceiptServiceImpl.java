@@ -102,6 +102,7 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
                     item.getQuantity(),
                     null, // GRN-FR-004: ignored — addStock always generates its own batch number
                     request.getLocation(),
+                    request.getManufacturedAt(),
                     request.getExpiryDate(),
                     null, // GRN-FR-001: always system-generated, never passed in
                     receipt.getChallanNumber(),
@@ -113,7 +114,8 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
             item.setGrnNumber(result.getGrnNumber());
             item.setBatchNumber(result.getBatchNumber());
             item.setLocation(request.getLocation());
-            item.setExpiryDate(request.getExpiryDate());
+            item.setManufacturedAt(request.getManufacturedAt());
+            item.setExpiryDate(result.getExpiryDate());
             item.setInspectionQty(request.getInspectionQty());
 
             // Only traceable to a PO when this receipt was raised against one (manual/ad-hoc

@@ -109,7 +109,7 @@ public class PartServiceImpl implements PartService {
     @Transactional
     @CacheEvict(value = "dashboardStats", allEntries = true)
     public PartResponseDTO addStock(Long id, int quantity, String ignoredManualBatchNumber, String loc,
-                                    LocalDateTime expiryDate,
+                                    LocalDateTime manufacturedAt, LocalDateTime expiryDate,
                                     String ignoredManualGrnNumber, String challanNumber,
                                     String supplierName, String transportName,
                                     Integer inspectionQty, String poNumber) {
@@ -119,8 +119,16 @@ public class PartServiceImpl implements PartService {
         if (quantity <= 0) {
             throw new IllegalArgumentException("Received quantity must be greater than zero.");
         }
+        if (expiryDate == null && manufacturedAt != null && part.getShelfLifeDays() != null) {
+            expiryDate = manufacturedAt.plusDays(part.getShelfLifeDays());
+        }
         if (part.isExpiryTracking() && expiryDate == null) {
-            throw new IllegalArgumentException("ITM-BR-003: Expiry date is required for this item (expiry tracking enabled).");
+            throw new IllegalArgumentException(
+                    "ITM-BR-003: Expiry date (or Manufactured Date with Shelf Life) is required for this item (expiry tracking enabled).");
+        }
+        if (part.isExpiryTracking() && !expiryDate.isAfter(LocalDateTime.now())) {
+            throw new IllegalArgumentException(
+                    "ITM-BR-003: Cannot receive already-expired material (expiry: " + expiryDate.toLocalDate() + ").");
         }
         if (loc != null && !loc.isBlank()) {
             locationService.assertActive(loc);
@@ -144,6 +152,7 @@ public class PartServiceImpl implements PartService {
                 .status(targetStatus).quantity(quantity)
                 .build();
         balance.setLocation(loc);
+        balance.setManufacturedAt(manufacturedAt);
         balance.setExpiryDate(expiryDate);
         if (poNumber != null && !poNumber.isBlank()) {
             balance.setPoNumber(poNumber);
@@ -179,6 +188,7 @@ public class PartServiceImpl implements PartService {
         response.setQuantity(balance.getQuantity());
         response.setBatchNumber(batch);
         response.setLocation(loc);
+        response.setManufacturedAt(manufacturedAt);
         response.setExpiryDate(expiryDate);
         response.setStatus(targetStatus.name());
         response.setGrnNumber(systemGrnNumber);
@@ -207,16 +217,19 @@ public class PartServiceImpl implements PartService {
             if(batchBalances.isEmpty()) {
                 throw new RuntimeException("No APPROVED stock for batch: "+ batch);
             }
+            for (StockBalance bb : batchBalances) {
+                if (bb.getQuantity() != null && bb.getQuantity() > 0) {
+                    assertNotExpired(bb);
+                }
+            }
             candidates = batchBalances;
 
         } else {
-            // FIFO: consume the oldest APPROVED batches first. A StockBalance row is
-            // only ever created once, on a batch's first receipt (later receipts of
-            // the same batch just increment its quantity) — so ordering by id gives
-            // us oldest-batch-first without needing a separate received-date column.
+            // FIFO: consume the oldest non-expired APPROVED batches first.
             candidates = balanceRepository.findAllBalancesByPart(id).stream()
                     .filter(b -> b.getStatus() == StockStatus.APPROVED
-                            && b.getQuantity() != null && b.getQuantity() > 0)
+                            && b.getQuantity() != null && b.getQuantity() > 0
+                            && !isExpired(b))
                     .sorted(java.util.Comparator.comparing(StockBalance::getId))
                     .toList();
         }
@@ -225,9 +238,9 @@ public class PartServiceImpl implements PartService {
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0)
                 .sum();
         if (totalAvailable < quantity) {
-            throw new RuntimeException("Insufficient approved stock: requested " + quantity
+            throw new RuntimeException("Insufficient non-expired approved stock: requested " + quantity
                     + ", available " + totalAvailable
-                    + (batch != null && !batch.isBlank() ? " in batch " + batch : " across all APPROVED batches"));
+                    + (batch != null && !batch.isBlank() ? " in batch " + batch : " across all non-expired APPROVED batches"));
         }
 
         int remainingToIssue = quantity;
@@ -279,6 +292,12 @@ public class PartServiceImpl implements PartService {
                 throw new RuntimeException("No APPROVED stock for batch: "+ alloc.getBatchNumber());
             }
 
+            for (StockBalance b : balances) {
+                if (b.getQuantity() != null && b.getQuantity() > 0) {
+                    assertNotExpired(b);
+                }
+            }
+
             int availableForBatch = balances.stream()
                     .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0)
                     .sum();
@@ -328,6 +347,7 @@ public class PartServiceImpl implements PartService {
             // this method's earlier (unlocked) read of `candidates`/`allocations` never saw.
             StockBalance b = balanceRepository.lockById(unlocked.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found: " + unlocked.getId()));
+            assertNotExpired(b);
             int available = b.getQuantity() != null ? b.getQuantity() : 0;
             if (available < take) {
                 throw new RuntimeException("Concurrent stock change detected: batch " + b.getBatchNumber()
@@ -348,6 +368,7 @@ public class PartServiceImpl implements PartService {
                     .batchNumber(b.getBatchNumber())
                     .quantityTaken(take)
                     .location(b.getLocation())
+                    .manufacturedAt(b.getManufacturedAt())
                     .expiryDate(b.getExpiryDate())
                     .build());
         }
@@ -441,6 +462,7 @@ public class PartServiceImpl implements PartService {
 
         String loc = pending.getLocation();
         LocalDateTime expiry = pending.getExpiryDate();
+        LocalDateTime manufacturedAt = pending.getManufacturedAt();
         String poNumber = pending.getPoNumber();
         balanceRepository.delete(pending);
 
@@ -452,11 +474,11 @@ public class PartServiceImpl implements PartService {
                 throw new IllegalArgumentException("Releasing a " + part.getCriticality()
                         + "-criticality part requires one of: " + requiredRoles + ".");
             }
-            moveToStatus(id, batch, StockStatus.APPROVED, approved, loc, expiry, poNumber);
+            moveToStatus(id, batch, StockStatus.APPROVED, approved, loc, manufacturedAt, expiry, poNumber);
         }
         String ncrNumber = null;
         if (rejected > 0) {
-            moveToStatus(id, batch, StockStatus.REJECTED, rejected, loc, expiry, poNumber);
+            moveToStatus(id, batch, StockStatus.REJECTED, rejected, loc, manufacturedAt, expiry, poNumber);
 
             // GRN-FR / aerospace QC convention: a rejected batch doesn't just sit blocked —
             // it needs a Non-Conformance Report so it gets dispositioned (return to vendor,
@@ -518,13 +540,14 @@ public class PartServiceImpl implements PartService {
         response.setStatus(newStatus);
         response.setQaRemarks(remarks);
         response.setExpiryDate(expiry);
+        response.setManufacturedAt(manufacturedAt);
         return response;
     }
 
     // Adds `qty` to the target status bucket for this part/batch, creating it if absent —
     // shared by both the approved and rejected sides of a (possibly partial) QA split.
     private void moveToStatus(Long partId, String batch, StockStatus status, int qty,
-                              String location, LocalDateTime expiry, String poNumber) {
+                              String location, LocalDateTime manufacturedAt, LocalDateTime expiry, String poNumber) {
         // If this batch already has more than one row at this status (e.g. it was split
         // across locations earlier), just add onto the first one rather than throwing —
         // any existing bucket is a valid place to land this quantity.
@@ -536,6 +559,7 @@ public class PartServiceImpl implements PartService {
                         .status(status).quantity(0).build();
         target.setQuantity(target.getQuantity() + qty);
         target.setLocation(location);
+        target.setManufacturedAt(manufacturedAt);
         target.setExpiryDate(expiry);
         if (poNumber != null && !poNumber.isBlank()) {
             target.setPoNumber(poNumber);
@@ -571,7 +595,7 @@ public class PartServiceImpl implements PartService {
         if (rmaRef == null || rmaRef.isBlank()) {
             throw new IllegalArgumentException("RMA reference is required for a customer return.");
         }
-        PartResponseDTO result = addStock(id, quantity, null, location, null,
+        PartResponseDTO result = addStock(id, quantity, null, location, null, null,
                 null, rmaRef.trim(), null, null, null, null);
         balanceRepository.findByPartIdAndBatchNumberAndStatus(id, result.getBatchNumber(), StockStatus.PENDING_QA)
                 .ifPresent(b -> {
@@ -675,6 +699,11 @@ public class PartServiceImpl implements PartService {
         // second row exists.
         List<StockBalance> approvedBalances = balanceRepository
                 .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(partId, batch, StockStatus.APPROVED);
+        for (StockBalance ab : approvedBalances) {
+            if (ab.getQuantity() != null && ab.getQuantity() > 0) {
+                assertNotExpired(ab);
+            }
+        }
         int totalApproved = approvedBalances.stream()
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0).sum();
         if (approvedBalances.isEmpty()) {
@@ -717,6 +746,7 @@ public class PartServiceImpl implements PartService {
         }
 
         reservedStock.setExpiryDate(approvedBalances.get(0).getExpiryDate());
+        reservedStock.setManufacturedAt(approvedBalances.get(0).getManufacturedAt());
         reservedStock.setQuantity(reservedStock.getQuantity() + quantity);
         balanceRepository.save(reservedStock);
 
@@ -853,7 +883,7 @@ public class PartServiceImpl implements PartService {
             factor = conv.getFactor();
         }
 
-        return addStock(id, (int) (inputQty * factor), batch, loc, null,
+        return addStock(id, (int) (inputQty * factor), batch, loc, null, null,
                 null, null, null, null, null, null);
     }
 
@@ -999,6 +1029,7 @@ public class PartServiceImpl implements PartService {
                         .quantity(b.getQuantity())
                         .location(b.getLocation())
                         .expiryDate(b.getExpiryDate())
+                        .manufacturedAt(b.getManufacturedAt())
                         .poNumber(b.getPoNumber())
                         .build())
                 .toList());
@@ -1028,6 +1059,7 @@ public class PartServiceImpl implements PartService {
                         dto.setStatus(b.getStatus().name());
                         dto.setLocation(b.getLocation());
                         dto.setExpiryDate(b.getExpiryDate());
+                        dto.setManufacturedAt(b.getManufacturedAt());
                     }, () -> dto.setStatus("EMPTY"));
             return dto;
         }
@@ -1051,6 +1083,7 @@ public class PartServiceImpl implements PartService {
             dto.setStatus(StockStatus.APPROVED.name());
             dto.setLocation(approvedBalance.getLocation());
             dto.setExpiryDate(approvedBalance.getExpiryDate());
+            dto.setManufacturedAt(approvedBalance.getManufacturedAt());
         } else if (!balances.isEmpty()) {
             // No usable stock, but something exists (pending/reserved/rejected) —
             // surface the most attention-worthy one instead of claiming EMPTY.
@@ -1066,6 +1099,7 @@ public class PartServiceImpl implements PartService {
             dto.setStatus(attentionBalance.getStatus().name());
             dto.setLocation(attentionBalance.getLocation());
             dto.setExpiryDate(attentionBalance.getExpiryDate());
+            dto.setManufacturedAt(attentionBalance.getManufacturedAt());
         } else {
             dto.setStatus("EMPTY");
         }
@@ -1114,5 +1148,17 @@ public class PartServiceImpl implements PartService {
                 .failureCount(errors.size())
                 .errors(errors)
                 .build();
+    }
+
+    private boolean isExpired(StockBalance b) {
+        return b.getExpiryDate() != null && !b.getExpiryDate().isAfter(LocalDateTime.now());
+    }
+
+    private void assertNotExpired(StockBalance b) {
+        if (isExpired(b)) {
+            throw new IllegalStateException("Shelf-life expired: batch " + b.getBatchNumber()
+                    + " expired on " + b.getExpiryDate().toLocalDate()
+                    + " and cannot be issued or reserved.");
+        }
     }
 }

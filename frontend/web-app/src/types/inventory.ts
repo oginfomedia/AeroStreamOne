@@ -16,6 +16,7 @@ export interface Part {
   status: string | null;
   qaRemarks: string | null;
   expiryDate: string | null;
+  manufacturedAt?: string | null;
 
   // Item-master pricing (reference values shown when adding this part to a
   // Work Order — not tied to any specific PO's negotiated price).
@@ -69,6 +70,7 @@ export interface StockBalance {
   quantity: number;
   location: string | null;
   expiryDate: string | null;
+  manufacturedAt?: string | null;
   poNumber: string | null;
 }
 
@@ -166,6 +168,7 @@ export interface InspectionReport {
   criteria: string | null;
   remarks: string;
   certificateNumber: string | null;
+  equipmentAssetTag?: string | null;
   inspectorName: string | null;
   inspectorUsername?: string | null;
   inspectedAt: string;
@@ -198,6 +201,7 @@ export interface MaterialReceiptItem {
   batchNumber?: string | null;
   location?: string | null;
   expiryDate?: string | null;
+  manufacturedAt?: string | null;
   inspectionQty?: number | null;
 }
 
@@ -241,6 +245,7 @@ export interface MaterialIssueRecordLine {
   quantityTaken: number | null;
   location: string | null;
   expiryDate: string | null;
+  manufacturedAt?: string | null;
 }
 
 export interface MaterialIssueRecord {
@@ -264,6 +269,7 @@ export interface MaterialIssueRecord {
 export interface FormGrnRequest {
   location: string;
   expiryDate?: string;
+  manufacturedAt?: string;
   inspectionQty?: number;
 }
 

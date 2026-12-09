@@ -27,6 +27,7 @@ const MaterialReceipts = () => {
   const [form, setForm] = useState<FormGrnRequest>({
     location: '',
     expiryDate: '',
+    manufacturedAt: '',
     inspectionQty: undefined,
   });
   const [locations, setLocations] = useState<Location[]>([]);
@@ -66,7 +67,7 @@ const MaterialReceipts = () => {
 
   const handleOpenFormGrn = (receipt: MaterialReceipt) => {
     setSelected(receipt);
-    setForm({ location: '', expiryDate: '', inspectionQty: undefined });
+    setForm({ location: '', expiryDate: '', manufacturedAt: '', inspectionQty: undefined });
   };
 
   const handleFormGrn = async (e: React.FormEvent) => {
@@ -76,6 +77,7 @@ const MaterialReceipts = () => {
     try {
       const payload = {
         location: form.location,
+        manufacturedAt: form.manufacturedAt ? `${form.manufacturedAt}T00:00:00` : undefined,
         expiryDate: form.expiryDate ? `${form.expiryDate}T00:00:00` : undefined,
         inspectionQty: form.inspectionQty || undefined,
       };
@@ -246,6 +248,14 @@ const MaterialReceipts = () => {
                     <option key={l.id} value={l.code}>{l.code} — {l.name}</option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">
+                  Manufactured / Cure Date <span className="text-slate-400 font-normal normal-case">(auto-calculates expiry if shelf-life set)</span>
+                </label>
+                <input type="date" value={form.manufacturedAt || ''}
+                  onChange={e => setForm({ ...form, manufacturedAt: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-cyan-500 outline-none" />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Batch Expiry Date (if tracked)</label>

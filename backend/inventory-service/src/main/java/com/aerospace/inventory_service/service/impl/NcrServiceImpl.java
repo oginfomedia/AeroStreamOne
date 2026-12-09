@@ -307,6 +307,7 @@ public class NcrServiceImpl implements NcrService {
                     .partId(ncr.getPartId()).batchNumber(ncr.getBatchNumber())
                     .status(target).quantity(0)
                     .location(rejected.getLocation()).expiryDate(rejected.getExpiryDate())
+                    .manufacturedAt(rejected.getManufacturedAt()).poNumber(rejected.getPoNumber())
                     .build();
         }
         row.setQuantity(row.getQuantity() + qty);

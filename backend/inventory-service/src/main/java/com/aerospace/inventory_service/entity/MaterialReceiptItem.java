@@ -33,5 +33,6 @@ public class MaterialReceiptItem {
     private String batchNumber;
     private String location;
     private LocalDateTime expiryDate;
+    private LocalDateTime manufacturedAt;
     private Integer inspectionQty;
 }

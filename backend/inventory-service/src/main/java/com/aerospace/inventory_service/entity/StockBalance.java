@@ -41,6 +41,7 @@ public class StockBalance {
     private StockStatus status; // PENDING_QA (Blocked), APPROVED (Available), REJECTED
 
     private LocalDateTime expiryDate;//expiry tracking
+    private LocalDateTime manufacturedAt; // cure / manufacture date for shelf-life control
     private String uom; // Unit of Measure, e.g., "EA", "KG", "LTR"
 
     private String location; // e.g., "WH1-ZONE-A-BIN12"
