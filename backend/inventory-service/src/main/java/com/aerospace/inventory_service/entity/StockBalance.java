@@ -55,6 +55,12 @@ public class StockBalance {
     // the same PRODUCTION_ORDER_COMPLETED event — see existsBySourceProductionOrderRef.
     private String sourceProductionOrderRef;
 
+    // RMA number when this batch is a customer return received by sales-service.
+    // Only such batches can be approved via the plain /qa-decision endpoint; all other
+    // receipts must go through QA Inspection (AS9100 operator + QA dual sign-off).
+    @Column(name = "customer_return_ref", length = 100)
+    private String customerReturnRef;
+
     private LocalDateTime lastUpdated;
 
     @PreUpdate

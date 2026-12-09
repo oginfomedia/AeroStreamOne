@@ -9,6 +9,20 @@ export const CAN_ISSUE_MATERIAL = ['STORE_KEEPER', 'PRODUCTION_ENGINEER', 'MANAG
 export const CAN_QA_DECISION = ['QA_INSPECTOR', 'MANAGER', 'ADMIN'];
 export const CAN_DISPOSITION_NCR = ['QA_INSPECTOR', 'MANAGER', 'ADMIN'];
 export const CAN_MANAGE_CAPA = ['QA_INSPECTOR', 'MANAGER', 'ADMIN'];
+// Matches NcrController.approveMrb/rejectMrb. The backend also requires the two MRB signers to be
+// one QA (MRB_QA_ROLES) + one Engineering/Manager (MRB_ENGINEERING_ROLES) — see mrbCanSecondSign.
+export const CAN_MRB_APPROVE = ['QA_INSPECTOR', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN'];
+export const MRB_QA_ROLES = ['QA_INSPECTOR'];
+export const MRB_ENGINEERING_ROLES = ['PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN'];
+
+// Mirrors NcrServiceImpl.requireQaPlusEngineering: QA proposes + Eng approves, or Eng proposes + QA approves.
+export const mrbCanSecondSign = (proposerRoles: string[] | null | undefined, myRoles: string[] | null | undefined) => {
+  const p = proposerRoles ?? [];
+  const me = myRoles ?? [];
+  const isQa = (r: string[]) => r.some(x => MRB_QA_ROLES.includes(x));
+  const isEng = (r: string[]) => r.some(x => MRB_ENGINEERING_ROLES.includes(x));
+  return (isQa(p) && isEng(me)) || (isEng(p) && isQa(me));
+};
 export const CAN_MANAGE_PROCUREMENT = ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN'];
 export const CAN_APPROVE_PROCUREMENT = ['MANAGER', 'ADMIN'];
 export const CAN_MANAGE_ORG_SETTINGS = ['MANAGER', 'ADMIN'];

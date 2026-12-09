@@ -13,6 +13,7 @@ import com.aerospace.inventory_service.exception.ResourceNotFoundException;
 import com.aerospace.inventory_service.repository.CapaHistoryRepository;
 import com.aerospace.inventory_service.repository.CapaRepository;
 import com.aerospace.inventory_service.repository.NcrRepository;
+import com.aerospace.inventory_service.security.SignaturePayload;
 import com.aerospace.inventory_service.service.CapaService;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.temporal.ChronoUnit;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
@@ -33,6 +35,7 @@ import java.util.List;
 public class CapaServiceImpl implements CapaService {
 
     private static final List<CapaStatus> TERMINAL = List.of(CapaStatus.CLOSED, CapaStatus.REJECTED);
+    private static final int CURRENT_SIGNATURE_VERSION = 2;
 
     private final CapaRepository capaRepository;
     private final CapaHistoryRepository historyRepository;
@@ -111,11 +114,19 @@ public class CapaServiceImpl implements CapaService {
         if (request.getVerificationRemarks() == null || request.getVerificationRemarks().isBlank()) {
             throw new IllegalArgumentException("Verification remarks are required to close a CAPA.");
         }
+        if (request.getActorUsername() == null || request.getActorUsername().isBlank()) {
+            throw new IllegalStateException("No authenticated signer on this request.");
+        }
         CapaRecord capa = transition(id, CapaStatus.PENDING_VERIFICATION, CapaStatus.CLOSED, request);
+        // Truncated to micros = what Postgres timestamp(6) stores, so the hash can be re-computed later.
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
         capa.setVerificationRemarks(request.getVerificationRemarks());
         capa.setVerifiedBy(request.getActor());
-        capa.setVerifiedAt(LocalDateTime.now());
-        capa.setClosedAt(LocalDateTime.now());
+        capa.setVerifiedByUsername(request.getActorUsername());
+        capa.setVerifiedAt(now);
+        capa.setClosedAt(now);
+        capa.setClosureSignatureHash(closureHash(capa));
+        capa.setSignatureVersion(CURRENT_SIGNATURE_VERSION);
         return toDTO(capaRepository.save(capa));
     }
 
@@ -131,6 +142,17 @@ public class CapaServiceImpl implements CapaService {
         CapaRecord saved = capaRepository.save(capa);
         appendHistory(saved, from, CapaStatus.REJECTED, request.getActor(), request.getRemarks());
         return toDTO(saved);
+    }
+
+    @Override
+    public CapaResponse verifySignature(Long id) {
+        CapaRecord capa = findOrThrow(id);
+        CapaResponse dto = toDTO(capa);
+        // Legacy (v1) or not-yet-closed CAPAs have no closure hash: null = "can't verify", not "tampered".
+        if (capa.getSignatureVersion() != null && capa.getSignatureVersion() >= CURRENT_SIGNATURE_VERSION) {
+            dto.setClosureSignatureValid(SignaturePayload.matches(closureHash(capa), capa.getClosureSignatureHash()));
+        }
+        return dto;
     }
 
     @Override
@@ -197,6 +219,23 @@ public class CapaServiceImpl implements CapaService {
         }
     }
 
+    // Closure signature: covers the whole investigation, so editing root cause / actions
+    // after closure is detectable (hash no longer matches).
+    private String closureHash(CapaRecord capa) {
+        return new SignaturePayload()
+                .put("type", "CAPA_CLOSURE")
+                .put("capaNumber", capa.getCapaNumber())
+                .put("ncrNumber", capa.getNcr().getNcrNumber())
+                .put("capaType", capa.getCapaType())
+                .put("rootCause", capa.getRootCause())
+                .put("correctiveAction", capa.getCorrectiveAction())
+                .put("preventiveAction", capa.getPreventiveAction())
+                .put("verificationRemarks", capa.getVerificationRemarks())
+                .put("signer", capa.getVerifiedByUsername())
+                .put("signedAt", capa.getVerifiedAt())
+                .sha256Hex();
+    }
+
     private CapaRecord findOrThrow(Long id) {
         return capaRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("CAPA not found: " + id));
@@ -243,6 +282,10 @@ public class CapaServiceImpl implements CapaService {
                 .ownerName(c.getOwnerName())
                 .verificationRemarks(c.getVerificationRemarks())
                 .verifiedBy(c.getVerifiedBy())
+                .verifiedByUsername(c.getVerifiedByUsername())
+                .closureSignatureHash(c.getClosureSignatureHash())
+                .signatureVersion(c.getSignatureVersion())
+                .legacyUnverifiedSigner(Integer.valueOf(1).equals(c.getSignatureVersion()))
                 .verifiedAt(c.getVerifiedAt())
                 .closedAt(c.getClosedAt())
                 .createdBy(c.getCreatedBy())

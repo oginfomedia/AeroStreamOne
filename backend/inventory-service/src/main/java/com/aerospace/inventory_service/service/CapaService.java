@@ -15,6 +15,7 @@ public interface CapaService {
     CapaResponse verifyAndClose(Long id, CapaTransitionRequest request);
     CapaResponse reject(Long id, CapaTransitionRequest request);
     CapaResponse getById(Long id);
+    CapaResponse verifySignature(Long id); // recomputes the closure SHA-256 and reports if it still matches
     List<CapaResponse> getByNcr(Long ncrId);
     List<CapaResponse> getAll(String status);
 }

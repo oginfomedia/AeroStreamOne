@@ -5,6 +5,7 @@ import {
   ClipboardList, Clock, CheckCircle2, Loader2, ChevronRight, XCircle, PlusCircle, X
 } from 'lucide-react';
 import { ApiResponse, CapaRecord, CapaTransitionRequest, NonConformanceReport } from '../types/inventory';
+import { useAuth } from '../context/AuthContext';
 
 const stageEndpoint: Record<string, string> = {
   OPEN: 'root-cause',
@@ -23,6 +24,8 @@ const stageActionLabel: Record<string, string> = {
 };
 
 const CapaPage = () => {
+  const { user } = useAuth();
+  const [verifyResult, setVerifyResult] = useState<string | null>(null);
   const [capas, setCapas] = useState<CapaRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<CapaRecord | null>(null);
@@ -35,7 +38,6 @@ const CapaPage = () => {
   const [ownerName, setOwnerName] = useState('');
   const [targetCloseDate, setTargetCloseDate] = useState('');
   const [openRemarks, setOpenRemarks] = useState('');
-  const [createdBy, setCreatedBy] = useState('');
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
   const [rootCause, setRootCause] = useState('');
@@ -43,7 +45,6 @@ const CapaPage = () => {
   const [preventiveAction, setPreventiveAction] = useState('');
   const [verificationRemarks, setVerificationRemarks] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [actor, setActor] = useState('');
 
   const fetchAll = async () => {
     setLoading(true);
@@ -78,8 +79,8 @@ const CapaPage = () => {
       toast.error('Select an NCR');
       return;
     }
-    if (!ownerName.trim() || !createdBy.trim()) {
-      toast.error('Owner Name and Created By are required');
+    if (!ownerName.trim()) {
+      toast.error('Owner Name is required');
       return;
     }
 
@@ -89,7 +90,6 @@ const CapaPage = () => {
         api.post(`/inventory/ncr/${newNcrId}/capa`, {
           capaType,
           ownerName,
-          createdBy,
           targetCloseDate: targetCloseDate ? `${targetCloseDate}T00:00:00` : null,
           remarks: openRemarks
         }),
@@ -100,7 +100,7 @@ const CapaPage = () => {
         }
       );
       setShowOpenModal(false);
-      setNewNcrId(''); setOwnerName(''); setCreatedBy(''); setTargetCloseDate(''); setOpenRemarks('');
+      setNewNcrId(''); setOwnerName(''); setTargetCloseDate(''); setOpenRemarks('');
       fetchAll();
     } catch {
     } finally {
@@ -111,18 +111,19 @@ const CapaPage = () => {
   const handleSelect = (capa: CapaRecord) => {
     setSelected(capa);
     setRootCause(''); setCorrectiveAction(''); setPreventiveAction('');
-    setVerificationRemarks(''); setRemarks(''); setActor('');
+    setVerificationRemarks(''); setRemarks('');
+    setVerifyResult(null);
   };
 
   const handleAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
-    if (!remarks.trim() || !actor.trim()) { toast.error('Remarks and your name are required.'); return; }
+    if (!remarks.trim()) { toast.error('Remarks are required.'); return; }
 
     const endpoint = stageEndpoint[selected.status];
     if (!endpoint) return;
 
-    const payload: CapaTransitionRequest = { remarks, actor, rootCause, correctiveAction, preventiveAction, verificationRemarks };
+    const payload: CapaTransitionRequest = { remarks, rootCause, correctiveAction, preventiveAction, verificationRemarks };
 
     setSubmitting(true);
     try {
@@ -143,13 +144,25 @@ const CapaPage = () => {
     }
   };
 
+  // Asks the backend to recompute the closure SHA-256 and say whether the CAPA changed since it was closed.
+  const handleVerifySignature = async (capa: CapaRecord) => {
+    try {
+      const res = await api.get<ApiResponse<CapaRecord>>(`/inventory/capa/${capa.id}/verify-signature`);
+      const valid = res.data.data.closureSignatureValid;
+      setVerifyResult(valid == null ? 'Legacy / unsigned record — nothing to verify.'
+        : valid ? 'VALID — record unchanged since closure.' : 'INVALID — record was changed after closure!');
+    } catch {
+      toast.error('Signature check failed.');
+    }
+  };
+
   const handleReject = async () => {
     if (!selected) return;
-    if (!remarks.trim() || !actor.trim()) { toast.error('Remarks and your name are required to reject.'); return; }
+    if (!remarks.trim()) { toast.error('Remarks are required to reject.'); return; }
     setSubmitting(true);
     try {
       await toast.promise(
-        api.post(`/inventory/capa/${selected.id}/reject`, { remarks, actor }),
+        api.post(`/inventory/capa/${selected.id}/reject`, { remarks }),
         { loading: 'Rejecting CAPA...', success: `${selected.capaNumber} rejected.`, error: 'Failed to reject CAPA.' }
       );
       setSelected(null);
@@ -237,6 +250,33 @@ const CapaPage = () => {
           ) : selected.status === 'CLOSED' || selected.status === 'REJECTED' ? (
             <div className="p-5">
               <p className="text-sm text-slate-500 font-bold mb-4">{selected.capaNumber} is {selected.status}.</p>
+              {selected.closureSignatureHash && (
+                <div className="mb-4 p-3 bg-emerald-50 rounded-xl border border-emerald-100 text-xs">
+                  <div className="font-bold text-emerald-800">
+                    Closed &amp; verified by {selected.verifiedBy} ({selected.verifiedByUsername})
+                  </div>
+                  <div className="font-mono text-[10px] text-emerald-700 break-all mt-1">
+                    Signature: {selected.closureSignatureHash}
+                  </div>
+                  <div className="flex items-center gap-2 mt-2">
+                    <button type="button" onClick={() => handleVerifySignature(selected)}
+                      className="px-2.5 py-1 bg-white border border-emerald-200 rounded-lg text-xs font-bold text-emerald-700 hover:bg-emerald-100">
+                      Verify Signature
+                    </button>
+                    {verifyResult && (
+                      <span className={`font-bold ${verifyResult.startsWith('VALID') ? 'text-emerald-700' : verifyResult.startsWith('INVALID') ? 'text-red-600' : 'text-slate-500'}`}>
+                        {verifyResult}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {selected.legacyUnverifiedSigner && (
+                <div className="mb-4 p-3 bg-amber-50 rounded-xl border border-amber-100 text-xs font-bold text-amber-800">
+                  Legacy record: closed before login-based signing. "{selected.verifiedBy}" was typed in and
+                  is not a verified signature.
+                </div>
+              )}
               <div className="space-y-2">
                 {selected.history.map((h, i) => (
                   <div key={i} className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs">
@@ -289,9 +329,10 @@ const CapaPage = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Your Name *</label>
-                  <input required value={actor} onChange={e => setActor(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                  <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Signed By</label>
+                  <div className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600">
+                    {user?.fullName || user?.username} <span className="text-slate-400">(logged-in user)</span>
+                  </div>
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Remarks *</label>
@@ -389,17 +430,6 @@ const CapaPage = () => {
                     placeholder="Responsible Quality Engineer"
                     value={ownerName}
                     onChange={e => setOwnerName(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Created By *</label>
-                  <input
-                    type="text" required
-                    placeholder="Your Name"
-                    value={createdBy}
-                    onChange={e => setCreatedBy(e.target.value)}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                   />
                 </div>

@@ -46,6 +46,11 @@ public class CapaRecord {
 
     private String verificationRemarks;
     private String verifiedBy;
+    private String verifiedByUsername;      // login id of the closer, from the JWT
+    @Column(length = 64)
+    private String closureSignatureHash;    // SHA-256 over the closed CAPA record
+    // 1 = legacy: closed before JWT signing (typed name, no hash) — cannot be verified. 2 = JWT-signed.
+    private Integer signatureVersion;
     private LocalDateTime verifiedAt;
     private LocalDateTime closedAt;
 

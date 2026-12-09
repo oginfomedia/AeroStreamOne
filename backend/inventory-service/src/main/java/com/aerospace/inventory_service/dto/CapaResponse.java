@@ -24,6 +24,11 @@ public class CapaResponse {
     private String ownerName;
     private String verificationRemarks;
     private String verifiedBy;
+    private String verifiedByUsername;
+    private String closureSignatureHash;
+    private Integer signatureVersion;          // 1 = legacy (typed name, unverifiable), 2 = JWT-signed
+    private Boolean legacyUnverifiedSigner;    // true when signatureVersion == 1
+    private Boolean closureSignatureValid;     // set only by verify-signature; null = nothing to verify
     private LocalDateTime verifiedAt;
     private LocalDateTime closedAt;
     private String createdBy;

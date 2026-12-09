@@ -113,7 +113,7 @@ function App() {
             </Route>
 
             {/* NCR — also visible to store keepers who log the non-conformance */}
-            <Route element={<ProtectedRoute requiredRoles={['QA_INSPECTOR', 'STORE_KEEPER', 'MANAGER', 'ADMIN']} />}>
+            <Route element={<ProtectedRoute requiredRoles={['QA_INSPECTOR', 'STORE_KEEPER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/ncr" element={<NCRPage />} />
             </Route>
 

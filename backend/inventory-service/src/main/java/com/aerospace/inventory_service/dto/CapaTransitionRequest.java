@@ -13,6 +13,7 @@ public class CapaTransitionRequest {
     @NotBlank(message = "Remarks are required for traceability")
     private String remarks;
 
-    @NotBlank(message = "Actor (your name) is required")
-    private String actor;
+     // Filled in by CapaController from the JWT; whatever the browser sends is overwritten.
+    private String actor;         // display name, e.g. "Rahul Mehta"
+    private String actorUsername; // login id,     e.g. "mgr.rahul"
 }

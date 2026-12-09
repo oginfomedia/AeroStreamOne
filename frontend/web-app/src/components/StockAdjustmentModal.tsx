@@ -37,7 +37,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
   });
 
   // QA Decision fields
-  const [qaData, setQaData] = useState({ batchNumber: part?.batchNumber || '', status: 'APPROVED', remarks: '' });
+  const [qaData, setQaData] = useState({ batchNumber: part?.batchNumber || '', status: 'REJECTED', remarks: '' });
 
   // Reserve fields
   const [reserveData, setReserveData] = useState({ batchNumber: part?.batchNumber || '', qty: 0 });
@@ -53,7 +53,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
 
   useEffect(() => {
     if(isOpen && part) {
-      setQaData({ batchNumber: part.batchNumber || '', status:'APPROVED', remarks: ''});
+      setQaData({ batchNumber: part.batchNumber || '', status:'REJECTED', remarks: ''});
       setReserveData({ batchNumber: part.batchNumber || '', qty: 0 });
       setTransferData({ batchNumber: part.batchNumber || '', fromBin: part.location || '', toBin: '', qty: 0 });
     }
@@ -65,7 +65,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
     setOperation('INWARD');
     setInwardData({ qty: 0, location: '', grnNumber: '', challanNumber: '',
       supplierName: '', transportName: '', invoiceQty: 0, inspectionQty: 0, inwardRemarks: '', expiryDate: '' });
-    setQaData({ batchNumber: part?.batchNumber || '', status: 'APPROVED', remarks: '' });
+    setQaData({ batchNumber: part?.batchNumber || '', status: 'REJECTED', remarks: '' });
     setReserveData({ batchNumber: part?.batchNumber || '', qty: 0 });
     setTransferData({ batchNumber: part?.batchNumber || '', fromBin: part?.location || '', toBin: '', qty: 0 });
     onClose();
@@ -344,6 +344,12 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
           {/* QA DECISION FORM */}
           {operation === 'QA_DECISION' && (
             <form onSubmit={handleQADecision} className="space-y-4">
+              {/* AS9100 lock: approving stock needs operator + QA dual sign-off, which only the
+                  QA Inspection page enforces. The server refuses approvals from here too. */}
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-medium">
+                To <b>approve</b> a batch, use <b>QA Inspection</b> (operator + QA dual sign-off).
+                This tab can only <b>reject / quarantine</b> a batch.
+              </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Batch Number *</label>
                 <input type="text" required value={qaData.batchNumber || ''}
@@ -355,7 +361,6 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
                 <select value={qaData.status}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-blue-500 font-bold"
                   onChange={e => setQaData({ ...qaData, status: e.target.value })}>
-                  <option value="APPROVED">APPROVED — Pass to stock</option>
                   <option value="REJECTED">REJECTED — Quarantine batch</option>
                 </select>
               </div>
@@ -366,7 +371,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
                   onChange={e => setQaData({ ...qaData, remarks: e.target.value })} />
               </div>
               <button type="submit" className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold hover:bg-blue-700 transition-all active:scale-95">
-                Submit QA Decision
+                Reject Batch
               </button>
             </form>
           )}

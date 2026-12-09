@@ -4,12 +4,14 @@ import com.aerospace.inventory_service.common.ApiResponse;
 import com.aerospace.inventory_service.dto.CapaOpenRequest;
 import com.aerospace.inventory_service.dto.CapaResponse;
 import com.aerospace.inventory_service.dto.CapaTransitionRequest;
+import com.aerospace.inventory_service.security.CurrentUser;
 import com.aerospace.inventory_service.service.CapaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,9 +24,17 @@ public class CapaController {
 
     private final CapaService capaService;
 
+    // Every CAPA step is signed by the logged-in user — the name typed in the browser is ignored.
+    private static CapaTransitionRequest signed(CapaTransitionRequest request, Authentication authentication) {
+        request.setActor(CurrentUser.displayName(authentication));
+        request.setActorUsername(CurrentUser.username(authentication));
+        return request;
+    }
+
     @PostMapping("/ncr/{ncrId}/capa")
     public ResponseEntity<ApiResponse<CapaResponse>> open(
-            @PathVariable Long ncrId, @Valid @RequestBody CapaOpenRequest request) {
+            @PathVariable Long ncrId, @Valid @RequestBody CapaOpenRequest request, Authentication authentication) {
+        request.setCreatedBy(CurrentUser.displayName(authentication));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("CAPA_OPENED", capaService.openCapa(ncrId, request)));
     }
@@ -44,33 +54,38 @@ public class CapaController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", capaService.getById(id)));
     }
 
+    @GetMapping("/capa/{id}/verify-signature")
+    public ResponseEntity<ApiResponse<CapaResponse>> verifySignature(@PathVariable Long id) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", capaService.verifySignature(id)));
+    }
+
     @PostMapping("/capa/{id}/root-cause")
-    public ResponseEntity<ApiResponse<CapaResponse>> rootCause(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_ROOT_CAUSE_LOGGED", capaService.logRootCause(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> rootCause(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_ROOT_CAUSE_LOGGED", capaService.logRootCause(id, signed(request, authentication))));
     }
 
     @PostMapping("/capa/{id}/action-plan")
-    public ResponseEntity<ApiResponse<CapaResponse>> actionPlan(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_ACTION_PLANNED", capaService.planActions(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> actionPlan(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_ACTION_PLANNED", capaService.planActions(id, signed(request, authentication))));
     }
 
     @PostMapping("/capa/{id}/start")
-    public ResponseEntity<ApiResponse<CapaResponse>> start(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_IN_PROGRESS", capaService.startImplementation(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> start(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_IN_PROGRESS", capaService.startImplementation(id, signed(request, authentication))));
     }
 
     @PostMapping("/capa/{id}/submit-verification")
-    public ResponseEntity<ApiResponse<CapaResponse>> submitVerification(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_PENDING_VERIFICATION", capaService.submitForVerification(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> submitVerification(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_PENDING_VERIFICATION", capaService.submitForVerification(id, signed(request, authentication))));
     }
 
     @PostMapping("/capa/{id}/close")
-    public ResponseEntity<ApiResponse<CapaResponse>> close(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_CLOSED", capaService.verifyAndClose(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> close(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_CLOSED", capaService.verifyAndClose(id, signed(request, authentication))));
     }
 
     @PostMapping("/capa/{id}/reject")
-    public ResponseEntity<ApiResponse<CapaResponse>> reject(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request) {
-        return ResponseEntity.ok(new ApiResponse<>("CAPA_REJECTED", capaService.reject(id, request)));
+    public ResponseEntity<ApiResponse<CapaResponse>> reject(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_REJECTED", capaService.reject(id, signed(request, authentication))));
     }
 }

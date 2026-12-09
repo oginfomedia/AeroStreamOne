@@ -113,7 +113,7 @@ const navItems = [
     label: 'NCR',
     icon: <ShieldAlert size={18} />,
     description: 'Non-conformance disposition',
-    roles: ['QA_INSPECTOR', 'STORE_KEEPER', 'MANAGER', 'ADMIN']
+    roles: ['QA_INSPECTOR', 'STORE_KEEPER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
   },
   {
     path: '/capa',

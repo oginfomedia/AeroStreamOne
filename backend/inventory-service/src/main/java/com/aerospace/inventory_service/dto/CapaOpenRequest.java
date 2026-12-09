@@ -12,5 +12,5 @@ public class CapaOpenRequest {
     private String ownerName;
     private LocalDateTime targetCloseDate;
     private String remarks;
-    private String createdBy;
+    private String createdBy; // filled in by CapaController from the JWT
 }

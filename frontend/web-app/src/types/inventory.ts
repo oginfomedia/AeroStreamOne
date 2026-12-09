@@ -278,10 +278,24 @@ export interface NonConformanceReport {
   batchNumber: string;
   quantity: number;
   reason: string | null;
-  status: 'OPEN' | 'DISPOSITIONED';
-  dispositionType: 'RETURN_TO_VENDOR' | 'SCRAP' | 'USE_AS_IS' | null;
+  status: 'OPEN' | 'PENDING_MRB_APPROVAL' | 'DISPOSITIONED';
+  dispositionType: 'RETURN_TO_VENDOR' | 'SCRAP' | 'USE_AS_IS' | 'REWORK' | null;
   dispositionRemarks: string | null;
   dispositionedBy: string | null;
+  dispositionedUsername: string | null;
+  dispositionedByRoles: string[] | null;
+  dispositionSignatureHash: string | null;
+  customerConcessionRef: string | null;
+  mrbApprovedBy: string | null;
+  mrbApprovedByUsername: string | null;
+  mrbApprovedByRoles: string[] | null;
+  mrbApprovedAt: string | null;
+  mrbApprovalSignatureHash: string | null;
+  mrbRemarks: string | null;
+  signatureVersion: number | null;          // 1 = legacy (typed name, unverifiable), 2 = JWT-signed
+  legacyUnverifiedSigner: boolean | null;
+  dispositionSignatureValid?: boolean | null; // only from /verify-signature; null = nothing to verify
+  mrbApprovalSignatureValid?: boolean | null;
   createdAt: string;
   dispositionedAt: string | null;
   hasActiveCapa: boolean;
@@ -291,9 +305,9 @@ export interface NonConformanceReport {
 // Matches: DispositionRequest.java (inventory-service)
 // ============================================================
 export interface DispositionRequest {
-  dispositionType: 'RETURN_TO_VENDOR' | 'SCRAP' | 'USE_AS_IS';
+  dispositionType: 'RETURN_TO_VENDOR' | 'SCRAP' | 'USE_AS_IS' | 'REWORK';
   remarks: string;
-  dispositionedBy: string;
+  customerConcessionRef: string; // required for USE_AS_IS; signer comes from the JWT
 }
 
 // ============================================================
@@ -327,6 +341,11 @@ export interface CapaRecord {
   ownerName: string | null;
   verificationRemarks: string | null;
   verifiedBy: string | null;
+  verifiedByUsername: string | null;
+  closureSignatureHash: string | null;
+  signatureVersion: number | null;
+  legacyUnverifiedSigner: boolean | null;
+  closureSignatureValid?: boolean | null;   // only from /verify-signature
   verifiedAt: string | null;
   closedAt: string | null;
   createdBy: string | null;
@@ -348,7 +367,7 @@ export interface CapaTransitionRequest {
   preventiveAction?: string;
   verificationRemarks?: string;
   remarks: string;
-  actor: string;
+// actor is no longer sent — the backend signs with the logged-in user from the JWT
 }
 
 

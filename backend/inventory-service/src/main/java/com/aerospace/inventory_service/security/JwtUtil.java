@@ -33,6 +33,11 @@ public class JwtUtil {
         return getAllClaims(token).getSubject();
     }
 
+    // Display name for signatures ("Priya Sharma"); null if the token has no fullName claim.
+    public String extractFullName(String token) {
+        return getAllClaims(token).get("fullName", String.class);
+    }
+
     public List<String> extractRoles(String token) {
         return getAllClaims(token).get("roles", List.class);
     }

@@ -48,8 +48,31 @@ public class NonConformanceReport {
     private DispositionType dispositionType; // null until dispositioned
 
     private String dispositionRemarks;
-    private String dispositionedBy;
+    
+    // ---- First signer (QA). Always taken from the JWT, never from the request body. ----
+    private String dispositionedBy;          // display name, e.g. "Priya Sharma"
+    private String dispositionedUsername;    // login id,     e.g. "qa.priya"
+    private String dispositionedByRoles;     // proposer's roles at signing time, e.g. "QA_INSPECTOR"
+    @Column(length = 64)
+    private String dispositionSignatureHash; // SHA-256 over the disposition record
 
+    // Customer's concession / deviation number — mandatory for USE_AS_IS.
+    @Column(length = 100)
+    private String customerConcessionRef;
+
+    // ---- MRB second signer (Engineering / Manager). Only for USE_AS_IS and REWORK. ----
+    private String mrbApprovedBy;
+    private String mrbApprovedByUsername;
+    private String mrbApprovedByRoles;
+    private LocalDateTime mrbApprovedAt;
+    @Column(length = 64)
+    private String mrbApprovalSignatureHash;
+    @Column(length = 1000)
+    private String mrbRemarks;               // approval remarks, or the reason of the last MRB rejection
+
+    // 1 = legacy: dispositioned before JWT signing, signer name was typed in, no hash — cannot be verified.
+    // 2 = signer taken from the JWT and the record carries a SHA-256 signature.
+    private Integer signatureVersion;
     private LocalDateTime createdAt;
     private LocalDateTime dispositionedAt;
 

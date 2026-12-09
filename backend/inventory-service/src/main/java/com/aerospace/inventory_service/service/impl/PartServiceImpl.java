@@ -554,7 +554,31 @@ public class PartServiceImpl implements PartService {
                 .orElseThrow(() -> new ResourceNotFoundException("Pending stock not found for batch: " + batch));
         int qty = pending.getQuantity();
         boolean approved = StockStatus.APPROVED.name().equalsIgnoreCase(newStatus);
+        // AS9100: releasing stock needs operator + QA dual sign-off, which only the QA
+        // Inspection flow (qa-service -> Kafka) enforces. This shortcut may only approve
+        // customer returns (RMA); anything else can be rejected here but not approved.
+        if (approved && (pending.getCustomerReturnRef() == null || pending.getCustomerReturnRef().isBlank())) {
+            throw new IllegalArgumentException("Batch " + batch + " must be approved in QA Inspection "
+                    + "(operator + QA dual sign-off). Only customer-return batches can be approved here.");
+        }
         return processQADecision(id, batch, approved ? qty : 0, approved ? 0 : qty, null, remarks, actorRoles);
+    }
+
+    @Override
+    @Transactional
+    @CacheEvict(value = "dashboardStats", allEntries = true)
+    public PartResponseDTO receiveCustomerReturn(Long id, int quantity, String location, String rmaRef) {
+        if (rmaRef == null || rmaRef.isBlank()) {
+            throw new IllegalArgumentException("RMA reference is required for a customer return.");
+        }
+        PartResponseDTO result = addStock(id, quantity, null, location, null,
+                null, rmaRef.trim(), null, null, null, null);
+        balanceRepository.findByPartIdAndBatchNumberAndStatus(id, result.getBatchNumber(), StockStatus.PENDING_QA)
+                .ifPresent(b -> {
+                    b.setCustomerReturnRef(rmaRef.trim());
+                    balanceRepository.save(b);
+                });
+        return result;
     }
 
     // ── REST QUERIES ─────────────────────────────────────────────────────────

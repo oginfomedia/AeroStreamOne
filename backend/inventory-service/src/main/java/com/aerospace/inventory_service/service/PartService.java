@@ -43,6 +43,9 @@ public interface PartService {
     // admin override endpoint) — resolves the full pending quantity to one side.
     PartResponseDTO processQADecision(Long id, String batchNumber, String newStatus, String remarks, java.util.Set<String> actorRoles);
 
+    // Receives a customer return (sales-service RMA) and tags the batch with the RMA ref.
+    PartResponseDTO receiveCustomerReturn(Long id, int quantity, String location, String rmaRef);
+
     // Advanced ERP Integration Methods
     void reserveStock(Long partId, String batch, int quantity);
     PartResponseDTO addStockWithConversion(Long id, int quantity, String inputUom,

@@ -4,24 +4,32 @@ import toast from 'react-hot-toast';
 import {
   ShieldAlert, Clock, CheckCircle2, FileWarning,
   Loader2, ChevronRight, RotateCcw, Trash2, PackageCheck,
-  ClipboardList, PlusCircle, X
+  ClipboardList, PlusCircle, X, Wrench, UserCheck, XCircle
 } from 'lucide-react';
 import { ApiResponse, NonConformanceReport, DispositionRequest } from '../types/inventory';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { CAN_DISPOSITION_NCR, CAN_MANAGE_CAPA, hasAnyRole } from '../utils/permissions';
+import { CAN_DISPOSITION_NCR, CAN_MANAGE_CAPA, CAN_MRB_APPROVE, hasAnyRole, mrbCanSecondSign } from '../utils/permissions';
 
 const dispositionOptions: { value: DispositionRequest['dispositionType']; label: string; icon: React.ReactNode }[] = [
   { value: 'RETURN_TO_VENDOR', label: 'Return to Vendor', icon: <RotateCcw size={16} /> },
   { value: 'SCRAP', label: 'Scrap', icon: <Trash2 size={16} /> },
-  { value: 'USE_AS_IS', label: 'Use As-Is (special approval)', icon: <PackageCheck size={16} /> },
+  { value: 'USE_AS_IS', label: 'Use As-Is (MRB + customer concession)', icon: <PackageCheck size={16} /> },
+  { value: 'REWORK', label: 'Rework (MRB, then re-inspect)', icon: <Wrench size={16} /> },
 ];
+
+// USE_AS_IS / REWORK need a second MRB signer before any stock moves (backend: DispositionType.requiresMrb)
+const needsMrb = (t: DispositionRequest['dispositionType'] | null) => t === 'USE_AS_IS' || t === 'REWORK';
 
 const NCRPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const canDisposition = hasAnyRole(user?.roles, CAN_DISPOSITION_NCR);
   const canManageCapa = hasAnyRole(user?.roles, CAN_MANAGE_CAPA);
+  const canMrbApprove = hasAnyRole(user?.roles, CAN_MRB_APPROVE);
+  const signerName = user?.fullName || user?.username || '';
+  const [mrbRemarks, setMrbRemarks] = useState('');
+  const [verifyResult, setVerifyResult] = useState<string | null>(null);
   const [ncrs, setNcrs] = useState<NonConformanceReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<NonConformanceReport | null>(null);
@@ -34,7 +42,6 @@ const NCRPage = () => {
   const [capaForm, setCapaForm] = useState({
     capaType: 'CORRECTIVE',
     ownerName: '',
-    createdBy: '',
     targetCloseDate: '',
     remarks: ''
   });
@@ -42,14 +49,18 @@ const NCRPage = () => {
   const [form, setForm] = useState<DispositionRequest>({
     dispositionType: 'RETURN_TO_VENDOR',
     remarks: '',
-    dispositionedBy: '',
+    customerConcessionRef: '',
   });
 
   const fetchOpen = async () => {
     setLoading(true);
     try {
-      const res = await api.get<ApiResponse<NonConformanceReport[]>>('/inventory/ncr', { params: { status: 'OPEN' } });
-      setNcrs(res.data.data);
+      // Queue = OPEN + proposals waiting for the MRB second signer
+      const [open, pending] = await Promise.all([
+        api.get<ApiResponse<NonConformanceReport[]>>('/inventory/ncr', { params: { status: 'OPEN' } }),
+        api.get<ApiResponse<NonConformanceReport[]>>('/inventory/ncr', { params: { status: 'PENDING_MRB_APPROVAL' } }),
+      ]);
+      setNcrs([...pending.data.data, ...open.data.data]);
     } catch {
       toast.error('Failed to fetch NCR queue.');
     } finally {
@@ -61,21 +72,23 @@ const NCRPage = () => {
 
   const handleSelect = (ncr: NonConformanceReport) => {
     setSelected(ncr);
-    setForm({ dispositionType: 'RETURN_TO_VENDOR', remarks: '', dispositionedBy: '' });
+    setForm({ dispositionType: 'RETURN_TO_VENDOR', remarks: '', customerConcessionRef: '' });
+    setMrbRemarks('');
+    setVerifyResult(null);
   };
 
   const handleOpenCapaModal = (ncr: NonConformanceReport, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     setCapaTargetNcr(ncr);
-    setCapaForm({ capaType: 'CORRECTIVE', ownerName: '', createdBy: '', targetCloseDate: '', remarks: '' });
+    setCapaForm({ capaType: 'CORRECTIVE', ownerName: '', targetCloseDate: '', remarks: '' });
     setShowCapaModal(true);
   };
 
   const handleCreateCapa = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!capaTargetNcr) return;
-    if (!capaForm.ownerName.trim() || !capaForm.createdBy.trim()) {
-      toast.error('Owner Name and Created By are required');
+    if (!capaForm.ownerName.trim()) {
+      toast.error('Owner Name is required');
       return;
     }
 
@@ -107,8 +120,8 @@ const NCRPage = () => {
       toast.error('Disposition remarks are required for traceability.');
       return;
     }
-    if (!form.dispositionedBy.trim()) {
-      toast.error('An approver name is required to disposition an NCR.');
+    if (form.dispositionType === 'USE_AS_IS' && !form.customerConcessionRef.trim()) {
+      toast.error('Use As-Is needs the customer concession reference.');
       return;
     }
 
@@ -118,8 +131,55 @@ const NCRPage = () => {
         api.post(`/inventory/ncr/${selected.id}/disposition`, form),
         {
           loading: `Recording ${form.dispositionType} disposition...`,
-          success: `NCR ${selected.ncrNumber} dispositioned as ${form.dispositionType}.`,
+          success: needsMrb(form.dispositionType)
+            ? `NCR ${selected.ncrNumber}: ${form.dispositionType} sent for MRB approval.`
+            : `NCR ${selected.ncrNumber} dispositioned as ${form.dispositionType}.`,
           error: (err) => err.response?.data?.message || 'Disposition failed.',
+        }
+      );
+      setSelected(null);
+      fetchOpen();
+    } catch {
+      // toast.promise handles display
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // MRB second signer: approve executes the stock move, reject sends the NCR back to OPEN.
+  // Asks the backend to recompute the stored SHA-256 signature(s) and say whether they still match.
+  const handleVerifySignature = async (ncr: NonConformanceReport) => {
+    try {
+      const res = await api.get<ApiResponse<NonConformanceReport>>(`/inventory/ncr/${ncr.id}/verify-signature`);
+      const v = res.data.data;
+      if (v.legacyUnverifiedSigner || v.dispositionSignatureValid == null) {
+        setVerifyResult('Legacy / unsigned record — nothing to verify.');
+      } else if (v.dispositionSignatureValid && v.mrbApprovalSignatureValid !== false) {
+        setVerifyResult('VALID — record unchanged since it was signed.');
+      } else {
+        setVerifyResult('INVALID — record was changed after signing!');
+      }
+    } catch {
+      toast.error('Signature check failed.');
+    }
+  };
+
+  const handleMrbDecision = async (decision: 'approve' | 'reject') => {
+    if (!selected) return;
+    if (!mrbRemarks.trim()) {
+      toast.error('MRB remarks are required.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await toast.promise(
+        api.post(`/inventory/ncr/${selected.id}/mrb/${decision}`, { remarks: mrbRemarks }),
+        {
+          loading: decision === 'approve' ? 'Recording MRB approval...' : 'Rejecting proposal...',
+          success: decision === 'approve'
+            ? `NCR ${selected.ncrNumber} dispositioned as ${selected.dispositionType}.`
+            : `Proposal rejected — NCR ${selected.ncrNumber} is open again.`,
+          error: (err) => err.response?.data?.message || err.response?.data || 'MRB decision failed.',
         }
       );
       setSelected(null);
@@ -155,7 +215,7 @@ const NCRPage = () => {
               <h2 className="font-black text-slate-800 uppercase tracking-wider text-sm">Open NCR Queue</h2>
             </div>
             <span className="bg-red-100 text-red-700 text-xs font-black px-3 py-1 rounded-full">
-              {ncrs.length} OPEN
+              {ncrs.length} ACTIVE
             </span>
           </div>
 
@@ -207,6 +267,11 @@ const NCRPage = () => {
                   </div>
                   <div className="mt-2 text-[10px] text-slate-400 font-bold">
                     QTY: {ncr.quantity} units
+                    {ncr.status === 'PENDING_MRB_APPROVAL' && (
+                      <span className="ml-2 px-2 py-0.5 bg-amber-100 text-amber-700 rounded-full">
+                        AWAITING MRB · {ncr.dispositionType}
+                      </span>
+                    )}
                   </div>
                   {ncr.reason && (
                     <p className="mt-1 text-xs text-slate-500 italic truncate">{ncr.reason}</p>
@@ -227,6 +292,60 @@ const NCRPage = () => {
             <div className="p-16 text-center text-slate-300">
               <ShieldAlert size={48} className="mx-auto mb-3 opacity-20" />
               <p className="font-bold uppercase tracking-widest text-xs">Select an NCR to disposition</p>
+            </div>
+          ) : selected.status === 'PENDING_MRB_APPROVAL' ? (
+            <div className="p-5 space-y-4">
+              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-100 text-sm space-y-1">
+                <div className="font-black text-slate-900">{selected.partName} · Batch {selected.batchNumber} · Qty {selected.quantity}</div>
+                <div><span className="font-bold">Proposed:</span> {selected.dispositionType}</div>
+                <div><span className="font-bold">By (1st signer):</span> {selected.dispositionedBy} ({selected.dispositionedUsername})</div>
+                {selected.customerConcessionRef && (
+                  <div><span className="font-bold">Customer concession:</span> {selected.customerConcessionRef}</div>
+                )}
+                <div className="italic text-slate-600">{selected.dispositionRemarks}</div>
+                <div className="font-mono text-[10px] text-slate-400 break-all">Signature: {selected.dispositionSignatureHash}</div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button type="button" onClick={() => handleVerifySignature(selected)}
+                    className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-50">
+                    Verify Signature
+                  </button>
+                  {verifyResult && (
+                    <span className={`text-xs font-bold ${verifyResult.startsWith('VALID') ? 'text-emerald-600' : verifyResult.startsWith('INVALID') ? 'text-red-600' : 'text-slate-500'}`}>
+                      {verifyResult}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {user?.username === selected.dispositionedUsername ? (
+                <p className="text-xs text-red-500 font-bold text-center">You proposed this disposition — a different person must approve it.</p>
+              ) : !canMrbApprove || !mrbCanSecondSign(selected.dispositionedByRoles, user?.roles) ? (
+                <p className="text-xs text-slate-400 font-bold text-center">
+                  MRB needs one QA signer and one Engineering / Manager signer.
+                  Proposed by {selected.dispositionedUsername} ({(selected.dispositionedByRoles ?? []).join(', ') || 'roles unknown'}) —
+                  waiting for a signer from the other side.
+                </p>
+              ) : (
+                <>
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">MRB Remarks *</label>
+                    <textarea rows={3} value={mrbRemarks} onChange={e => setMrbRemarks(e.target.value)}
+                      placeholder="Engineering justification / reason for rejection..."
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none resize-none text-sm" />
+                  </div>
+                  <p className="text-xs text-slate-500">Signing as <span className="font-bold">{signerName}</span> (2nd MRB signer)</p>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={submitting} onClick={() => handleMrbDecision('reject')}
+                      className="flex-1 py-3 rounded-xl font-black text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 flex items-center justify-center gap-2 disabled:opacity-60">
+                      <XCircle size={16} /> Reject
+                    </button>
+                    <button type="button" disabled={submitting} onClick={() => handleMrbDecision('approve')}
+                      className="flex-1 py-3 rounded-xl font-black text-white bg-emerald-600 hover:bg-emerald-700 flex items-center justify-center gap-2 disabled:opacity-60">
+                      {submitting ? <Loader2 size={16} className="animate-spin" /> : <UserCheck size={16} />} Approve
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -294,21 +413,31 @@ const NCRPage = () => {
                   onChange={e => setForm({ ...form, remarks: e.target.value })} />
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
-                  Approver Name * {form.dispositionType === 'USE_AS_IS' && <span className="text-red-500">(special approval signature)</span>}
-                </label>
-                <input type="text" required value={form.dispositionedBy}
-                  placeholder="Full name"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-red-500/10 focus:border-red-500 outline-none text-sm"
-                  onChange={e => setForm({ ...form, dispositionedBy: e.target.value })} />
-              </div>
+              {needsMrb(form.dispositionType) && (
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
+                    Customer Concession Ref {form.dispositionType === 'USE_AS_IS' ? '*' : '(optional)'}
+                  </label>
+                  <input type="text" value={form.customerConcessionRef}
+                    required={form.dispositionType === 'USE_AS_IS'}
+                    placeholder="e.g. CONC-BOE-2026-0147"
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-red-500/10 focus:border-red-500 outline-none text-sm"
+                    onChange={e => setForm({ ...form, customerConcessionRef: e.target.value })} />
+                  <p className="text-[11px] text-amber-600 font-bold mt-1">
+                    Needs a second MRB signer (Engineering / Manager) before stock moves.
+                  </p>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500">
+                Signing as <span className="font-bold">{signerName}</span> — taken from your login, not typed.
+              </p>
 
               {canDisposition ? (
                 <button type="submit" disabled={submitting}
                   className="w-full py-3 rounded-xl font-black text-white bg-slate-900 hover:bg-black transition-all active:scale-95 flex items-center justify-center gap-2 shadow-lg disabled:opacity-60">
                   {submitting ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-                  Confirm Disposition
+                  {needsMrb(form.dispositionType) ? 'Propose to MRB' : 'Confirm Disposition'}
                 </button>
               ) : (
                 <p className="text-xs text-slate-400 font-bold text-center">Only QA Inspectors, Managers, or Admins can disposition an NCR.</p>
@@ -365,17 +494,6 @@ const NCRPage = () => {
                   placeholder="Responsible Quality Engineer"
                   value={capaForm.ownerName}
                   onChange={e => setCapaForm({ ...capaForm, ownerName: e.target.value })}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Created By *</label>
-                <input
-                  type="text" required
-                  placeholder="Your Name"
-                  value={capaForm.createdBy}
-                  onChange={e => setCapaForm({ ...capaForm, createdBy: e.target.value })}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm"
                 />
               </div>

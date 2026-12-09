@@ -150,6 +150,19 @@ public class PartController {
                         request.getIssuedTo(), request.getIssuedBy())));
     }
 
+    // Customer return (RMA) receipt — called only by sales-service. The batch is tagged
+    // with the RMA ref, which is what allows its later release via /qa-decision.
+    @PreAuthorize("hasAnyRole('SALES_MANAGER','MANAGER','ADMIN')")
+    @PostMapping("/{id}/inward-from-return")
+    public ResponseEntity<ApiResponse<PartResponseDTO>> inwardCustomerReturn(
+            @PathVariable Long id,
+            @RequestParam int qty,
+            @RequestParam String location,
+            @RequestParam String rmaRef) {
+        PartResponseDTO result = partService.receiveCustomerReturn(id, qty, location, rmaRef);
+        return ResponseEntity.ok(new ApiResponse<>("STOCK_RECEIVED_" + result.getStatus(), result));
+    }
+
     // ERP Step: QA Lifecycle
     // Also called by sales-service's RMA "inspect" step — a return's accept/reject
     // decision is the same skill as any other QA release, just a different trigger, so

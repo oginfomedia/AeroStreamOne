@@ -1,6 +1,7 @@
 package com.aerospace.inventory_service.service.impl;
 
 import com.aerospace.inventory_service.dto.DispositionRequest;
+import com.aerospace.inventory_service.dto.MrbDecisionRequest;
 import com.aerospace.inventory_service.dto.NcrResponse;
 import com.aerospace.inventory_service.entity.CapaStatus;
 import com.aerospace.inventory_service.entity.DispositionType;
@@ -13,6 +14,8 @@ import com.aerospace.inventory_service.mapper.NcrMapper;
 import com.aerospace.inventory_service.repository.CapaRepository;
 import com.aerospace.inventory_service.repository.NcrRepository;
 import com.aerospace.inventory_service.repository.StockBalanceRepository;
+import com.aerospace.inventory_service.security.SignaturePayload;
+import com.aerospace.inventory_service.security.Signer;
 import com.aerospace.inventory_service.service.NcrService;
 import com.aerospace.inventory_service.service.TransactionService;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +29,9 @@ import com.aerospace.inventory_service.event.producer.InventoryProducer;
 import com.aerospace.inventory_service.repository.PartRepository;
 
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +39,7 @@ import java.util.List;
 public class NcrServiceImpl implements NcrService {
 
     private static final List<CapaStatus> CAPA_TERMINAL = List.of(CapaStatus.CLOSED, CapaStatus.REJECTED);
+    private static final int CURRENT_SIGNATURE_VERSION = 2;
 
     private final NcrRepository ncrRepository;
     private final StockBalanceRepository balanceRepository;
@@ -70,45 +76,161 @@ public class NcrServiceImpl implements NcrService {
         return toDTOWithCapaFlag(findOrThrow(id));
     }
 
+    // ------------------------------------------------------------------------------------
+    // Step 1 — QA signs the disposition. username/displayName come from the JWT
+    // (NcrController), never from the request body.
+    // ------------------------------------------------------------------------------------
     @Override
     @Transactional
     @CacheEvict(value = "dashboardStats", allEntries = true)
-    public NcrResponse disposition(Long id, DispositionRequest request) {
+    public NcrResponse disposition(Long id, DispositionRequest request, Signer signer) {
+        String username = signer.username();
+        String displayName = signer.displayName();
+        requireSigner(username);
         // Locked read: two concurrent disposition calls against the same NCR must not both
-        // observe status != DISPOSITIONED and both proceed to deduct/return the same
-        // REJECTED stock. The second caller blocks here until the first transaction commits,
-        // then sees DISPOSITIONED and is correctly rejected below.
-        NonConformanceReport ncr = ncrRepository.lockById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("NCR not found: " + id));
+        // proceed. The second caller blocks here until the first commits, then fails below.
+        NonConformanceReport ncr = lockOrThrow(id);
         if (ncr.getStatus() == NcrStatus.DISPOSITIONED) {
             throw new IllegalStateException("NCR " + ncr.getNcrNumber() + " has already been dispositioned.");
         }
-        if (request.getDispositionedBy() == null || request.getDispositionedBy().isBlank()) {
-            throw new IllegalArgumentException("A disposition approver name is required.");
+        if (ncr.getStatus() == NcrStatus.PENDING_MRB_APPROVAL) {
+            throw new IllegalStateException("NCR " + ncr.getNcrNumber()
+                    + " already has a " + ncr.getDispositionType() + " proposal waiting for MRB approval.");
+        }
+        if (isBlank(request.getRemarks())) {
+            throw new IllegalArgumentException("Disposition remarks are required for traceability.");
         }
 
-        DispositionType type;
-        try {
-            type = DispositionType.valueOf(request.getDispositionType().toUpperCase());
-        } catch (Exception ex) {
-            throw new IllegalArgumentException("Unknown disposition type: " + request.getDispositionType());
+        DispositionType type = parseType(request.getDispositionType());
+        String concessionRef = isBlank(request.getCustomerConcessionRef()) ? null : request.getCustomerConcessionRef().trim();
+        if (type == DispositionType.USE_AS_IS && concessionRef == null) {
+            throw new IllegalArgumentException(
+                    "USE_AS_IS needs the customer's concession / deviation reference number.");
         }
 
+        // Fail early if there is nothing to disposition (same message as the stock step).
+        balanceRepository.findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED)
+                .orElseThrow(() -> noRejectedStock(ncr));
+
+        // Truncated to micros = what Postgres timestamp(6) stores, so the hash can be re-computed later.
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+
+        ncr.setDispositionType(type);
+        ncr.setDispositionRemarks(request.getRemarks());
+        ncr.setCustomerConcessionRef(concessionRef);
+        ncr.setDispositionedBy(displayName);
+        ncr.setDispositionedUsername(username);
+        ncr.setDispositionedByRoles(signer.rolesCsv());
+        ncr.setDispositionedAt(now);
+        ncr.setSignatureVersion(CURRENT_SIGNATURE_VERSION);
+        ncr.setDispositionSignatureHash(dispositionHash(ncr));
+        // Fresh proposal: wipe whatever a previous (rejected) MRB round left behind.
+        ncr.setMrbApprovedBy(null);
+        ncr.setMrbApprovedByUsername(null);
+        ncr.setMrbApprovedByRoles(null);
+        ncr.setMrbApprovedAt(null);
+        ncr.setMrbApprovalSignatureHash(null);
+
+        if (type.requiresMrb()) {
+            // USE_AS_IS / REWORK: proposal only. Stock stays REJECTED until a second,
+            // different person signs approveMrb().
+            ncr.setStatus(NcrStatus.PENDING_MRB_APPROVAL);
+            NonConformanceReport saved = ncrRepository.save(ncr);
+            log.info("[NCR] {} {} proposed by {} — awaiting MRB second approver",
+                    ncr.getNcrNumber(), type, username);
+            return toDTOWithCapaFlag(saved);
+        }
+
+        // RETURN_TO_VENDOR / SCRAP: single QA signature, executed right away (as before).
+        applyStockMovement(ncr, type, displayName);
+        ncr.setStatus(NcrStatus.DISPOSITIONED);
+        NonConformanceReport saved = ncrRepository.save(ncr);
+        log.info("[NCR] {} dispositioned as {} by {}", ncr.getNcrNumber(), type, username);
+        return toDTOWithCapaFlag(saved);
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Step 2a — MRB second signer approves a USE_AS_IS / REWORK proposal.
+    // ------------------------------------------------------------------------------------
+    @Override
+    @Transactional
+    @CacheEvict(value = "dashboardStats", allEntries = true)
+    public NcrResponse approveMrb(Long id, MrbDecisionRequest request, Signer signer) {
+        String username = signer.username();
+        String displayName = signer.displayName();
+        requireSigner(username);
+        NonConformanceReport ncr = lockOrThrow(id);
+        requirePendingMrb(ncr);
+        if (username.equalsIgnoreCase(ncr.getDispositionedUsername())) {
+            throw new IllegalStateException("MRB needs two different people: " + username
+                    + " proposed this disposition and cannot also approve it.");
+        }
+        requireQaPlusEngineering(ncr, signer);
+        if (request == null || isBlank(request.getRemarks())) {
+            throw new IllegalArgumentException("MRB approval remarks are required.");
+        }
+
+        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+        ncr.setMrbApprovedBy(displayName);
+        ncr.setMrbApprovedByUsername(username);
+        ncr.setMrbApprovedByRoles(signer.rolesCsv());
+        ncr.setMrbApprovedAt(now);
+        ncr.setMrbRemarks(request.getRemarks());
+        ncr.setMrbApprovalSignatureHash(mrbApprovalHash(ncr));
+
+        applyStockMovement(ncr, ncr.getDispositionType(), displayName);
+        ncr.setStatus(NcrStatus.DISPOSITIONED);
+
+        NonConformanceReport saved = ncrRepository.save(ncr);
+        log.info("[NCR] {} {} MRB-approved by {} (proposed by {})", ncr.getNcrNumber(),
+                ncr.getDispositionType(), username, ncr.getDispositionedUsername());
+        return toDTOWithCapaFlag(saved);
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Step 2b — MRB rejects the proposal: NCR goes back to OPEN, nothing moves in stock.
+    // ------------------------------------------------------------------------------------
+    @Override
+    @Transactional
+    public NcrResponse rejectMrb(Long id, MrbDecisionRequest request, Signer signer) {
+        String username = signer.username();
+        requireSigner(username);
+        NonConformanceReport ncr = lockOrThrow(id);
+        requirePendingMrb(ncr);
+        if (request == null || isBlank(request.getRemarks())) {
+            throw new IllegalArgumentException("A reason is required to reject an MRB proposal.");
+        }
+
+        String rejected = ncr.getDispositionType() + " proposed by " + ncr.getDispositionedUsername();
+        ncr.setMrbRemarks("MRB REJECTED " + rejected + " — by " + username + ": " + request.getRemarks());
+        ncr.setStatus(NcrStatus.OPEN);
+        ncr.setDispositionType(null);
+        ncr.setDispositionRemarks(null);
+        ncr.setCustomerConcessionRef(null);
+        ncr.setDispositionedBy(null);
+        ncr.setDispositionedUsername(null);
+        ncr.setDispositionedByRoles(null);
+        ncr.setDispositionedAt(null);
+        ncr.setDispositionSignatureHash(null);
+        ncr.setSignatureVersion(null);
+
+        NonConformanceReport saved = ncrRepository.save(ncr);
+        log.info("[NCR] {} MRB proposal ({}) rejected by {}", ncr.getNcrNumber(), rejected, username);
+        return toDTOWithCapaFlag(saved);
+    }
+
+    // The actual ledger change. Called only once the disposition is fully authorised:
+    // straight away for RETURN_TO_VENDOR / SCRAP, after MRB approval for USE_AS_IS / REWORK.
+    private void applyStockMovement(NonConformanceReport ncr, DispositionType type, String signerName) {
         StockBalance rejectedUnlocked = balanceRepository
                 .findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED)
-                .orElseThrow(() -> new IllegalStateException(
-                        "No REJECTED stock found for batch " + ncr.getBatchNumber()
-                                + " — it may have already been dispositioned elsewhere."));
-
-        // Lock the exact row we're about to deduct, immediately before mutating it, and
-        // recompute qty against the freshly-locked (authoritative) quantity — reuses the
-        // same StockBalanceRepository.lockById used by PartServiceImpl's stock mutators.
+                .orElseThrow(() -> noRejectedStock(ncr));
+        // Lock the exact row we're about to deduct and recompute qty against the locked quantity.
         StockBalance rejected = balanceRepository.lockById(rejectedUnlocked.getId())
-                .orElseThrow(() -> new IllegalStateException(
-                        "No REJECTED stock found for batch " + ncr.getBatchNumber()
-                                + " — it may have already been dispositioned elsewhere."));
+                .orElseThrow(() -> noRejectedStock(ncr));
 
         int qty = Math.min(ncr.getQuantity(), rejected.getQuantity());
+        String remarks = ncr.getDispositionRemarks();
 
         switch (type) {
             case RETURN_TO_VENDOR -> {
@@ -116,13 +238,12 @@ public class NcrServiceImpl implements NcrService {
                 rejected.setQuantity(rejected.getQuantity() - qty);
                 balanceRepository.save(rejected);
                 transactionService.logTransaction(ncr.getPartId(), ncr.getBatchNumber(), "NCR_DISPOSITION",
-                        -qty, ncr.getNcrNumber(), type.name() + ": " + request.getRemarks());
+                        -qty, ncr.getNcrNumber(), type.name() + ": " + remarks);
 
-                //Auto-raise a debit note in procurement-service - only when the batch is
-                //traceable to a PO (same "not traceable, skip" guard used elsewhere for cross-service linking, eg. PurchaseOrderServiceImpl.applyQaOutcome).
-                if(ncr.getPoNumber() != null && !ncr.getPoNumber().isBlank()) {
+                // Auto-raise a debit note in procurement-service — only when the batch is traceable to a PO.
+                if (ncr.getPoNumber() != null && !ncr.getPoNumber().isBlank()) {
                     Part part = partRepository.findById(ncr.getPartId()).orElse(null);
-                    try{
+                    try {
                         inventoryProducer.sendVendorReturnEvent(VendorReturnEvent.builder()
                                 .partId(ncr.getPartId())
                                 .skuCode(part != null ? part.getSkuCode() : null)
@@ -131,8 +252,8 @@ public class NcrServiceImpl implements NcrService {
                                 .quantity(qty)
                                 .ncrNumber(ncr.getNcrNumber())
                                 .poNumber(ncr.getPoNumber())
-                                .dispositionedBy(request.getDispositionedBy())
-                                .remarks(request.getRemarks())
+                                .dispositionedBy(signerName)
+                                .remarks(remarks)
                                 .dispositionedAt(LocalDateTime.now())
                                 .build());
                     } catch (Exception ex) {
@@ -145,47 +266,154 @@ public class NcrServiceImpl implements NcrService {
                 rejected.setQuantity(rejected.getQuantity() - qty);
                 balanceRepository.save(rejected);
                 transactionService.logTransaction(ncr.getPartId(), ncr.getBatchNumber(), "NCR_DISPOSITION",
-                        -qty, ncr.getNcrNumber(), type.name() + ": " + request.getRemarks());
+                        -qty, ncr.getNcrNumber(), type.name() + ": " + remarks);
             }
             case USE_AS_IS -> {
-                rejected.setQuantity(rejected.getQuantity() - qty);
-                balanceRepository.save(rejected);
-
-                StockBalance approvedUnlocked = balanceRepository
-                        .findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), StockStatus.APPROVED)
-                        .orElse(null);
-                StockBalance approved;
-                if (approvedUnlocked != null) {
-                    approved = balanceRepository.lockById(approvedUnlocked.getId())
-                            .orElseThrow(() -> new IllegalStateException(
-                                    "APPROVED stock row for batch " + ncr.getBatchNumber() + " vanished mid-disposition."));
-                } else {
-                    approved = StockBalance.builder()
-                            .partId(ncr.getPartId()).batchNumber(ncr.getBatchNumber())
-                            .status(StockStatus.APPROVED).quantity(0)
-                            .location(rejected.getLocation()).expiryDate(rejected.getExpiryDate())
-                            .build();
-                }
-                approved.setQuantity(approved.getQuantity() + qty);
-                balanceRepository.save(approved);
-
-                // Bucket move, not a net quantity change — log 0, same convention already
-                // used for QA_DECISION/STOCK_RESERVATION/LOCATION_TRANSFER.
+                // Accepted under customer concession -> straight to APPROVED.
+                moveRejectedTo(ncr, rejected, qty, StockStatus.APPROVED);
                 transactionService.logTransaction(ncr.getPartId(), ncr.getBatchNumber(), "NCR_DISPOSITION",
                         0, ncr.getNcrNumber(),
-                        "USE_AS_IS (special approval by " + request.getDispositionedBy() + "): " + request.getRemarks());
+                        "USE_AS_IS (MRB: " + ncr.getDispositionedUsername() + " + " + ncr.getMrbApprovedByUsername()
+                                + ", concession " + ncr.getCustomerConcessionRef() + "): " + remarks);
+            }
+            case REWORK -> {
+                // Reworked parts are NOT good yet — they go back to PENDING_QA and must pass
+                // inspection again before they can be used.
+                moveRejectedTo(ncr, rejected, qty, StockStatus.PENDING_QA);
+                transactionService.logTransaction(ncr.getPartId(), ncr.getBatchNumber(), "NCR_DISPOSITION",
+                        0, ncr.getNcrNumber(),
+                        "REWORK (MRB: " + ncr.getDispositionedUsername() + " + " + ncr.getMrbApprovedByUsername()
+                                + ") -> re-inspection: " + remarks);
             }
         }
+    }
 
-        ncr.setStatus(NcrStatus.DISPOSITIONED);
-        ncr.setDispositionType(type);
-        ncr.setDispositionRemarks(request.getRemarks());
-        ncr.setDispositionedBy(request.getDispositionedBy());
-        ncr.setDispositionedAt(LocalDateTime.now());
+    // Bucket move REJECTED -> target (APPROVED for USE_AS_IS, PENDING_QA for REWORK).
+    // Not a net quantity change, so the caller logs 0 (same convention as QA_DECISION).
+    private void moveRejectedTo(NonConformanceReport ncr, StockBalance rejected, int qty, StockStatus target) {
+        rejected.setQuantity(rejected.getQuantity() - qty);
+        balanceRepository.save(rejected);
 
-        NonConformanceReport saved = ncrRepository.save(ncr);
-        log.info("[NCR] {} dispositioned as {} by {}", ncr.getNcrNumber(), type, request.getDispositionedBy());
-        return toDTOWithCapaFlag(saved);
+        StockBalance targetUnlocked = balanceRepository
+                .findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), target)
+                .orElse(null);
+        StockBalance row;
+        if (targetUnlocked != null) {
+            row = balanceRepository.lockById(targetUnlocked.getId())
+                    .orElseThrow(() -> new IllegalStateException(
+                            target + " stock row for batch " + ncr.getBatchNumber() + " vanished mid-disposition."));
+        } else {
+            row = StockBalance.builder()
+                    .partId(ncr.getPartId()).batchNumber(ncr.getBatchNumber())
+                    .status(target).quantity(0)
+                    .location(rejected.getLocation()).expiryDate(rejected.getExpiryDate())
+                    .build();
+        }
+        row.setQuantity(row.getQuantity() + qty);
+        balanceRepository.save(row);
+    }
+
+    // SHA-256 over everything the QA signer agreed to. Change any field later -> hash no longer matches.
+    private String dispositionHash(NonConformanceReport ncr) {
+        return new SignaturePayload()
+                .put("type", "NCR_DISPOSITION")
+                .put("ncrNumber", ncr.getNcrNumber())
+                .put("partId", ncr.getPartId())
+                .put("batchNumber", ncr.getBatchNumber())
+                .put("quantity", ncr.getQuantity())
+                .put("dispositionType", ncr.getDispositionType())
+                .put("remarks", ncr.getDispositionRemarks())
+                .put("customerConcessionRef", ncr.getCustomerConcessionRef())
+                .put("signer", ncr.getDispositionedUsername())
+                .put("signedAt", ncr.getDispositionedAt())
+                .sha256Hex();
+    }
+
+    // The approver's hash includes the proposer's hash, so the approval is chained to
+    // exactly the proposal that was on screen.
+    private String mrbApprovalHash(NonConformanceReport ncr) {
+        return new SignaturePayload()
+                .put("type", "NCR_MRB_APPROVAL")
+                .put("ncrNumber", ncr.getNcrNumber())
+                .put("dispositionType", ncr.getDispositionType())
+                .put("dispositionSignatureHash", ncr.getDispositionSignatureHash())
+                .put("remarks", ncr.getMrbRemarks())
+                .put("signer", ncr.getMrbApprovedByUsername())
+                .put("signedAt", ncr.getMrbApprovedAt())
+                .sha256Hex();
+    }
+
+    // AS9100 §8.7 MRB: one signer from QA, the other from Engineering/Manager.
+    // Valid pairs: QA proposes + Engineering approves, or Engineering proposes + QA approves.
+    // So two MANAGERs (or a MANAGER and an ADMIN) can no longer complete an MRB without QA.
+    private void requireQaPlusEngineering(NonConformanceReport ncr, Signer approver) {
+        if (ncr.getDispositionedByRoles() == null || ncr.getDispositionedByRoles().isBlank()) {
+            throw new IllegalStateException("NCR " + ncr.getNcrNumber() + ": this proposal was made before roles were"
+                    + " recorded, so the QA + Engineering rule can't be checked. Reject it and propose again.");
+        }
+        Set<String> proposerRoles = Signer.parseCsv(ncr.getDispositionedByRoles());
+        boolean qaThenEngineering = Signer.isQa(proposerRoles) && approver.isEngineering();
+        boolean engineeringThenQa = Signer.isEngineering(proposerRoles) && approver.isQa();
+        if (!qaThenEngineering && !engineeringThenQa) {
+            String needed = Signer.isQa(proposerRoles)
+                    ? "an Engineering / Manager signer (PRODUCTION_ENGINEER, MANAGER or ADMIN)"
+                    : "a QA signer (QA_INSPECTOR)";
+            throw new IllegalStateException("MRB needs one QA signer and one Engineering / Manager signer. "
+                    + "This proposal was made by " + ncr.getDispositionedUsername() + " (" + ncr.getDispositionedByRoles()
+                    + "), so it must be approved by " + needed + ".");
+        }
+    }
+
+    @Override
+    public NcrResponse verifySignature(Long id) {
+        NonConformanceReport ncr = findOrThrow(id);
+        NcrResponse dto = toDTOWithCapaFlag(ncr);
+        // Legacy (v1) records were never hashed: report null ("can't verify"), not false ("tampered").
+        if (ncr.getSignatureVersion() == null || ncr.getSignatureVersion() < CURRENT_SIGNATURE_VERSION) {
+            return dto;
+        }
+        dto.setDispositionSignatureValid(
+                SignaturePayload.matches(dispositionHash(ncr), ncr.getDispositionSignatureHash()));
+        if (ncr.getMrbApprovedByUsername() != null) {
+            dto.setMrbApprovalSignatureValid(
+                    SignaturePayload.matches(mrbApprovalHash(ncr), ncr.getMrbApprovalSignatureHash()));
+        }
+        return dto;
+    }
+
+    private void requirePendingMrb(NonConformanceReport ncr) {
+        if (ncr.getStatus() != NcrStatus.PENDING_MRB_APPROVAL) {
+            throw new IllegalStateException("NCR " + ncr.getNcrNumber()
+                    + " is " + ncr.getStatus() + ", not waiting for MRB approval.");
+        }
+    }
+
+    private static void requireSigner(String username) {
+        if (isBlank(username)) {
+            throw new IllegalStateException("No authenticated signer on this request.");
+        }
+    }
+
+    private static DispositionType parseType(String raw) {
+        try {
+            return DispositionType.valueOf(raw.trim().toUpperCase());
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Unknown disposition type: " + raw);
+        }
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private static IllegalStateException noRejectedStock(NonConformanceReport ncr) {
+        return new IllegalStateException("No REJECTED stock found for batch " + ncr.getBatchNumber()
+                + " — it may have already been dispositioned elsewhere.");
+    }
+
+    private NonConformanceReport lockOrThrow(Long id) {
+        return ncrRepository.lockById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("NCR not found: " + id));
     }
 
     private NonConformanceReport findOrThrow(Long id) {

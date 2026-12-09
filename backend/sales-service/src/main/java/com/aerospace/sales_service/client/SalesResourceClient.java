@@ -118,9 +118,9 @@ public class SalesResourceClient {
     // only, a retried timeout could create a duplicate GRN receipt.
     @CircuitBreaker(name = "inventoryService", fallbackMethod = "receiveReturnStockFallback")
     public PartStockInfo receiveReturnStock(Long partId, int quantity, String location, String referenceNote) {
-        URI uri = UriComponentsBuilder.fromHttpUrl(inventoryBaseUrl + "/inventory/" + partId + "/inward-from-grn")
+        URI uri = UriComponentsBuilder.fromHttpUrl(inventoryBaseUrl + "/inventory/" + partId + "/inward-from-return")
                 .queryParam("qty", quantity).queryParam("location", location)
-                .queryParam("challanNumber", referenceNote).build().toUri();
+                .queryParam("rmaRef", referenceNote).build().toUri();
         return exchange(uri, HttpMethod.POST, new ParameterizedTypeReference<ApiResponse<PartStockInfo>>() {}).getData();
     }
 
