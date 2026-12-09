@@ -45,16 +45,19 @@ public class CocController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", cocService.verifySignature(id)));
     }
 
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','WAREHOUSE_OPERATOR','SALES_MANAGER','MANAGER','ADMIN')")
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<CocResponse>> getById(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", cocService.getById(id)));
     }
 
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','WAREHOUSE_OPERATOR','SALES_MANAGER','MANAGER','ADMIN')")
     @GetMapping("/batch/{batchNumber}")
     public ResponseEntity<ApiResponse<List<CocResponse>>> getByBatch(@PathVariable String batchNumber) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", cocService.getByBatch(batchNumber)));
     }
 
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','WAREHOUSE_OPERATOR','SALES_MANAGER','MANAGER','ADMIN')")
     @GetMapping("/part/{partId}")
     public ResponseEntity<ApiResponse<List<CocResponse>>> getByPart(@PathVariable Long partId) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", cocService.getByPart(partId)));

@@ -12,4 +12,5 @@ public class StockBalanceInfo {
     private Integer quantity;
     private String location;
     private LocalDateTime expiryDate;
+    private String poNumber; // source PO this batch was received against (null if none)
 }

@@ -4,6 +4,7 @@ import com.aerospace.common.audit.Audited;
 import com.aerospace.sales_service.common.ApiResponse;
 import com.aerospace.sales_service.dto.ConfirmDispatchRequestDTO;
 import com.aerospace.sales_service.dto.DispatchResponseDTO;
+import com.aerospace.sales_service.dto.TraceabilityPacketDTO;
 import com.aerospace.sales_service.service.DispatchService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -54,5 +55,10 @@ public class DispatchController {
     @GetMapping("/by-order/{orderId}")
     public ResponseEntity<ApiResponse<List<DispatchResponseDTO>>> listByOrder(@PathVariable Long orderId) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", dispatchService.listByOrder(orderId)));
+    }
+
+    @GetMapping("/{id}/traceability-packet")
+    public ResponseEntity<ApiResponse<TraceabilityPacketDTO>> getTraceabilityPacket(@PathVariable Long id) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", dispatchService.getTraceabilityPacket(id)));
     }
 }

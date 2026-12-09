@@ -2,8 +2,13 @@ package com.aerospace.sales_service.service.impl;
 
 import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.sales_service.client.SalesResourceClient;
+import com.aerospace.sales_service.client.dto.PartStockInfo;
+import com.aerospace.sales_service.client.dto.QaCocInfo;
+import com.aerospace.sales_service.client.dto.QaFaiInfo;
+import com.aerospace.sales_service.client.dto.StockBalanceInfo;
 import com.aerospace.sales_service.dto.DispatchLineResponseDTO;
 import com.aerospace.sales_service.dto.DispatchResponseDTO;
+import com.aerospace.sales_service.dto.TraceabilityPacketDTO;
 import com.aerospace.sales_service.entity.AllocationStatus;
 import com.aerospace.sales_service.entity.Dispatch;
 import com.aerospace.sales_service.entity.DispatchLine;
@@ -23,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -81,6 +87,7 @@ public class DispatchServiceImpl implements DispatchService {
         if (dispatch.getStatus() != DispatchStatus.PENDING) {
             throw new IllegalStateException("Dispatch must be PENDING before it can be packed (current: " + dispatch.getStatus() + ")");
         }
+        validateShippingReleaseGate(dispatch);
         dispatch.setStatus(DispatchStatus.PACKED);
         dispatch.setPackedBy(packedBy);
         dispatch.setPackedAt(LocalDateTime.now());
@@ -94,6 +101,8 @@ public class DispatchServiceImpl implements DispatchService {
         if (dispatch.getStatus() != DispatchStatus.PACKED) {
             throw new IllegalStateException("Dispatch must be PACKED before it can be confirmed (current: " + dispatch.getStatus() + ")");
         }
+        // Re-checked at dispatch: a FAI/CoC could have been voided between pack and ship.
+        validateShippingReleaseGate(dispatch);
 
         SalesOrder order = dispatch.getSalesOrder();
         for (DispatchLine line : dispatch.getLines()) {
@@ -146,6 +155,104 @@ public class DispatchServiceImpl implements DispatchService {
     @Transactional(readOnly = true)
     public DispatchResponseDTO getById(Long id) {
         return toDTO(findOrThrow(id));
+    }
+
+    // AS9100 shipping gate: blocks PACKED and DISPATCHED if a QC-controlled part lacks a
+    // COMPLETE + CONFORMING FAI, or if any batch of a QC-controlled part has no issued CoC.
+    private void validateShippingReleaseGate(Dispatch dispatch) {
+        for (DispatchLine line : dispatch.getLines()) {
+            String partLabel = line.getPartNumber() != null ? line.getPartNumber() : "#" + line.getPartId();
+            PartStockInfo part = salesResourceClient.getPartStock(line.getPartId());
+            List<QaFaiInfo> fais = salesResourceClient.getFaisByPart(line.getPartId());
+
+            boolean faiRequired = part.isQcRequired() || !fais.isEmpty();
+            if (faiRequired) {
+                boolean hasConformingFai = fais.stream()
+                        .anyMatch(f -> "COMPLETE".equals(f.getStatus()) && "CONFORMING".equals(f.getOverallResult()));
+                if (!hasConformingFai) {
+                    throw new IllegalStateException("Shipping gate blocked: Part " + partLabel
+                            + " has no COMPLETE CONFORMING First Article Inspection (FAI).");
+                }
+            }
+
+            List<SalesOrderAllocation> activeAllocations = allocationRepository
+                    .findBySalesOrderLineIdAndStatus(line.getSalesOrderLineId(), AllocationStatus.ACTIVE);
+            if (activeAllocations.isEmpty()) {
+                throw new IllegalStateException("Shipping gate blocked: No active batch allocations for part " + partLabel + ".");
+            }
+
+            if (part.isQcRequired()) {
+                for (SalesOrderAllocation alloc : activeAllocations) {
+                    boolean hasCoc = salesResourceClient.getCocsByBatch(alloc.getBatchNumber()).stream()
+                            .anyMatch(c -> line.getPartId().equals(c.getPartId()));
+                    if (!hasCoc) {
+                        throw new IllegalStateException("Shipping gate blocked: Batch " + alloc.getBatchNumber()
+                                + " for part " + partLabel + " has no issued Certificate of Conformance (CoC).");
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TraceabilityPacketDTO getTraceabilityPacket(Long dispatchId) {
+        Dispatch dispatch = findOrThrow(dispatchId);
+        SalesOrder order = dispatch.getSalesOrder();
+        List<TraceabilityPacketDTO.TraceabilityBatchItem> items = new ArrayList<>();
+
+        for (DispatchLine line : dispatch.getLines()) {
+            PartStockInfo part = salesResourceClient.getPartStock(line.getPartId());
+            QaFaiInfo conformingFai = salesResourceClient.getFaisByPart(line.getPartId()).stream()
+                    .filter(f -> "COMPLETE".equals(f.getStatus()) && "CONFORMING".equals(f.getOverallResult()))
+                    .findFirst()
+                    .orElse(null);
+
+            // ACTIVE before dispatch, SHIPPED after — the packet works in both states.
+            List<SalesOrderAllocation> allocations = allocationRepository.findBySalesOrderLineIdAndStatusIn(
+                    line.getSalesOrderLineId(), List.of(AllocationStatus.ACTIVE, AllocationStatus.SHIPPED));
+
+            for (SalesOrderAllocation alloc : allocations) {
+                QaCocInfo coc = salesResourceClient.getCocsByBatch(alloc.getBatchNumber()).stream()
+                        .filter(c -> line.getPartId().equals(c.getPartId()))
+                        .findFirst()
+                        .orElse(null);
+                StockBalanceInfo balanceMatch = part.getBalances() == null ? null
+                        : part.getBalances().stream()
+                            .filter(b -> alloc.getBatchNumber().equals(b.getBatchNumber()))
+                            .findFirst().orElse(null);
+
+                items.add(TraceabilityPacketDTO.TraceabilityBatchItem.builder()
+                        .partId(line.getPartId())
+                        .partNumber(line.getPartNumber() != null ? line.getPartNumber() : part.getSerialNumber())
+                        .partName(part.getName())
+                        .batchNumber(alloc.getBatchNumber())
+                        .quantity(alloc.getQuantity())
+                        // Fall back to the CoC's PO when the batch row is gone from inventory (fully consumed).
+                        .sourcePoNumber(balanceMatch != null && balanceMatch.getPoNumber() != null
+                                ? balanceMatch.getPoNumber() : coc != null ? coc.getPoNumber() : null)
+                        .expiryDate(balanceMatch != null ? balanceMatch.getExpiryDate() : null)
+                        .coc(coc)
+                        .fai(conformingFai)
+                        .build());
+            }
+        }
+
+        return TraceabilityPacketDTO.builder()
+                .dispatchId(dispatch.getId())
+                .dispatchNumber(dispatch.getDispatchNumber())
+                .dispatchStatus(dispatch.getStatus())
+                .orderNumber(order.getOrderNumber())
+                .customerName(order.getCustomer() != null ? order.getCustomer().getName() : null)
+                .carrierName(dispatch.getCarrierName())
+                .trackingNumber(dispatch.getTrackingNumber())
+                .packedBy(dispatch.getPackedBy())
+                .packedAt(dispatch.getPackedAt())
+                .dispatchedBy(dispatch.getDispatchedBy())
+                .dispatchedAt(dispatch.getDispatchedAt())
+                .generatedAt(LocalDateTime.now())
+                .items(items)
+                .build();
     }
 
     private SalesOrder findOrderOrThrow(Long id) {

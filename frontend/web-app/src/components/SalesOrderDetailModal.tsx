@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import {
   X, Send, Check, XCircle, PackageCheck, Truck, RotateCcw, Gauge,
-  Loader2, PlusCircle, History,
+  Loader2, PlusCircle, History, FileText,
 } from 'lucide-react';
 import salesApi from '../api/salesAxios';
 import toast from 'react-hot-toast';
 import { ApiResponse } from '../types/inventory';
 import {
   SalesOrder, AtpResult, Dispatch, ReturnAuthorization, OrderTracking,
-  ReturnAuthorizationRequest,
+  ReturnAuthorizationRequest, TraceabilityPacket,
 } from '../types/sales';
+import { ReceiptModal } from './ReceiptModal';
+import { TraceabilityPacketDocument } from './TraceabilityPacketDocument';
 import { useAuth } from '../context/AuthContext';
 import { hasAnyRole, CAN_APPROVE_SALES, CAN_FULFILL_ORDERS, CAN_MANAGE_SALES } from '../utils/permissions';
 
@@ -60,6 +62,29 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
   const [returns, setReturns] = useState<ReturnAuthorization[]>([]);
   const [returnForm, setReturnForm] = useState<ReturnAuthorizationRequest>(emptyReturnForm(order?.id || 0));
   const [showReturnForm, setShowReturnForm] = useState(false);
+  const [traceabilityPacket, setTraceabilityPacket] = useState<TraceabilityPacket | null>(null);
+
+  // sales-service's GlobalExceptionHandler returns { message: 'ERROR', data: '<real reason>' },
+  // so the useful text (e.g. the shipping-gate reason) lives in `data`, not `message`.
+  const extractSalesErr = (err: any, fallback: string) => {
+    const msg = err?.response?.data?.message;
+    const data = err?.response?.data?.data;
+    if (msg && msg !== 'ERROR') return msg;
+    if (typeof data === 'string' && data.trim()) return data;
+    return fallback;
+  };
+
+  const openTraceabilityPacket = async (dispatchId: number) => {
+    setActing(true);
+    try {
+      const res = await salesApi.get<ApiResponse<TraceabilityPacket>>(`/sales/dispatch/${dispatchId}/traceability-packet`);
+      setTraceabilityPacket(res.data.data);
+    } catch (err: any) {
+      toast.error(extractSalesErr(err, 'Failed to load traceability packet.'));
+    } finally {
+      setActing(false);
+    }
+  };
 
   useEffect(() => {
     if (!order || !isOpen) return;
@@ -142,7 +167,7 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
     try {
       await toast.promise(
         salesApi.post(`/sales/dispatch/${dispatchId}/pack`),
-        { loading: 'Marking packed...', success: 'Marked packed.', error: (err) => err.response?.data?.message || 'Failed to mark packed.' }
+        { loading: 'Marking packed...', success: 'Marked packed.', error: (err) => extractSalesErr(err, 'Failed to mark packed.') }
       );
       await refreshFulfillment();
     } catch {
@@ -173,7 +198,7 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
     try {
       await toast.promise(
         salesApi.post(`/sales/dispatch/${dispatchId}/confirm`, { carrierName, trackingNumber }),
-        { loading: 'Confirming dispatch...', success: 'Dispatch confirmed — stock shipped.', error: (err) => err.response?.data?.message || 'Failed to confirm dispatch.' }
+        { loading: 'Confirming dispatch...', success: 'Dispatch confirmed — stock shipped.', error: (err) => extractSalesErr(err, 'Failed to confirm dispatch.') }
       );
       setConfirmingDispatchId(null);
       setCarrierName(''); setTrackingNumber('');
@@ -455,6 +480,12 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
                         </button>
                       )
                     )}
+                    {canFulfill && (d.status === 'PACKED' || d.status === 'DISPATCHED') && (
+                      <button type="button" onClick={() => openTraceabilityPacket(d.id)} disabled={acting}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-black border border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60">
+                        <FileText size={12} /> Traceability Packet (PDF)
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -530,6 +561,16 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
           )}
         </div>
       </div>
+
+      <ReceiptModal
+        isOpen={!!traceabilityPacket}
+        title="Customer Traceability Packet"
+        documentNumber={traceabilityPacket?.dispatchNumber || ''}
+        plain
+        onClose={() => setTraceabilityPacket(null)}
+      >
+        {traceabilityPacket && <TraceabilityPacketDocument packet={traceabilityPacket} />}
+      </ReceiptModal>
     </div>
   );
 };

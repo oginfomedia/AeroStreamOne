@@ -11,6 +11,7 @@ public class PartStockInfo {
     private String serialNumber; // inventory-service's field name for SKU/part number
     private Integer quantity;    // APPROVED-only, usable stock (collapsed summary)
     private Integer pendingQaQuantity;
+    private boolean qcRequired; // drives the AS9100 shipping gate in DispatchServiceImpl
 
     // Set on GRN-receipt responses (inward-from-grn) — the system-generated batch this
     // receipt landed in, and its resulting status (PENDING_QA or APPROVED). RMA's

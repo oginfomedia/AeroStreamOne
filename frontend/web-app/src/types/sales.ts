@@ -247,3 +247,68 @@ export interface OrderTracking {
   }[];
 
 }
+
+// ============================================================
+// Matches: TraceabilityPacketDTO.java (sales-service)
+// ============================================================
+export interface TraceabilityCocSummary {
+  id: number;
+  cocNumber: string;
+  batchNumber: string;
+  poNumber?: string | null;
+  quantityCertified: number;
+  certifyingStandard?: string | null;
+  issuedBy: string;
+  issuedByUsername?: string | null;
+  issuedAt: string;
+  signatureHash: string;
+  signatureVersion?: number | null;
+}
+
+export interface TraceabilityFaiSummary {
+  id: number;
+  faiNumber: string;
+  partRevision?: string | null;
+  drawingNumber?: string | null;
+  faiType?: string | null;
+  overallResult?: string | null;
+  rawMaterialSpec?: string | null;
+  materialCertRef?: string | null;
+  specialProcessRef?: string | null;
+  specialProcessCertRef?: string | null;
+  functionalTestRef?: string | null;
+  equipmentAssetTag?: string | null;
+  inspectorName?: string | null;
+  inspectorUsername?: string | null;
+  performedAt?: string | null;
+  signatureHash?: string | null;
+  signatureVersion?: number | null;
+}
+
+export interface TraceabilityBatchItem {
+  partId: number;
+  partNumber: string;
+  partName?: string | null;
+  batchNumber: string;
+  quantity: number;
+  sourcePoNumber?: string | null;
+  expiryDate?: string | null;
+  coc?: TraceabilityCocSummary | null;
+  fai?: TraceabilityFaiSummary | null;
+}
+
+export interface TraceabilityPacket {
+  dispatchId: number;
+  dispatchNumber: string;
+  dispatchStatus: string;
+  orderNumber: string;
+  customerName: string;
+  carrierName?: string | null;
+  trackingNumber?: string | null;
+  packedBy?: string | null;
+  packedAt?: string | null;
+  dispatchedBy?: string | null;
+  dispatchedAt?: string | null;
+  generatedAt: string;
+  items: TraceabilityBatchItem[];
+}

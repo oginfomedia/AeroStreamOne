@@ -1,6 +1,8 @@
 package com.aerospace.sales_service.client;
 
 import com.aerospace.sales_service.client.dto.PartStockInfo;
+import com.aerospace.sales_service.client.dto.QaCocInfo;
+import com.aerospace.sales_service.client.dto.QaFaiInfo;
 import com.aerospace.sales_service.common.ApiResponse;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
@@ -18,6 +20,7 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
+import java.util.List;
 
 // sales-service's telephone — the only class allowed to actually dial another
 // microservice. Forwards the caller's own JWT so the target service's normal
@@ -35,6 +38,8 @@ public class SalesResourceClient {
     private String inventoryBaseUrl;
     @Value("${services.production.base-url}")
     private String productionBaseUrl;
+    @Value("${services.qa.base-url}")
+    private String qaBaseUrl;
 
     // GET — safe to retry on a connect/read timeout, nothing is mutated downstream.
     @Retry(name = "inventoryService")
@@ -62,6 +67,36 @@ public class SalesResourceClient {
 
     private Integer getPlannedProductionQuantityFallback(String productCode, Throwable ex) {
         throw new IllegalStateException("Production service is currently unavailable: " + ex.getMessage());
+    }
+
+    // GET — every FAI ever raised for a part (any status). Used by the AS9100 shipping
+    // gate and the customer traceability packet. Safe to retry.
+    @Retry(name = "qaService")
+    @CircuitBreaker(name = "qaService", fallbackMethod = "getFaisByPartFallback")
+    public List<QaFaiInfo> getFaisByPart(Long partId) {
+        URI uri = UriComponentsBuilder.fromHttpUrl(qaBaseUrl + "/qa/fai/part/" + partId + "/history").build().toUri();
+        List<QaFaiInfo> data = exchange(uri, HttpMethod.GET,
+                new ParameterizedTypeReference<ApiResponse<List<QaFaiInfo>>>() {}).getData();
+        return data != null ? data : List.of();
+    }
+
+    private List<QaFaiInfo> getFaisByPartFallback(Long partId, Throwable ex) {
+        throw new IllegalStateException("QA service is currently unavailable: " + ex.getMessage());
+    }
+
+    // GET — Certificates of Conformance issued for a batch. Safe to retry.
+    @Retry(name = "qaService")
+    @CircuitBreaker(name = "qaService", fallbackMethod = "getCocsByBatchFallback")
+    public List<QaCocInfo> getCocsByBatch(String batchNumber) {
+        URI uri = UriComponentsBuilder.fromHttpUrl(qaBaseUrl)
+                .pathSegment("qa", "coc", "batch", batchNumber).build().toUri();
+        List<QaCocInfo> data = exchange(uri, HttpMethod.GET,
+                new ParameterizedTypeReference<ApiResponse<List<QaCocInfo>>>() {}).getData();
+        return data != null ? data : List.of();
+    }
+
+    private List<QaCocInfo> getCocsByBatchFallback(String batchNumber, Throwable ex) {
+        throw new IllegalStateException("QA service is currently unavailable: " + ex.getMessage());
     }
 
     // Reserves a specific batch's APPROVED stock (moves it to RESERVED) — the exact

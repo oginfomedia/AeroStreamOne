@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, Download } from 'lucide-react';
 
 interface Props {
@@ -23,7 +24,10 @@ export const ReceiptModal: React.FC<Props> = ({ isOpen, onClose, title, document
 
   const handlePrint = () => window.print();
 
-  return (
+  // Portalled to <body> so the print root is never trapped inside another fixed,
+  // height-limited modal (e.g. opened from SalesOrderDetailModal) — that would make
+  // #receipt-print-root position against the outer modal and clip printing to one page.
+  return createPortal(
     <div className="receipt-modal-overlay fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50 animate-in fade-in zoom-in-95 duration-200">
       <div className="receipt-modal-box bg-white rounded-2xl shadow-2xl w-full max-w-3xl border border-slate-200 flex flex-col max-h-[90vh]">
 
@@ -67,6 +71,7 @@ export const ReceiptModal: React.FC<Props> = ({ isOpen, onClose, title, document
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

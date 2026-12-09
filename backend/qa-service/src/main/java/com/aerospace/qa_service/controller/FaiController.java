@@ -41,6 +41,7 @@ public class FaiController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", faiService.getById(id)));
     }
 
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','WAREHOUSE_OPERATOR','SALES_MANAGER','MANAGER','ADMIN')")
     @GetMapping("/part/{partId}/history")
     public ResponseEntity<ApiResponse<List<FaiResponseDTO>>> getByPart(@PathVariable Long partId) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", faiService.getByPartId(partId)));

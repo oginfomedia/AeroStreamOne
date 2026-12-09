@@ -11,6 +11,10 @@ import java.util.List;
 public interface SalesOrderAllocationRepository extends JpaRepository<SalesOrderAllocation, Long> {
     List<SalesOrderAllocation> findBySalesOrderLineIdAndStatus(Long lineId, AllocationStatus status);
 
+    // ACTIVE + SHIPPED together — the traceability packet must still list a line's
+    // batches after confirmDispatch has flipped them to SHIPPED.
+    List<SalesOrderAllocation> findBySalesOrderLineIdAndStatusIn(Long lineId, List<AllocationStatus> statuses);
+
     // Every allocation across every line of an order — used by the tracking rollup (§18.12).
     List<SalesOrderAllocation> findBySalesOrderLine_SalesOrder_Id(Long salesOrderId);
 

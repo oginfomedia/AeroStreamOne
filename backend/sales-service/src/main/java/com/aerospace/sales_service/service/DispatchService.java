@@ -1,6 +1,7 @@
 package com.aerospace.sales_service.service;
 
 import com.aerospace.sales_service.dto.DispatchResponseDTO;
+import com.aerospace.sales_service.dto.TraceabilityPacketDTO;
 
 import java.util.List;
 
@@ -19,4 +20,7 @@ public interface DispatchService {
     List<DispatchResponseDTO> listByOrder(Long orderId);
 
     DispatchResponseDTO getById(Long id);
+
+    // Customer traceability packet: per shipped batch — source PO, CoC and FAI.
+    TraceabilityPacketDTO getTraceabilityPacket(Long dispatchId);
 }
