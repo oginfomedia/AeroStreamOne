@@ -86,6 +86,14 @@ public class PurchaseOrder {
     // daily scheduler from re-notifying every single day for the same overdue PO.
     private LocalDateTime overdueNotifiedAt;
 
+    // On-time delivery (supplier scorecard OTD%): stamped once, on the first GRN
+    // received against this PO — on time if that date is on/before deliveryDate.
+    @Column(name = "first_received_at")
+    private LocalDateTime firstReceivedAt;
+
+    @Column(name = "on_time_delivery")
+    private Boolean onTimeDelivery;
+
     // Who actually created this PO — needed so the approval self-check (an approver can't
     // approve their own document) has something to compare against. Stamped the same way
     // as Supplier.createdBy: from the security context at persist time, falling back to

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Trophy, Clock, LogOut, Send, Truck } from 'lucide-react';
+import { FileText, Trophy, Clock, LogOut, Send, Truck, ShieldAlert, X } from 'lucide-react';
+import toast from 'react-hot-toast';
 import procurementApi from '../../api/procurementAxios';
-import { Rfq, Quotation, PurchaseOrderResponse } from '../../types/procurement';
+import { Rfq, Quotation, PurchaseOrderResponse, SupplierScar, scarStatusStyle, scarStatusLabel } from '../../types/procurement';
 import { useAuth } from '../../context/AuthContext';
 
 const quoteStatusStyle: Record<string, string> = {
@@ -48,6 +49,16 @@ const SupplierDashboard: React.FC = () => {
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scars, setScars] = useState<SupplierScar[]>([]);
+  const [respondingScar, setRespondingScar] = useState<SupplierScar | null>(null);
+  const [scarForm, setScarForm] = useState({ rootCause: '', correctiveAction: '', preventiveAction: '' });
+  const [scarSubmitting, setScarSubmitting] = useState(false);
+
+  // Fetched on its own so a SCAR-endpoint problem never blanks the rest of the portal.
+  const fetchScars = () => {
+    procurementApi.get<SupplierScar[]>('/supplier-portal/scars')
+      .then(res => setScars(res.data)).catch(() => {});
+  };
 
   useEffect(() => {
     Promise.all([
@@ -59,7 +70,43 @@ const SupplierDashboard: React.FC = () => {
       setQuotations(quoteRes.data);
       setPurchaseOrders(poRes.data);
     }).catch(() => {}).finally(() => setLoading(false));
+    fetchScars();
   }, []);
+
+  const openRespond = (scar: SupplierScar) => {
+    setRespondingScar(scar);
+    setScarForm({
+      rootCause: scar.rootCause || '',
+      correctiveAction: scar.correctiveAction || '',
+      preventiveAction: scar.preventiveAction || '',
+    });
+  };
+
+  const submitScarResponse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!respondingScar) return;
+    if (!scarForm.rootCause.trim() || !scarForm.correctiveAction.trim()) {
+      toast.error('Root cause and corrective action are required.');
+      return;
+    }
+    setScarSubmitting(true);
+    try {
+      await procurementApi.post(`/supplier-portal/scars/${respondingScar.id}/respond`, {
+        rootCause: scarForm.rootCause.trim(),
+        correctiveAction: scarForm.correctiveAction.trim(),
+        preventiveAction: scarForm.preventiveAction.trim() || null,
+      });
+      toast.success(`Response submitted for ${respondingScar.scarNumber}`);
+      setRespondingScar(null);
+      fetchScars();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to submit response');
+    } finally {
+      setScarSubmitting(false);
+    }
+  };
+
+  const actionableScars = scars.filter(s => s.status === 'OPEN' || s.status === 'REJECTED');
 
   const quotedRfqIds = new Set(quotations.map(q => q.rfqId));
   const awaitingQuote = rfqs.filter(r => !quotedRfqIds.has(r.id));
@@ -106,6 +153,62 @@ const SupplierDashboard: React.FC = () => {
                 <p className="text-2xl font-black text-slate-900">{wonCount}</p>
               </div>
             </div>
+
+            {scars.length > 0 && (
+              <div>
+                <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide mb-3 flex items-center gap-2">
+                  <ShieldAlert size={16} className="text-red-500" /> Supplier Corrective Action Requests (SCAR)
+                  {actionableScars.length > 0 && (
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-600 text-white">
+                      {actionableScars.length} action required
+                    </span>
+                  )}
+                </h2>
+                <div className="space-y-3">
+                  {scars.map(scar => (
+                    <div key={scar.id} className={`bg-white p-4 rounded-2xl border shadow-sm ${
+                      scar.status === 'OPEN' || scar.status === 'REJECTED' ? 'border-red-200' : 'border-slate-100'
+                    }`}>
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 flex items-center gap-2 flex-wrap">
+                            <span className="font-mono">{scar.scarNumber}</span>
+                            <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${scarStatusStyle[scar.status]}`}>
+                              {scarStatusLabel[scar.status]}
+                            </span>
+                            {scar.overdue && (
+                              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-red-600 text-white">Overdue</span>
+                            )}
+                          </p>
+                          <p className="text-xs text-slate-500 mt-1">
+                            PO <b>{scar.poNumber}</b> · {scar.skuCode}{scar.batchNumber ? ` · Batch ${scar.batchNumber}` : ''} · NCR {scar.ncrNumber} · <b>{scar.rejectedQuantity}</b> rejected
+                          </p>
+                          {scar.issueSummary && <p className="text-xs text-slate-600 mt-1">{scar.issueSummary}</p>}
+                          {scar.status === 'REJECTED' && scar.verificationRemarks && (
+                            <p className="text-xs text-orange-700 mt-1"><b>QA feedback:</b> {scar.verificationRemarks}</p>
+                          )}
+                          {scar.status === 'CLOSED' && scar.verificationRemarks && (
+                            <p className="text-xs text-emerald-700 mt-1"><b>Closed:</b> {scar.verificationRemarks}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="text-[10px] text-slate-400 font-bold uppercase">Response due</p>
+                          <p className={`text-xs font-bold ${scar.overdue ? 'text-red-600' : 'text-slate-700'}`}>
+                            {scar.dueDate ? new Date(scar.dueDate).toLocaleDateString() : '—'}
+                          </p>
+                          {(scar.status === 'OPEN' || scar.status === 'REJECTED') && (
+                            <button onClick={() => openRespond(scar)}
+                              className="mt-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-black rounded-lg">
+                              Submit Root Cause &amp; CAPA
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide mb-3">Open Requests for Quotation</h2>
@@ -208,6 +311,48 @@ const SupplierDashboard: React.FC = () => {
           </>
         )}
       </div>
+
+      {respondingScar && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form onSubmit={submitScarResponse}
+            className="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="p-5 border-b border-slate-100 flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-black text-slate-900">Respond to {respondingScar.scarNumber}</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  PO {respondingScar.poNumber} · {respondingScar.skuCode} · {respondingScar.rejectedQuantity} rejected (NCR {respondingScar.ncrNumber})
+                </p>
+              </div>
+              <button type="button" onClick={() => setRespondingScar(null)} className="p-1.5 text-slate-400 hover:text-slate-700">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 overflow-y-auto">
+              {([
+                { key: 'rootCause', label: 'Root Cause *', placeholder: 'Why did the nonconformance happen? (e.g. 5-Why / fishbone result)' },
+                { key: 'correctiveAction', label: 'Corrective Action *', placeholder: 'What has been done to fix this occurrence and contain affected stock?' },
+                { key: 'preventiveAction', label: 'Preventive Action', placeholder: 'What will stop it from happening again?' },
+              ] as const).map(f => (
+                <div key={f.key}>
+                  <label className="text-[11px] font-black uppercase text-slate-500">{f.label}</label>
+                  <textarea rows={3} maxLength={2000} placeholder={f.placeholder}
+                    value={scarForm[f.key]}
+                    onChange={e => setScarForm(prev => ({ ...prev, [f.key]: e.target.value }))}
+                    className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+              ))}
+            </div>
+            <div className="p-5 border-t border-slate-100 flex justify-end gap-2">
+              <button type="button" onClick={() => setRespondingScar(null)}
+                className="px-4 py-2 text-slate-500 text-sm font-bold">Cancel</button>
+              <button type="submit" disabled={scarSubmitting}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-black rounded-xl disabled:opacity-50">
+                {scarSubmitting ? 'Submitting...' : 'Submit Response'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

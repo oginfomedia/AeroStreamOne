@@ -65,6 +65,29 @@ public class Supplier {
     @Column(name = "iso9001_expiry_date")
     private LocalDate iso9001ExpiryDate;
 
+    // Automated ASL scorecard (Step 6) — recalculated by ScarServiceImpl on every GRN,
+    // QA outcome and SCAR verification. Never set from SupplierRequest.
+    @Builder.Default
+    @ColumnDefault("'LOW'")
+    @Column(name = "asl_risk_level", nullable = false, length = 30)
+    private String aslRiskLevel = "LOW"; // LOW, AT_RISK, SUSPENDED
+
+    // Auto-set when quality crosses the suspend threshold; blocks new POs
+    // (validateSupplierAslCompliance) until QA/Manager lifts it with no open SCARs.
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "asl_suspended", nullable = false)
+    private boolean aslSuspended = false;
+
+    @Column(name = "otd_percent", precision = 5, scale = 2)
+    private java.math.BigDecimal otdPercent;
+
+    @Column(name = "defect_ppm")
+    private Integer defectPpm;
+
+    @Column(name = "scorecard_updated_at")
+    private LocalDateTime scorecardUpdatedAt;
+
     // Soft delete (ARC-BR-003 pattern) — deactivated suppliers stay for history/audit
     // but are blocked from new POs
     @Builder.Default

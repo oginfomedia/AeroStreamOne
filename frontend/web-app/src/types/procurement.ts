@@ -28,6 +28,12 @@ export interface Supplier {
   cageCode?: string | null;
   iso9001Status?: string | null;
   iso9001ExpiryDate?: string | null;
+  // Automated ASL scorecard (procurement-service ScarServiceImpl) — read-only
+  aslRiskLevel?: 'LOW' | 'AT_RISK' | 'SUSPENDED';
+  aslSuspended?: boolean;
+  otdPercent?: number | null;
+  defectPpm?: number | null;
+  scorecardUpdatedAt?: string | null;
   active: boolean;
   confirmationStatus: 'PENDING' | 'CONFIRMED' | 'REJECTED';
   confirmationRemarks?: string | null;
@@ -363,3 +369,62 @@ export interface Quotation {
   status: QuotationStatus;
   submittedAt: string;
 }
+// ============================================================
+// Matches: ScarDTOs.ScarResponse / SupplierScorecard (procurement-service)
+// ============================================================
+export type ScarStatus = 'OPEN' | 'SUPPLIER_RESPONDED' | 'CLOSED' | 'REJECTED';
+
+export interface SupplierScar {
+  id: number;
+  scarNumber: string;
+  supplierId: number;
+  supplierName: string;
+  poNumber: string;
+  skuCode: string;
+  batchNumber?: string | null;
+  ncrNumber: string;
+  rejectedQuantity: number;
+  status: ScarStatus;
+  issueSummary?: string | null;
+  dueDate?: string | null;
+  overdue: boolean;
+  rootCause?: string | null;
+  correctiveAction?: string | null;
+  preventiveAction?: string | null;
+  respondedBy?: string | null;
+  respondedAt?: string | null;
+  verificationRemarks?: string | null;
+  closedBy?: string | null;
+  closedAt?: string | null;
+  createdAt: string;
+}
+
+export interface SupplierScorecard {
+  supplierId: number;
+  supplierName: string;
+  vendorCode: string;
+  totalPosEvaluated: number;
+  onTimeDeliveries: number;
+  otdPercent: number | null;
+  totalUnitsReceived: number;
+  totalUnitsRejected: number;
+  defectPpm: number;
+  openScars: number;
+  aslRiskLevel: 'LOW' | 'AT_RISK' | 'SUSPENDED';
+  aslSuspended: boolean;
+  updatedAt?: string | null;
+}
+
+export const scarStatusStyle: Record<ScarStatus, string> = {
+  OPEN: 'bg-red-50 text-red-700 border-red-200',
+  SUPPLIER_RESPONDED: 'bg-amber-50 text-amber-700 border-amber-200',
+  REJECTED: 'bg-orange-50 text-orange-700 border-orange-200',
+  CLOSED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+};
+
+export const scarStatusLabel: Record<ScarStatus, string> = {
+  OPEN: 'Open',
+  SUPPLIER_RESPONDED: 'Awaiting QA Verification',
+  REJECTED: 'Response Rejected',
+  CLOSED: 'Closed',
+};

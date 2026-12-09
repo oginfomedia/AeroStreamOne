@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Plus, Loader2, RefreshCw, Edit3, Ban, RotateCcw, ChevronDown, ChevronRight, Package, Send, RefreshCcw, CheckCircle, XCircle } from 'lucide-react';
+import { Users, Plus, Loader2, RefreshCw, Edit3, Ban, RotateCcw, ChevronDown, ChevronRight, Package, Send, RefreshCcw, CheckCircle, XCircle, ShieldAlert, ShieldCheck, BarChart3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import { authApi } from '../api/authAxios';
 import api from '../api/axios';
-import { Supplier, SupplierRequest } from '../types/procurement';
+import { Supplier, SupplierRequest, SupplierScar, SupplierScorecard, scarStatusStyle, scarStatusLabel } from '../types/procurement';
 import { PartBasic } from '../types/inventory';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PROCUREMENT, CAN_CONFIRM_SUPPLIERS, hasAnyRole } from '../utils/permissions';
@@ -47,6 +47,12 @@ const ProcurementSuppliers = () => {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [productsBySupplier, setProductsBySupplier] = useState<Record<number, PartBasic[]>>({});
   const [portalStatus, setPortalStatus] = useState<Record<number, PortalStatus>>({});
+  const [scars, setScars] = useState<SupplierScar[]>([]);
+  const [scarFilter, setScarFilter] = useState<'ACTION' | 'ALL'>('ACTION');
+  const [verifyingScar, setVerifyingScar] = useState<SupplierScar | null>(null);
+  const [verifyRemarks, setVerifyRemarks] = useState('');
+  const [scarBusy, setScarBusy] = useState(false);
+  const [scorecards, setScorecards] = useState<Record<number, SupplierScorecard>>({});
 
   // Form State
   const [form, setForm] = useState(emptyForm);
@@ -78,10 +84,64 @@ const ProcurementSuppliers = () => {
     }
   };
 
+  const fetchScars = async () => {
+    try {
+      const res = await procurementApi.get<SupplierScar[]>('/suppliers/scars');
+      setScars(res.data);
+    } catch {
+      // non-critical — the SCAR panel just stays empty
+    }
+  };
+
   useEffect(() => {
     fetchSuppliers();
+    fetchScars();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // QA verdict on a supplier's SCAR response: approved → CLOSED, otherwise REJECTED back
+  // to the supplier for a new response. Re-scores the supplier server-side.
+  const handleVerifyScar = async (approved: boolean) => {
+    if (!verifyingScar) return;
+    if (!verifyRemarks.trim()) {
+      toast.error('Verification remarks are required.');
+      return;
+    }
+    setScarBusy(true);
+    try {
+      await procurementApi.post(`/suppliers/scars/${verifyingScar.id}/verify`, {
+        approved, remarks: verifyRemarks.trim(),
+      });
+      toast.success(`${verifyingScar.scarNumber} ${approved ? 'verified & closed' : 'rejected back to supplier'}`);
+      setVerifyingScar(null);
+      setVerifyRemarks('');
+      fetchScars();
+      fetchSuppliers();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to verify SCAR');
+    } finally {
+      setScarBusy(false);
+    }
+  };
+
+  const handleLiftSuspension = async (supplier: Supplier) => {
+    if (!window.confirm(`Lift the ASL suspension on ${supplier.name}? All of its SCARs must already be closed.`)) return;
+    try {
+      const res = await procurementApi.post(`/suppliers/${supplier.id}/lift-suspension`);
+      setSuppliers(suppliers.map(s => s.id === supplier.id ? res.data : s));
+      toast.success(`ASL suspension lifted for ${supplier.name}`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Failed to lift suspension');
+    }
+  };
+
+  const loadScorecard = (supplierId: number) => {
+    procurementApi.get<SupplierScorecard>(`/suppliers/${supplierId}/scorecard`)
+      .then(res => setScorecards(prev => ({ ...prev, [supplierId]: res.data })))
+      .catch(() => {});
+  };
+
+  const visibleScars = scarFilter === 'ALL' ? scars : scars.filter(s => s.status !== 'CLOSED');
 
   const handleOpenCreate = () => {
     setEditingSupplier(null);
@@ -252,6 +312,7 @@ const ProcurementSuppliers = () => {
       return;
     }
     setExpandedId(supplierId);
+    loadScorecard(supplierId);
     if (!productsBySupplier[supplierId]) {
       api.get(`/inventory/suppliers/${supplierId}/parts`)
         .then(res => setProductsBySupplier(prev => ({ ...prev, [supplierId]: res.data.data })))
@@ -364,6 +425,22 @@ const ProcurementSuppliers = () => {
                           INACTIVE
                         </span>
                       )}
+                      {supplier.aslSuspended ? (
+                        <span className="px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full bg-red-600 text-white"
+                              title="Auto-suspended for quality risk — new POs are blocked">
+                          ASL Suspended
+                        </span>
+                      ) : supplier.aslRiskLevel === 'AT_RISK' && (
+                        <span className="px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full bg-amber-100 text-amber-800"
+                              title="Probation: OTD < 80%, PPM > 25,000 or 2+ open SCARs">
+                          At Risk
+                        </span>
+                      )}
+                      {(supplier.otdPercent != null || (supplier.defectPpm ?? 0) > 0) && (
+                        <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-slate-100 text-slate-700">
+                          OTD {supplier.otdPercent != null ? `${supplier.otdPercent}%` : '—'} · PPM {(supplier.defectPpm ?? 0).toLocaleString()}
+                        </span>
+                      )}
                       {supplier.confirmationStatus === 'PENDING' && (
                         <span className="px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full bg-amber-100 text-amber-700">
                           Pending Confirmation
@@ -444,6 +521,15 @@ const ProcurementSuppliers = () => {
                           </button>
                         );
                       })()}
+                      {canConfirm && supplier.aslSuspended && (
+                        <button
+                          onClick={() => handleLiftSuspension(supplier)}
+                          title="Lift ASL suspension (all SCARs must be closed)"
+                          className="p-2 text-red-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition"
+                        >
+                          <ShieldCheck size={16} />
+                        </button>
+                      )}
                       {canManage && (
                         <button
                           onClick={() => handleOpenEdit(supplier)}
@@ -468,6 +554,30 @@ const ProcurementSuppliers = () => {
                 {isExpanded && (
                   <tr className="bg-slate-50/70">
                     <td colSpan={6} className="px-6 py-4">
+                      {scorecards[supplier.id] && (() => {
+                        const sc = scorecards[supplier.id];
+                        return (
+                          <div className="mb-4">
+                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-2 flex items-center gap-1.5">
+                              <BarChart3 size={12} /> ASL Scorecard
+                            </p>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                              {[
+                                { label: 'On-Time Delivery', value: sc.otdPercent != null ? `${sc.otdPercent}%` : '—', hint: `${sc.onTimeDeliveries}/${sc.totalPosEvaluated} POs on time` },
+                                { label: 'Defect PPM', value: sc.defectPpm.toLocaleString(), hint: `${sc.totalUnitsRejected} of ${sc.totalUnitsReceived} units rejected` },
+                                { label: 'Open SCARs', value: String(sc.openScars), hint: 'OPEN / responded / rejected' },
+                                { label: 'ASL Risk', value: sc.aslRiskLevel.replace('_', ' '), hint: sc.aslSuspended ? 'New POs blocked' : 'PO issuance allowed' },
+                              ].map(t => (
+                                <div key={t.label} className="bg-white border border-slate-200 rounded-xl px-3 py-2">
+                                  <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">{t.label}</p>
+                                  <p className="text-base font-black text-slate-900">{t.value}</p>
+                                  <p className="text-[10px] text-slate-400">{t.hint}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })()}
                       <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-2 flex items-center gap-1.5">
                         <Package size={12} /> Products Supplied
                       </p>
@@ -505,6 +615,116 @@ const ProcurementSuppliers = () => {
           </div>
         </div>
       )}
+
+      {/* Supplier Corrective Action Requests */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide flex items-center gap-2">
+              <ShieldAlert size={16} className="text-red-500" /> Supplier Corrective Action Requests (SCAR)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">Raised automatically when incoming QA rejects material on a PO.</p>
+          </div>
+          <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
+            {(['ACTION', 'ALL'] as const).map(f => (
+              <button key={f} onClick={() => setScarFilter(f)}
+                className={`px-3 py-1 text-[11px] font-black rounded-lg ${scarFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+                {f === 'ACTION' ? 'Open' : 'All'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-50 text-slate-500 font-semibold uppercase text-xs tracking-wider">
+              <tr>
+                <th className="px-6 py-3">SCAR</th>
+                <th className="px-6 py-3">Supplier</th>
+                <th className="px-6 py-3">PO / SKU / Batch</th>
+                <th className="px-6 py-3">NCR</th>
+                <th className="px-6 py-3 text-right">Rejected</th>
+                <th className="px-6 py-3">Due</th>
+                <th className="px-6 py-3">Status</th>
+                <th className="px-6 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleScars.map(scar => (
+                <React.Fragment key={scar.id}>
+                  <tr className="hover:bg-slate-50/50">
+                    <td className="px-6 py-3 font-mono font-bold text-slate-800">{scar.scarNumber}</td>
+                    <td className="px-6 py-3 text-slate-700">{scar.supplierName}</td>
+                    <td className="px-6 py-3 text-xs text-slate-600">
+                      <div className="font-mono">{scar.poNumber}</div>
+                      <div>{scar.skuCode}{scar.batchNumber ? ` · ${scar.batchNumber}` : ''}</div>
+                    </td>
+                    <td className="px-6 py-3 font-mono text-xs">{scar.ncrNumber}</td>
+                    <td className="px-6 py-3 text-right font-bold">{scar.rejectedQuantity}</td>
+                    <td className={`px-6 py-3 text-xs ${scar.overdue ? 'text-red-600 font-black' : 'text-slate-500'}`}>
+                      {scar.dueDate ? new Date(scar.dueDate).toLocaleDateString() : '—'}{scar.overdue ? ' · overdue' : ''}
+                    </td>
+                    <td className="px-6 py-3">
+                      <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${scarStatusStyle[scar.status]}`}>
+                        {scarStatusLabel[scar.status]}
+                      </span>
+                    </td>
+                    <td className="px-6 py-3 text-right">
+                      {canConfirm && scar.status === 'SUPPLIER_RESPONDED' && verifyingScar?.id !== scar.id && (
+                        <button onClick={() => { setVerifyingScar(scar); setVerifyRemarks(''); }}
+                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black rounded-lg">
+                          Review Response
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                  {(scar.rootCause || verifyingScar?.id === scar.id) && (
+                    <tr className="bg-slate-50/70">
+                      <td colSpan={8} className="px-6 py-3 text-xs space-y-1.5">
+                        {scar.rootCause && (
+                          <div className="grid md:grid-cols-3 gap-3">
+                            <div><p className="text-[9px] font-black uppercase text-slate-400">Root Cause</p><p className="text-slate-700 whitespace-pre-wrap">{scar.rootCause}</p></div>
+                            <div><p className="text-[9px] font-black uppercase text-slate-400">Corrective Action</p><p className="text-slate-700 whitespace-pre-wrap">{scar.correctiveAction || '—'}</p></div>
+                            <div><p className="text-[9px] font-black uppercase text-slate-400">Preventive Action</p><p className="text-slate-700 whitespace-pre-wrap">{scar.preventiveAction || '—'}</p></div>
+                          </div>
+                        )}
+                        {scar.respondedBy && (
+                          <p className="text-[10px] text-slate-400">Responded by {scar.respondedBy}{scar.respondedAt ? ` · ${new Date(scar.respondedAt).toLocaleString()}` : ''}</p>
+                        )}
+                        {scar.verificationRemarks && (
+                          <p className="text-[10px] text-slate-500">QA: {scar.verificationRemarks}{scar.closedBy ? ` — closed by ${scar.closedBy}` : ''}</p>
+                        )}
+                        {verifyingScar?.id === scar.id && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <input autoFocus placeholder="Verification remarks (required)" value={verifyRemarks}
+                              onChange={e => setVerifyRemarks(e.target.value)}
+                              className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                            <button disabled={scarBusy} onClick={() => handleVerifyScar(true)}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black rounded-lg disabled:opacity-50">
+                              Verify &amp; Close
+                            </button>
+                            <button disabled={scarBusy} onClick={() => handleVerifyScar(false)}
+                              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-black rounded-lg disabled:opacity-50">
+                              Reject Response
+                            </button>
+                            <button onClick={() => setVerifyingScar(null)} className="text-slate-400 text-[11px] font-bold px-1">Cancel</button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </React.Fragment>
+              ))}
+              {visibleScars.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-6 py-8 text-center text-slate-400 text-xs font-bold uppercase">
+                    {scarFilter === 'ACTION' ? 'No open SCARs' : 'No SCARs raised yet'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       {/* Modal */}
       {showModal && (

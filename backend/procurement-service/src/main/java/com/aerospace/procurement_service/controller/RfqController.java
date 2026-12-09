@@ -2,6 +2,10 @@ package com.aerospace.procurement_service.controller;
 
 import com.aerospace.procurement_service.dto.PurchaseOrderResponse;
 import com.aerospace.procurement_service.dto.RfqDTOs.*;
+import com.aerospace.procurement_service.dto.ScarDTOs.ScarRespondRequest;
+import com.aerospace.procurement_service.dto.ScarDTOs.ScarResponse;
+import com.aerospace.procurement_service.service.ScarService;
+import org.springframework.security.core.Authentication;
 import com.aerospace.procurement_service.service.PurchaseOrderService;
 import com.aerospace.procurement_service.service.RfqService;
 import jakarta.validation.Valid;
@@ -19,6 +23,7 @@ public class RfqController {
 
     private final RfqService rfqService;
     private final PurchaseOrderService purchaseOrderService;
+    private final ScarService scarService;
 
     // ── Internal (Procurement Officer / Manager) ────────────────────────────
 
@@ -99,5 +104,21 @@ public class RfqController {
     @GetMapping("/api/supplier-portal/purchase-orders")
     public ResponseEntity<List<PurchaseOrderResponse>> getMyPurchaseOrders(@RequestAttribute("supplierId") Long supplierId) {
         return ResponseEntity.ok(purchaseOrderService.getForSupplier(supplierId));
+    }
+
+    // SCARs raised against this supplier — and its answer (root cause + CAPA).
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/api/supplier-portal/scars")
+    public ResponseEntity<List<ScarResponse>> getMyScars(@RequestAttribute("supplierId") Long supplierId) {
+        return ResponseEntity.ok(scarService.getScarsForSupplier(supplierId));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @PostMapping("/api/supplier-portal/scars/{scarId}/respond")
+    public ResponseEntity<ScarResponse> respondToScar(@PathVariable Long scarId,
+                                                      @RequestAttribute("supplierId") Long supplierId,
+                                                      @Valid @RequestBody ScarRespondRequest request,
+                                                      Authentication authentication) {
+        return ResponseEntity.ok(scarService.respondToScar(scarId, supplierId, request, authentication.getName()));
     }
 }

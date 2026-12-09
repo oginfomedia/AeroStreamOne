@@ -3,6 +3,8 @@ package com.aerospace.procurement_service.controller;
 import com.aerospace.common.audit.Audited;
 import com.aerospace.procurement_service.dto.SupplierConfirmationRequest;
 import com.aerospace.procurement_service.dto.SupplierRequest;
+import com.aerospace.procurement_service.dto.ScarDTOs.*;
+import com.aerospace.procurement_service.service.ScarService;
 import com.aerospace.procurement_service.entity.Supplier;
 import com.aerospace.procurement_service.service.SupplierService;
 import jakarta.validation.Valid;
@@ -23,6 +25,7 @@ import java.util.List;
 public class SupplierController {
 
     private final SupplierService supplierService;
+    private final ScarService scarService;
 
     @PostMapping
     public ResponseEntity<Supplier> createSupplier(@Valid @RequestBody SupplierRequest request) {
@@ -83,5 +86,36 @@ public class SupplierController {
             @Valid @RequestBody SupplierConfirmationRequest request,
             Authentication authentication) {
         return ResponseEntity.ok(supplierService.rejectSupplier(id, request.getRemarks(), authentication.getName()));
+    }
+
+    // ── Supplier scorecard & SCARs (Step 6) ──────────────────────────────────
+    // "/scars" is a literal segment, so it wins over "/{id}" for GET /api/suppliers/scars.
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/{id}/scorecard")
+    public ResponseEntity<SupplierScorecard> getScorecard(@PathVariable Long id) {
+        return ResponseEntity.ok(scarService.getScorecard(id));
+    }
+
+    @Audited(action = "LIFT_ASL_SUSPENSION", entityType = "Supplier")
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','MANAGER','ADMIN')")
+    @PostMapping("/{id}/lift-suspension")
+    public ResponseEntity<Supplier> liftSuspension(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(scarService.liftAslSuspension(id, authentication.getName()));
+    }
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/scars")
+    public ResponseEntity<List<ScarResponse>> getAllScars() {
+        return ResponseEntity.ok(scarService.getAllScars());
+    }
+
+    @Audited(action = "VERIFY_SCAR", entityType = "SCAR")
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','MANAGER','ADMIN')")
+    @PostMapping("/scars/{scarId}/verify")
+    public ResponseEntity<ScarResponse> verifyScar(@PathVariable Long scarId,
+                                                   @Valid @RequestBody ScarVerifyRequest request,
+                                                   Authentication authentication) {
+        return ResponseEntity.ok(scarService.verifyScar(scarId, request, authentication.getName()));
     }
 }

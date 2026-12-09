@@ -50,6 +50,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     private final DocumentSequenceService documentSequenceService;
     private final com.aerospace.procurement_service.event.producer.ProcurementEventPublisher eventPublisher;
     private final com.aerospace.procurement_service.repository.PurchaseRequisitionRepository purchaseRequisitionRepository;
+    private final com.aerospace.procurement_service.service.ScarService scarService;
 
     @org.springframework.beans.factory.annotation.Value("${procurement.po.require-pr-origin:true}")
     private boolean requirePrOrigin;
@@ -545,6 +546,17 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         poRepository.save(po);
         log.info("📢 [PROCUREMENT] Applied QA outcome {} (approved {}, rejected {}) to PO {} line {}",
                 event.getNewStatus(), approvedQty, rejectedQty, event.getPoNumber(), event.getSkuCode());
+
+        // Supplier quality loop: any rejection raises a SCAR (idempotent per NCR+batch)
+        // and re-scores the supplier — which may auto-suspend it from the ASL.
+        if (po.getSupplier() != null) {
+            if (rejectedQty > 0) {
+                scarService.createAutoScarIfNeeded(po.getSupplier(), po.getPoNumber(), event.getSkuCode(),
+                        event.getBatchNumber(), event.getNcrNumber(), rejectedQty);
+            } else {
+                scarService.recalculateScorecard(po.getSupplier().getId());
+            }
+        }
     }
 
     @Override
@@ -599,14 +611,29 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 .allMatch(i -> (i.getReceivedQuantity() != null ? i.getReceivedQuantity() : 0) >= i.getQuantity());
         po.setStatus(allLinesFullyReceived ? POStatus.RECEIVED : POStatus.PARTIALLY_RECEIVED);
 
+        // On-time delivery is judged once, by the FIRST GRN against this PO: on/before
+        // the delivery date (compared by calendar day) counts as on time.
+        boolean firstReceipt = po.getFirstReceivedAt() == null;
+        if (firstReceipt) {
+            LocalDateTime now = LocalDateTime.now();
+            po.setFirstReceivedAt(now);
+            if (po.getDeliveryDate() != null) {
+                po.setOnTimeDelivery(!now.toLocalDate().isAfter(po.getDeliveryDate().toLocalDate()));
+            }
+        }
+
         poRepository.save(po);
+        if (po.getSupplier() != null) {
+            scarService.recalculateScorecard(po.getSupplier().getId()); // OTD% + received units for PPM
+        }
         log.info("📢 [PROCUREMENT] Applied material receipt (GRN {}) to PO {} line {} — received {}/{} — PO status now {}",
                 event.getGrnNumber(), event.getPoNumber(), event.getSkuCode(), updatedReceived, line.getQuantity(), po.getStatus());
     }
 
     private Supplier firstCertifiedSupplier() {
         return supplierService.getAllSuppliers().stream()
-                .filter(s -> "CERTIFIED".equalsIgnoreCase(s.getCertificationStatus()) && s.isActive())
+                .filter(s -> "CERTIFIED".equalsIgnoreCase(s.getCertificationStatus()) && s.isActive()
+                        && !s.isAslSuspended())
                 .findFirst()
                 .orElse(null);
     }
@@ -675,6 +702,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         if (!supplier.isActive()) {
             throw new IllegalStateException("ASL Block: Cannot create/submit PO for a deactivated supplier ("
                     + supplier.getVendorCode() + ").");
+        }
+        if (supplier.isAslSuspended()) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " is AUTO-SUSPENDED for quality risk (defect PPM " + supplier.getDefectPpm()
+                    + "). Close its open SCARs and lift the suspension before issuing new POs.");
         }
         if (supplier.getCertificationExpiryDate() != null
                 && supplier.getCertificationExpiryDate().isBefore(today)) {
