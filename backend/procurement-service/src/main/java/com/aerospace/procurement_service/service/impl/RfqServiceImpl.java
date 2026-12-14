@@ -260,6 +260,11 @@ public class RfqServiceImpl implements RfqService {
         if(!s.isActive() || !"CERTIFIED".equalsIgnoreCase(s.getCertificationStatus())) {
             throw new IllegalStateException("Supplier "+s.getId()+ " (" + s.getName() + ") is not active/certified");
         }
+        // A suspended supplier can't be awarded a PO, so don't invite it to quote either
+        if (s.isAslSuspended()) {
+            throw new IllegalStateException("Supplier " + s.getName() + " (" + s.getVendorCode()
+                    + ") is suspended for quality risk and can't be invited to quote until the suspension is lifted.");
+        }
     }
 
 

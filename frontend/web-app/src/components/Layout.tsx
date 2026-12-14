@@ -56,7 +56,7 @@ const navItems = [
     label: 'Purchase Requisitions',
     icon: <ShoppingCart size={18} />,
     description: 'Quotation module',
-    roles: ['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'ADMIN']
+    roles: ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']
   },
   {
     path: '/rfqs',

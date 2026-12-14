@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
 import procurementApi from '../api/procurementAxios';
 import { X, Edit3, ShieldAlert, Star, Trash2 } from 'lucide-react';
-import { Part, ApprovedSupplier } from '../types/inventory';
+import { Part, ApprovedSupplier, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import { CAN_MANAGE_PROCUREMENT, hasAnyRole } from '../utils/permissions';
+import { CAN_MANAGE_PROCUREMENT, CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -25,8 +26,9 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
   const [formData, setFormData] = useState({
     name: '',
     partType: '',
+    procurementType: 'BUY' as ProcurementType,
     criticality: 'MEDIUM',
-    reorderLevel: 0,
+    reorderLevel: '' as number | '',
     minStock: 0,
     maxStock: 0,
     safetyStock: 0,
@@ -48,9 +50,13 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
   const [approvedSuppliers, setApprovedSuppliers] = useState<ApprovedSupplier[]>([]);
   const [addSupplierId, setAddSupplierId] = useState<number | ''>('');
 
+  const canViewSuppliers = hasAnyRole(user?.roles, CAN_VIEW_SUPPLIERS);
   useEffect(() => {
-    procurementApi.get('/suppliers').then(res => setSuppliers(res.data)).catch(() => {});
-  }, []);
+    // Only when open, and only for roles allowed to read suppliers (avoids a 403 toast on page load).
+    if (isOpen && canViewSuppliers) {
+      procurementApi.get('/suppliers').then(res => setSuppliers(res.data)).catch(() => {});
+    }
+  }, [isOpen, canViewSuppliers]);
 
   const fetchApprovedSuppliers = () => {
     if (!part) return;
@@ -99,8 +105,9 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       setFormData({
         name: part.name,
         partType: part.partType || '',
+        procurementType: (part.procurementType || 'BUY') as ProcurementType,
         criticality: part.criticality || 'MEDIUM',
-        reorderLevel: part.reorderLevel || 0,
+        reorderLevel: part.reorderLevel ?? '',
         minStock: part.minStock || 0,
         maxStock: part.maxStock || 0,
         safetyStock: part.safetyStock || 0,
@@ -133,11 +140,12 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       toast.error('ITM-BR-003: Shelf life (days) is required when expiry tracking is enabled.');
       return;
     }
-    if (formData.minStock > 0 && formData.minStock > formData.reorderLevel) {
+    const reorder = Number(formData.reorderLevel || 0);
+    if (formData.minStock > 0 && formData.minStock > reorder) {
       toast.error('ITM-BR-006: Min Stock must be <= Reorder Level.');
       return;
     }
-    if (formData.maxStock > 0 && formData.reorderLevel > formData.maxStock) {
+    if (formData.maxStock > 0 && reorder > formData.maxStock) {
       toast.error('ITM-BR-006: Reorder Level must be <= Max Stock.');
       return;
     }
@@ -147,8 +155,9 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     const payload = {
       name: formData.name,
       partType: formData.partType,
+      procurementType: formData.procurementType,
       criticality: formData.criticality,
-      reorderLevel: formData.reorderLevel,
+      reorderLevel: reorder,
       serialNumber: part.serialNumber, // preserve existing SKU — never let user change SKU
       minStock: formData.minStock || undefined,
       maxStock: formData.maxStock || undefined,
@@ -228,6 +237,16 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
             />
           </div>
 
+          <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Procurement Type</label>
+                <select value={formData.procurementType}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 outline-none font-semibold"
+                  onChange={e => setFormData({ ...formData, procurementType: e.target.value as ProcurementType })}>
+                  {PROCUREMENT_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <p className="text-[10px] text-slate-400 mt-1">{PROCUREMENT_TYPE_OPTIONS.find(o => o.value === formData.procurementType)?.hint}</p>
+              </div>
+              
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Criticality</label>
@@ -245,33 +264,34 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Reorder Point</label>
               <input
                 type="number"
-                value={formData.reorderLevel}
+                value={numVal(formData.reorderLevel)}
                 min={0}
+                placeholder="Reorder level"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
-                onChange={e => setFormData({ ...formData, reorderLevel: parseInt(e.target.value) || 0 })}
+                onChange={e => setFormData({ ...formData, reorderLevel: parseNum(e.target.value) })}
               />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Min Stock</label>
-              <input type="number" value={formData.minStock || ''} min={0} placeholder="0"
+              <input type="number" value={formData.minStock || ''} min={0} placeholder="Min stock"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                 onChange={e => setFormData({ ...formData, minStock: parseInt(e.target.value) || 0 })} />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Max Stock</label>
-              <input type="number" value={formData.maxStock || ''} min={0} placeholder="0"
+              <input type="number" value={formData.maxStock || ''} min={0} placeholder="Max stock"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                 onChange={e => setFormData({ ...formData, maxStock: parseInt(e.target.value) || 0 })} />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Safety Stock</label>
-              <input type="number" value={formData.safetyStock || ''} min={0} placeholder="0"
+              <input type="number" value={formData.safetyStock || ''} min={0} placeholder="Safety stock"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                 onChange={e => setFormData({ ...formData, safetyStock: parseInt(e.target.value) || 0 })} />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Lead Time (days)</label>
-              <input type="number" value={formData.leadTimeDays || ''} min={0} placeholder="0"
+              <input type="number" value={formData.leadTimeDays || ''} min={0} placeholder="Lead time (days)"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                 onChange={e => setFormData({ ...formData, leadTimeDays: parseInt(e.target.value) || 0 })} />
             </div>
@@ -312,7 +332,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
             {formData.expiryTracking && (
               <div className="col-span-2">
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Shelf Life (days) *</label>
-                <input type="number" value={formData.shelfLifeDays || ''} min={1} required
+                <input type="number" value={formData.shelfLifeDays || ''} min={1} required placeholder="Shelf life (days)"
                   className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                   onChange={e => setFormData({ ...formData, shelfLifeDays: parseInt(e.target.value) || 0 })} />
               </div>
@@ -322,7 +342,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Unit Price (Rate)</label>
-              <input type="number" value={formData.unitPrice} min={0} step="0.01" placeholder="0.00"
+              <input type="number" value={formData.unitPrice} min={0} step="0.01" placeholder="Unit price"
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                 onChange={e => setFormData({ ...formData, unitPrice: e.target.value ? Number(e.target.value) : '' })} />
             </div>
@@ -354,8 +374,12 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
               onChange={e => setFormData({ ...formData, preferredSupplierId: e.target.value ? Number(e.target.value) : '' })}>
               <option value="">None — auto-shortage PO uses the first certified supplier</option>
-              {suppliers.map(s => (
-                <option key={s.id} value={s.id}>{s.name} ({s.vendorCode})</option>
+              {/* Only active suppliers can be picked. A part whose current preferred supplier was
+                  deactivated later still shows it (marked) so the saved value isn't silently lost. */}
+              {suppliers.filter(s => s.active || s.id === formData.preferredSupplierId).map(s => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.vendorCode}){!s.active ? ' (deactivated)' : ''}
+                </option>
               ))}
             </select>
             <p className="text-[10px] text-slate-400 mt-1 font-medium">
@@ -402,7 +426,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
                   className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm outline-none focus:border-indigo-500"
                   onChange={e => setAddSupplierId(e.target.value ? Number(e.target.value) : '')}>
                   <option value="">Add an approved supplier...</option>
-                  {suppliers.filter(s => !approvedSuppliers.some(as => as.supplierId === s.id)).map(s => (
+                  {suppliers.filter(s => s.active && !approvedSuppliers.some(as => as.supplierId === s.id)).map(s => (
                     <option key={s.id} value={s.id}>{s.name} ({s.vendorCode})</option>
                   ))}
                 </select>

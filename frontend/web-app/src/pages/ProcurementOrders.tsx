@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, Link } from 'react-router-dom';
 import { ShoppingCart, Plus, RefreshCw, Trash2, Edit3, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
@@ -9,9 +9,15 @@ import { MaterialReceiptFromPOModal } from '../components/MaterialReceiptFromPOM
 import { POApprovalModal } from '../components/POApprovalModal';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { POReceiptDocument } from '../components/POReceiptDocument';
-import { Part } from '../types/inventory';
+import { Part, isPurchasable, MaterialReceipt } from '../types/inventory';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PROCUREMENT, CAN_APPROVE_PROCUREMENT, CAN_MANAGE_PARTS, hasAnyRole } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
+
+type POLineItemForm = Omit<POLineItemDTO, 'quantity' | 'unitPrice'> & {
+  quantity: number | '';
+  unitPrice: number | '';
+};
 
 const ProcurementOrders = () => {
   const { user } = useAuth();
@@ -21,6 +27,9 @@ const ProcurementOrders = () => {
   const [orders, setOrders] = useState<PurchaseOrderResponse[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
+  // Gate receipts still waiting for a GRN — keyed by PO number, so a PO whose goods are
+  // already at the gate doesn't offer "Record Material Receipt" a second time.
+  const [pendingGateReceipts, setPendingGateReceipts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [selectedPOForGRN, setSelectedPOForGRN] = useState<PurchaseOrderResponse | null>(null);
@@ -40,8 +49,8 @@ const ProcurementOrders = () => {
   const [deliveryDate, setDeliveryDate] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [remarks, setRemarks] = useState('');
-  const [items, setItems] = useState<POLineItemDTO[]>([
-    { skuCode: '', quantity: 1, unitPrice: 0, uom: 'PCS' }
+  const [items, setItems] = useState<POLineItemForm[]>([
+    { skuCode: '', quantity: '', unitPrice: '', uom: 'PCS' }
   ]);
   const [shipToName, setShipToName] = useState('');
   const [shipToAddress, setShipToAddress] = useState('');
@@ -66,6 +75,15 @@ const ProcurementOrders = () => {
         procurementApi.get('/purchase-requisitions'),
       ]);
 
+      // Separate call so a store-side failure never blocks the PO list itself.
+      api.get('/inventory/material-receipts').then(res => {
+        const map: Record<string, string> = {};
+        (res.data.data as MaterialReceipt[]).forEach(mr => {
+          if (mr.poNumber && mr.status === 'RECEIVED_AT_GATE') map[mr.poNumber] = mr.mrNumber;
+        });
+        setPendingGateReceipts(map);
+      }).catch(() => {});
+
       if (suppRes.status === 'fulfilled') setSuppliers(suppRes.value.data);
       if (orderRes.status === 'fulfilled') setOrders(orderRes.value.data);
       // PO line items must reference a real inventory SKU, otherwise GRN part-ID
@@ -88,7 +106,7 @@ const ProcurementOrders = () => {
 
   useEffect(() => {
     if (state?.prefillItems && state.prefillItems.length > 0) {
-      setItems(state.prefillItems.map(i => ({ skuCode: i.skuCode, quantity: i.quantity, unitPrice: 0, uom: 'PCS' })));
+      setItems(state.prefillItems.map(i => ({ skuCode: i.skuCode, quantity: i.quantity, unitPrice: '', uom: 'PCS' })));
       setShowModal(true);
       if (state.woNumber) {
         setRemarks(`Material shortage for Work Order: ${state.woNumber}`);
@@ -104,7 +122,7 @@ const ProcurementOrders = () => {
     setDeliveryDate('');
     setCurrency('USD');
     setRemarks('');
-    setItems([{ skuCode: '', quantity: 1, unitPrice: 0, uom: 'PCS' }]);
+    setItems([{ skuCode: '', quantity: '', unitPrice: '', uom: 'PCS' }]);
     // Ship-to defaults to our own address (goods normally arrive at our own site);
     // payment/delivery/excise/T&C default to the Organization Profile's boilerplate —
     // all editable per PO from here.
@@ -159,14 +177,14 @@ const ProcurementOrders = () => {
   };
 
   const handleAddItem = () => {
-    setItems([...items, { skuCode: '', quantity: 1, unitPrice: 0, uom: 'PCS' }]);
+    setItems([...items, { skuCode: '', quantity: '', unitPrice: '', uom: 'PCS' }]);
   };
 
   const handleRemoveItem = (index: number) => {
     setItems(items.filter((_, i) => i !== index));
   };
 
-  const handleItemChange = (index: number, field: keyof POLineItemDTO, value: string | number) => {
+  const handleItemChange = (index: number, field: keyof POLineItemForm, value: string | number) => {
     const newItems = [...items];
     newItems[index] = { ...newItems[index], [field]: value };
     if (field === 'skuCode') {
@@ -440,12 +458,9 @@ const ProcurementOrders = () => {
                   )}
                   {order.status === 'SENT_TO_VENDOR' && canManage && (
                     <div className="flex gap-2 justify-end">
-                      <button
-                        onClick={() => handleUpdateStatus(order.id, 'RECEIVED')}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm"
-                      >
-                        Receive
-                      </button>
+                      {/* No manual "Receive": RECEIVED / PARTIALLY_RECEIVED is set automatically
+                          when a GRN is formed from the gate Material Receipt — that is what
+                          updates received qty, on-time delivery and the supplier scorecard. */}
                       <button
                         onClick={() => handleUpdateStatus(order.id, 'CANCELLED')}
                         className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold rounded-xl transition-all"
@@ -454,7 +469,15 @@ const ProcurementOrders = () => {
                       </button>
                     </div>
                   )}
-                  {order.status === 'RECEIVED' && canReceiveMaterial && (
+                  {(order.status === 'SENT_TO_VENDOR' || order.status === 'PARTIALLY_RECEIVED')
+                    && pendingGateReceipts[order.poNumber] && (
+                    <Link to="/material-receipts"
+                      className="inline-block mt-2 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold rounded-xl">
+                      At gate ({pendingGateReceipts[order.poNumber]}) — Form GRN →
+                    </Link>
+                  )}
+                  {(order.status === 'SENT_TO_VENDOR' || order.status === 'PARTIALLY_RECEIVED')
+                    && !pendingGateReceipts[order.poNumber] && canReceiveMaterial && (
                     <button
                       onClick={() => setSelectedPOForGRN(order)}
                       className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-xl transition-all shadow-sm"
@@ -588,8 +611,12 @@ const ProcurementOrders = () => {
                     <select required value={supplierId} onChange={e => setSupplierId(Number(e.target.value))}
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
                       <option value="" disabled>Select a supplier...</option>
-                      {suppliers.map(s => (
-                        <option key={s.id} value={s.id}>{s.name} ({s.vendorCode})</option>
+                      {/* Deactivated suppliers can't take new orders — keep only the one already on a PO being edited */}
+                      {/* Suspended suppliers stay listed but disabled, so users see why they can't be picked */}
+                      {suppliers.filter(s => s.active || s.id === supplierId).map(s => (
+                        <option key={s.id} value={s.id} disabled={s.aslSuspended && s.id !== supplierId}>
+                          {s.name} ({s.vendorCode}){!s.active ? ' (deactivated)' : ''}{s.aslSuspended ? ' (suspended – quality risk)' : ''}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -682,7 +709,7 @@ const ProcurementOrders = () => {
                             onChange={e => handleItemChange(idx, 'skuCode', e.target.value)}
                             className={`w-full px-3 py-2 text-sm bg-white border rounded-lg focus:outline-none focus:border-blue-500 ${unresolvedSku ? 'border-red-300' : 'border-slate-200'}`}>
                             <option value="" disabled>Select an item...</option>
-                            {parts.map(p => (
+                            {parts.filter(p => isPurchasable(p) || p.serialNumber === item.skuCode).map(p => (
                               <option key={p.id} value={p.serialNumber}>{p.name} ({p.serialNumber})</option>
                             ))}
                             {/* Keep a prefilled/legacy SKU visible even if it's not a known part, so it's obvious it needs fixing */}
@@ -704,13 +731,13 @@ const ProcurementOrders = () => {
                             className="w-full mt-1.5 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
                         </div>
                         <div className="w-24">
-                          <input required type="number" min="1" placeholder="Qty" value={item.quantity}
-                            onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
+                          <input required type="number" min="1" placeholder="Qty" value={numVal(item.quantity)}
+                            onChange={e => handleItemChange(idx, 'quantity', parseNum(e.target.value))}
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
                         </div>
                         <div className="w-32">
-                          <input required type="number" min="0" step="0.01" placeholder="Price" value={item.unitPrice}
-                            onChange={e => handleItemChange(idx, 'unitPrice', e.target.value)}
+                          <input required type="number" min="0" step="0.01" placeholder="Unit Price" value={numVal(item.unitPrice)}
+                            onChange={e => handleItemChange(idx, 'unitPrice', parseNum(e.target.value))}
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
                         </div>
                         <div className="w-24">

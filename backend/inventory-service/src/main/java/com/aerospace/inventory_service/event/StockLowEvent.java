@@ -21,6 +21,9 @@ public class StockLowEvent {
     private int reorderLevel;      // notification-service reads: event.getReorderLevel()
     private String location;
 
+    // BUY / MAKE / MAKE_OR_BUY — procurement-service skips auto PR/PO for MAKE parts
+    private String procurementType;
+
     // Legacy alias — in case any existing code still sets currentQty
     public void setCurrentQty(int qty) { this.currentQuantity = qty; }
     public int getCurrentQty()         { return this.currentQuantity; }

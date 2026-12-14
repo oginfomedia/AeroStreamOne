@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import api from '../api/axios';
-import { Part } from '../types/inventory';
+import { Part, isPurchasable } from '../types/inventory';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -13,7 +14,7 @@ interface Props {
 export const CreatePurchaseRequisitionModal: React.FC<Props> = ({ isOpen, onClose, onSuccess }) => {
   const [parts, setParts] = useState<Part[]>([]);
   const [partId, setPartId] = useState<number | ''>('');
-  const [quantityNeeded, setQuantityNeeded] = useState(1);
+  const [quantityNeeded, setQuantityNeeded] = useState<number | ''>('');
   const [requiredByDate, setRequiredByDate] = useState('');
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -28,6 +29,7 @@ export const CreatePurchaseRequisitionModal: React.FC<Props> = ({ isOpen, onClos
 
   const submit = async () => {
     if (!partId) { toast.error('Pick a part'); return; }
+    if (!quantityNeeded || Number(quantityNeeded) < 1) { toast.error('Enter a valid quantity'); return; }
     const selected = parts.find(p => p.id === partId);
     setSubmitting(true);
     try {
@@ -36,7 +38,7 @@ export const CreatePurchaseRequisitionModal: React.FC<Props> = ({ isOpen, onClos
           partId,
           partName: selected?.name,
           skuCode: selected?.serialNumber,
-          quantityNeeded,
+          quantityNeeded: Number(quantityNeeded),
           requiredByDate: requiredByDate ? new Date(requiredByDate).toISOString() : undefined,
           remarks,
         }),
@@ -44,7 +46,7 @@ export const CreatePurchaseRequisitionModal: React.FC<Props> = ({ isOpen, onClos
       );
       onSuccess();
       setPartId('');
-      setQuantityNeeded(1);
+      setQuantityNeeded('');
       setRequiredByDate('');
       setRemarks('');
     } catch {} finally { setSubmitting(false); }
@@ -60,16 +62,21 @@ export const CreatePurchaseRequisitionModal: React.FC<Props> = ({ isOpen, onClos
           <select value={partId} onChange={e => setPartId(e.target.value ? Number(e.target.value) : '')}
             className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm">
             <option value="">— Select part —</option>
-            {parts.map(p => (
-              <option key={p.id} value={p.id}>{p.serialNumber} — {p.name}</option>
+            {parts.filter(isPurchasable).map(p => (
+              <option key={p.id} value={p.id}>
+                {p.serialNumber} — {p.name}{p.procurementType === 'MAKE_OR_BUY' ? ' (Make or Buy)' : ''}
+              </option>
             ))}
           </select>
+          <p className="text-[10px] text-slate-400 mt-1">
+            Items marked MAKE (manufactured in-house) are hidden — raise a Production Order for those.
+          </p>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Quantity Needed</label>
-            <input type="number" min={1} value={quantityNeeded} onChange={e => setQuantityNeeded(Number(e.target.value))}
+            <input type="number" min={1} placeholder="Quantity" value={numVal(quantityNeeded)} onChange={e => setQuantityNeeded(parseNum(e.target.value))}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           </div>
           <div>

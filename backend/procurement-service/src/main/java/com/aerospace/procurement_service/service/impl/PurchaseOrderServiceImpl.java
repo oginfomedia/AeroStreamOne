@@ -51,6 +51,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     private final com.aerospace.procurement_service.event.producer.ProcurementEventPublisher eventPublisher;
     private final com.aerospace.procurement_service.repository.PurchaseRequisitionRepository purchaseRequisitionRepository;
     private final com.aerospace.procurement_service.service.ScarService scarService;
+    private final com.aerospace.procurement_service.client.InventoryClient inventoryClient;
 
     @org.springframework.beans.factory.annotation.Value("${procurement.po.require-pr-origin:true}")
     private boolean requirePrOrigin;
@@ -76,6 +77,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                         "Cannot raise a PO from cancelled Purchase Requisition " + sourcePr.getPrNumber() + ".");
             }
         }
+
+        assertLinesPurchasable(request);
 
         // 1. Fetch the supplier. (If not found, it throws our custom exception)
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
@@ -169,10 +172,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException(
                     "Only a PO that has been sent to the vendor can be cancelled (current: " + po.getStatus() + ").");
         }
-        if (status == POStatus.RECEIVED
-                && po.getStatus() != POStatus.SENT_TO_VENDOR && po.getStatus() != POStatus.PARTIALLY_RECEIVED) {
+        if (status == POStatus.RECEIVED) {
+            // Marking RECEIVED by hand made applyMaterialReceipt ignore the later GRN events
+            // (it only accepts SENT_TO_VENDOR / PARTIALLY_RECEIVED), so received qty, on-time
+            // delivery and the supplier scorecard were never updated.
             throw new IllegalArgumentException(
-                    "A PO can only be marked received once it has been sent to the vendor (current: " + po.getStatus() + ").");
+                    "A PO is marked received automatically when a GRN is formed from its Material Receipt — "
+                            + "record the Material Receipt and form the GRN instead.");
         }
         if (status == POStatus.PARTIALLY_RECEIVED || status == POStatus.CLOSED) {
             // PARTIALLY_RECEIVED is only ever set automatically from a real Material
@@ -296,6 +302,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException("Only a DRAFT PO can be edited (current: " + po.getStatus() + "). Reject it back to Draft first if needed.");
         }
 
+        assertLinesPurchasable(request);
+
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
         validateSupplierAslCompliance(supplier);
 
@@ -397,9 +405,24 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return poMapper.toDTO(poRepository.save(po));
     }
 
+    // Procurement-type gate: every PO line SKU must be a BUY or MAKE_OR_BUY part.
+    private void assertLinesPurchasable(PurchaseOrderRequest request) {
+        if (request.getItems() == null) return;
+        java.util.Set<String> checked = new java.util.HashSet<>();
+        for (com.aerospace.procurement_service.dto.POLineItemDTO line : request.getItems()) {
+            String sku = line.getSkuCode();
+            if (sku == null || sku.isBlank() || !checked.add(sku.trim().toUpperCase())) continue;
+            inventoryClient.assertPurchasable(inventoryClient.getPartBySku(sku.trim()), sku.trim());
+        }
+    }
+
     @Transactional
     @Override
     public void createDraftPOFromStockLow(com.aerospace.procurement_service.event.StockLowEvent event) {
+        if ("MAKE".equalsIgnoreCase(event.getProcurementType())) {
+            log.info("[PO] Part {} is a MAKE item — no auto PO raised.", event.getSkuCode());
+            return;
+        }
         Supplier defaultSupplier = firstCertifiedSupplier();
         if (defaultSupplier == null) {
             log.warn("Cannot create draft PO automatically because no certified suppliers exist!");

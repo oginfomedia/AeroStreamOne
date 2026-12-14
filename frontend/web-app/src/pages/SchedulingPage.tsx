@@ -318,7 +318,7 @@ const SchedulingPage = () => {
             )}
             <div className="col-span-2">
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Production Order ID (optional)</label>
-              <input type="number" min={1}
+              <input type="number" min={1} placeholder="Production order ID"
                 value={(resourceType === 'MACHINE' ? machineForm.productionOrderId : employeeForm.productionOrderId) ?? ''}
                 onChange={e => resourceType === 'MACHINE'
                   ? setMachineForm({ ...machineForm, productionOrderId: e.target.value ? Number(e.target.value) : undefined })

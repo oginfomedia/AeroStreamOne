@@ -14,6 +14,7 @@ import { ReceiptModal } from './ReceiptModal';
 import { TraceabilityPacketDocument } from './TraceabilityPacketDocument';
 import { useAuth } from '../context/AuthContext';
 import { hasAnyRole, CAN_APPROVE_SALES, CAN_FULFILL_ORDERS, CAN_MANAGE_SALES } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   order: SalesOrder | null;
@@ -37,7 +38,7 @@ const statusStyle: Record<string, string> = {
 };
 
 const emptyReturnForm = (salesOrderId: number): ReturnAuthorizationRequest => ({
-  salesOrderId, partId: 0, partNumber: '', quantity: 1, reasonCode: '', reasonDescription: '',
+  salesOrderId, partId: 0, partNumber: '', quantity: '' as unknown as number, reasonCode: '', reasonDescription: '',
 });
 
 export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, onSuccess }) => {
@@ -518,8 +519,8 @@ export const SalesOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose,
                       <option value={0}>— Select part —</option>
                       {order.lines.map(l => <option key={l.id} value={l.partId}>{l.partNumber || l.partName}</option>)}
                     </select>
-                    <input type="number" min={1} value={returnForm.quantity}
-                      onChange={e => setReturnForm({ ...returnForm, quantity: Number(e.target.value) })}
+                    <input type="number" min={1} value={numVal(returnForm.quantity)}
+                      onChange={e => setReturnForm({ ...returnForm, quantity: parseNum(e.target.value) as number })}
                       placeholder="Quantity" className="px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
                     <input value={returnForm.reasonCode} onChange={e => setReturnForm({ ...returnForm, reasonCode: e.target.value })}
                       placeholder="Reason code" className="px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />

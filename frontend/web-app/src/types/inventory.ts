@@ -1,6 +1,17 @@
 // ============================================================
 // Matches: PartResponseDTO.java
 // ============================================================
+export type ProcurementType = 'BUY' | 'MAKE' | 'MAKE_OR_BUY';
+
+export const PROCUREMENT_TYPE_OPTIONS: { value: ProcurementType; label: string; hint: string }[] = [
+  { value: 'BUY', label: 'Buy', hint: 'Purchased from a supplier (raw material, bought-out part, consumable).' },
+  { value: 'MAKE', label: 'Make', hint: 'Manufactured in-house via a Production Order. Cannot be put on a PR / PO.' },
+  { value: 'MAKE_OR_BUY', label: 'Make or Buy', hint: 'Usually made in-house but may also be purchased.' },
+];
+
+// A part can go on a Purchase Requisition / PO unless it is MAKE (missing = BUY).
+export const isPurchasable = (p: { procurementType?: ProcurementType | null }) => p.procurementType !== 'MAKE';
+
 export interface Part {
   id: number;
   name: string;
@@ -11,6 +22,8 @@ export interface Part {
   pendingQaQuantity: number | null;
   location: string | null;
   partType: string | null;
+  // BUY = purchased, MAKE = built in-house (never on a PR/PO), MAKE_OR_BUY = either.
+  procurementType?: ProcurementType | null;
   criticality: string | null;
   reorderLevel: number | null;
   status: string | null;
@@ -84,6 +97,7 @@ export interface PartRequest {
   quantity?: number;
   location?: string;
   partType?: string;
+  procurementType?: ProcurementType;
   criticality?: string;
   reorderLevel?: number;
   status?: string;

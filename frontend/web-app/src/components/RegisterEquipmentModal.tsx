@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import qaApi from '../api/qaAxios';
 import { ApiResponse } from '../types/inventory';
 import { Equipment } from '../types/qa';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -19,7 +20,7 @@ export const RegisterEquipmentModal: React.FC<Props> = ({ isOpen, onClose, onSuc
   const [manufacturer, setManufacturer] = useState('');
   const [modelNumber, setModelNumber] = useState('');
   const [location, setLocation] = useState('');
-  const [calibrationFrequencyDays, setCalibrationFrequencyDays] = useState(90);
+  const [calibrationFrequencyDays, setCalibrationFrequencyDays] = useState<number | ''>(90);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
@@ -37,7 +38,7 @@ export const RegisterEquipmentModal: React.FC<Props> = ({ isOpen, onClose, onSuc
       await toast.promise(
         qaApi.post<ApiResponse<Equipment>>('/qa/calibration/equipment', {
           assetTag, name, equipmentType, manufacturer, modelNumber, location,
-          calibrationFrequencyDays,
+          calibrationFrequencyDays: Number(calibrationFrequencyDays || 90),
         }),
         { loading: 'Registering equipment...', success: 'Equipment registered', error: (err) => err.response?.data?.message || 'Failed to register' }
       );
@@ -93,8 +94,8 @@ export const RegisterEquipmentModal: React.FC<Props> = ({ isOpen, onClose, onSuc
           </div>
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Calibration Frequency (days)</label>
-            <input type="number" min={1} value={calibrationFrequencyDays}
-              onChange={e => setCalibrationFrequencyDays(Number(e.target.value))}
+            <input type="number" min={1} placeholder="Days (e.g. 90)" value={numVal(calibrationFrequencyDays)}
+              onChange={e => setCalibrationFrequencyDays(parseNum(e.target.value))}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           </div>
         </div>

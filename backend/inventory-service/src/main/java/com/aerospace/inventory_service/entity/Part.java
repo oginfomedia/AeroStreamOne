@@ -27,6 +27,13 @@ public class Part {
     private String skuCode; // ERP standard: unique internal code
 
     private String partType; // e.g., "RAW_MATERIAL", "CONSUMABLE"
+
+    // Make-or-buy: only BUY / MAKE_OR_BUY items can go on a Purchase Requisition or PO.
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    @ColumnDefault("'BUY'")
+    @Column(name = "procurement_type", nullable = false, length = 20)
+    private ProcurementType procurementType = ProcurementType.BUY;
     private String uom;      // Unit of Measure: "EA", "KG", "LTR"
     private String criticality; // LOW, MEDIUM, HIGH
     private Integer reorderLevel;

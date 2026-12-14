@@ -138,6 +138,15 @@ public class ScarServiceImpl implements ScarService {
         return toDTO(saved);
     }
 
+    private static String waitingFor(ScarStatus status) {
+        return switch (status) {
+            case OPEN -> "waiting for the supplier's response";
+            case SUPPLIER_RESPONDED -> "waiting for QA to verify";
+            case REJECTED -> "rejected, waiting for the supplier to respond again";
+            default -> status.name();
+        };
+    }
+
     @Override
     @Transactional
     public SupplierScorecard recalculateScorecard(Long supplierId) {
@@ -160,10 +169,15 @@ public class ScarServiceImpl implements ScarService {
         if (!supplier.isAslSuspended()) {
             throw new IllegalStateException("Supplier " + supplier.getVendorCode() + " is not ASL-suspended.");
         }
-        long openScars = scarRepo.countBySupplier_IdAndStatusIn(supplierId, OPEN_STATUSES);
-        if (openScars > 0) {
-            throw new IllegalStateException("Cannot lift the suspension while " + openScars
-                    + " SCAR(s) are still open — verify and close them first.");
+        List<SupplierCorrectiveAction> openScars =
+                scarRepo.findBySupplier_IdAndStatusInOrderByCreatedAtAsc(supplierId, OPEN_STATUSES);
+        if (!openScars.isEmpty()) {
+            String details = openScars.stream()
+                    .map(s -> s.getScarNumber() + " (" + waitingFor(s.getStatus()) + ")")
+                    .collect(java.util.stream.Collectors.joining(", "));
+            throw new IllegalStateException("Can't lift the suspension: " + openScars.size()
+                    + (openScars.size() == 1 ? " SCAR is" : " SCARs are") + " still open: " + details
+                    + ". Every SCAR must be verified and closed first.");
         }
         supplier.setAslSuspended(false);
         supplierRepo.save(supplier);

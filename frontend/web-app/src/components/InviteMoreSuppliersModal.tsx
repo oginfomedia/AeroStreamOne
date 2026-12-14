@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import { Rfq } from '../types/procurement';
 
-interface Supplier { id: number; name: string; certificationStatus: string; active: boolean; }
+interface Supplier { id: number; name: string; certificationStatus: string; active: boolean; aslSuspended?: boolean; }
 
 interface Props {
   rfq: Rfq | null;
@@ -52,9 +52,12 @@ export const InviteMoreSuppliersModal: React.FC<Props> = ({ rfq, onClose, onSucc
 
         <div className="max-h-56 overflow-y-auto space-y-1 border border-slate-200 rounded-xl p-2">
           {eligibleSuppliers.map(s => (
-            <label key={s.id} className="flex items-center gap-2 text-sm p-1.5 rounded-lg hover:bg-slate-50">
-              <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} />
+            <label key={s.id}
+              title={s.aslSuspended ? 'Suspended for quality risk — lift the suspension on the Suppliers page first' : undefined}
+              className={`flex items-center gap-2 text-sm p-1.5 rounded-lg ${s.aslSuspended ? 'text-slate-400 cursor-not-allowed' : 'hover:bg-slate-50'}`}>
+              <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} disabled={s.aslSuspended} />
               {s.name}
+              {s.aslSuspended && <span className="text-[10px] font-bold text-red-600">(suspended – quality risk)</span>}
             </label>
           ))}
           {eligibleSuppliers.length === 0 && (

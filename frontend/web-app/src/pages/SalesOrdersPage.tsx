@@ -9,6 +9,7 @@ import { SalesOrderDetailModal } from '../components/SalesOrderDetailModal';
 import { PartPicker } from '../components/PartPicker';
 import { useAuth } from '../context/AuthContext';
 import { hasAnyRole, CAN_MANAGE_SALES, CAN_APPROVE_SALES } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
 
 const statusStyle: Record<string, string> = {
   DRAFT:            'bg-slate-100  text-slate-600  border-slate-200',
@@ -24,9 +25,18 @@ const statusStyle: Record<string, string> = {
   CANCELLED:        'bg-red-50     text-red-700    border-red-200',
 };
 
-const emptyLine: LineItemRequest = { partId: 0, partNumber: '', partName: '', quantity: 1, unitPrice: 0, discountPercent: 0, taxPercent: 0 };
+type LineItemForm = Omit<LineItemRequest, 'quantity' | 'unitPrice' | 'discountPercent' | 'taxPercent'> & {
+  quantity: number | '';
+  unitPrice: number | '';
+  discountPercent: number | '';
+  taxPercent: number | '';
+};
 
-const emptyForm = (customerId = 0): SalesOrderRequest => ({
+type SalesOrderForm = Omit<SalesOrderRequest, 'lines'> & { lines: LineItemForm[] };
+
+const emptyLine: LineItemForm = { partId: 0, partNumber: '', partName: '', quantity: '', unitPrice: '', discountPercent: '', taxPercent: '' };
+
+const emptyForm = (customerId = 0): SalesOrderForm => ({
   customerId, orderType: 'STANDARD', requestedDeliveryDate: '', shippingAddress: '', priority: 'MEDIUM',
   lines: [{ ...emptyLine }],
 });
@@ -42,7 +52,7 @@ const SalesOrdersPage = () => {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<SalesOrder | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<SalesOrderRequest>(emptyForm());
+  const [form, setForm] = useState<SalesOrderForm>(emptyForm());
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -75,7 +85,7 @@ const SalesOrdersPage = () => {
       .then(res => setParts(res.data.data)).catch(() => {});
   }, []);
 
-  const updateLine = (idx: number, patch: Partial<LineItemRequest>) => {
+  const updateLine = (idx: number, patch: Partial<LineItemForm>) => {
     setForm(prev => ({ ...prev, lines: prev.lines.map((l, i) => i === idx ? { ...l, ...patch } : l) }));
   };
   const addLine = () => setForm(prev => ({ ...prev, lines: [...prev.lines, { ...emptyLine }] }));
@@ -84,13 +94,23 @@ const SalesOrdersPage = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.customerId) { toast.error('Select a customer first.'); return; }
-    if (form.lines.some(l => !l.partId || !l.quantity || !l.unitPrice)) {
+    if (form.lines.some(l => !l.partId || !l.quantity || Number(l.quantity) <= 0 || l.unitPrice === '' || Number(l.unitPrice) <= 0)) {
       toast.error('Every line needs a part, quantity, and unit price.'); return;
     }
+    const payload: SalesOrderRequest = {
+      ...form,
+      lines: form.lines.map(l => ({
+        ...l,
+        quantity: Number(l.quantity),
+        unitPrice: Number(l.unitPrice),
+        discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
+        taxPercent: l.taxPercent === '' ? 0 : Number(l.taxPercent),
+      })),
+    };
     setSubmitting(true);
     try {
       await toast.promise(
-        salesApi.post('/sales/orders', form),
+        salesApi.post('/sales/orders', payload),
         { loading: 'Creating sales order...', success: 'Sales order created.', error: (err) => err.response?.data?.message || 'Failed to create sales order.' }
       );
       setShowForm(false);
@@ -196,16 +216,16 @@ const SalesOrdersPage = () => {
                   <div className="col-span-6">
                     <PartPicker parts={parts} value={l.partId} onSelect={part => updateLine(i, {
                       partId: part.id, partNumber: part.serialNumber, partName: part.name,
-                      unitPrice: l.unitPrice || part.unitPrice || 0,
+                      unitPrice: l.unitPrice !== '' ? l.unitPrice : (part.unitPrice || ''),
                     })} />
                   </div>
-                  <input type="number" min={1} placeholder="Qty" value={l.quantity} onChange={e => updateLine(i, { quantity: Number(e.target.value) })}
+                  <input type="number" min={1} placeholder="Qty" value={numVal(l.quantity)} onChange={e => updateLine(i, { quantity: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} step="0.01" placeholder="Unit Price" value={l.unitPrice} onChange={e => updateLine(i, { unitPrice: Number(e.target.value) })}
+                  <input type="number" min={0} step="0.01" placeholder="Unit Price" value={numVal(l.unitPrice)} onChange={e => updateLine(i, { unitPrice: parseNum(e.target.value) })}
                     className="col-span-2 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} max={100} placeholder="Disc %" value={l.discountPercent} onChange={e => updateLine(i, { discountPercent: Number(e.target.value) })}
+                  <input type="number" min={0} max={100} placeholder="Disc %" value={numVal(l.discountPercent)} onChange={e => updateLine(i, { discountPercent: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} max={100} placeholder="Tax %" value={l.taxPercent} onChange={e => updateLine(i, { taxPercent: Number(e.target.value) })}
+                  <input type="number" min={0} max={100} placeholder="Tax %" value={numVal(l.taxPercent)} onChange={e => updateLine(i, { taxPercent: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
                   <button type="button" onClick={() => removeLine(i)} disabled={form.lines.length === 1}
                     className="col-span-1 flex items-center justify-center text-red-500 disabled:opacity-30">

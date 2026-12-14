@@ -152,7 +152,7 @@ const SupplierPaymentsPage = () => {
           <div className="grid grid-cols-4 gap-3">
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Amount</label>
-              <input type="number" min={0} step="0.01" value={form.amount || ''}
+              <input type="number" min={0} step="0.01" placeholder="Amount" value={form.amount || ''}
                 onChange={e => setForm({ ...form, amount: Number(e.target.value) })}
                 className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
             </div>

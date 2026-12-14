@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import api from '../api/axios';
 import { Part } from '../types/inventory';
 import { AddPartModal } from './AddPartModal';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -34,7 +35,7 @@ interface MaterialInput {
   partId: number;
   partName: string;
   partNumber: string;
-  quantityRequired: number;
+  quantityRequired: number | '';
 }
 
 export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, onSuccess, editingOrder }) => {
@@ -46,7 +47,7 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
     outputPartId: null as number | null,
     outputPartNumber: '',
     aircraftType: '',
-    plannedQuantity: 1,
+    plannedQuantity: '' as number | '',
     priority: ProductionPriority.MEDIUM,
     assignedTeam: '',
     supervisorName: '',
@@ -87,7 +88,7 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
   }, [isOpen, editingOrder]);
 
   const addMaterial = () =>
-    setForm(f => ({ ...f, materials: [...f.materials, { partId: 0, partName: '', partNumber: '', quantityRequired: 1 }] }));
+    setForm(f => ({ ...f, materials: [...f.materials, { partId: 0, partName: '', partNumber: '', quantityRequired: '' }] }));
 
   const removeMaterial = (i: number) =>
     setForm(f => ({ ...f, materials: f.materials.filter((_, idx) => idx !== i) }));
@@ -114,17 +115,23 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.productName.trim() || !form.plannedQuantity) {
+    if (!form.productName.trim() || !form.plannedQuantity || Number(form.plannedQuantity) <= 0) {
       toast.error('Product Name and Planned Quantity are required.');
+      return;
+    }
+    const chosenMaterials = form.materials.filter(m => m.partId > 0);
+    if (chosenMaterials.some(m => !m.quantityRequired || Number(m.quantityRequired) <= 0)) {
+      toast.error('Enter a valid quantity for every added material.');
       return;
     }
     setSubmitting(true);
     try {
       const payload = {
         ...form,
+        plannedQuantity: Number(form.plannedQuantity),
         plannedStartDate: form.plannedStartDate ? new Date(form.plannedStartDate).toISOString() : undefined,
         plannedEndDate: form.plannedEndDate ? new Date(form.plannedEndDate).toISOString() : undefined,
-        materials: form.materials.filter(m => m.partId > 0)
+        materials: chosenMaterials.map(m => ({ ...m, quantityRequired: Number(m.quantityRequired) })),
       };
 
       if (isEditMode && editingOrder) {
@@ -155,7 +162,7 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
 
   const resetForm = () => setForm({
     productName: '', productCode: '', outputPartId: null, outputPartNumber: '',
-    aircraftType: '', plannedQuantity: 1,
+    aircraftType: '', plannedQuantity: '' as number | '',
     priority: ProductionPriority.MEDIUM, assignedTeam: '', supervisorName: '',
     plannedStartDate: '', plannedEndDate: '', remarks: '', materials: [],
   });
@@ -269,8 +276,9 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
                 required
                 type="number"
                 min={1}
-                value={form.plannedQuantity}
-                onChange={e => set('plannedQuantity', Number(e.target.value))}
+                placeholder="Planned qty"
+                value={numVal(form.plannedQuantity)}
+                onChange={e => set('plannedQuantity', parseNum(e.target.value))}
                 className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
               />
             </div>
@@ -407,10 +415,11 @@ export const CreateProductionOrderModal: React.FC<Props> = ({ isOpen, onClose, o
                     </select>
                     <input
                       type="number"
+                      min={1}
                       placeholder="Qty"
-                      className="w-16 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
-                      value={m.quantityRequired}
-                      onChange={e => updateMaterial(i, 'quantityRequired', Number(e.target.value))}
+                      className="w-20 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                      value={numVal(m.quantityRequired)}
+                      onChange={e => updateMaterial(i, 'quantityRequired', parseNum(e.target.value))}
                     />
                     <button
                       type="button"

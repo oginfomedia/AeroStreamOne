@@ -7,6 +7,13 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { VendorInvoiceDocument } from '../components/VendorInvoiceDocument';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PROCUREMENT, CAN_APPROVE_PROCUREMENT, hasAnyRole } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
+
+type VendorInvoiceItemForm = {
+  skuCode: string;
+  invoicedQuantity: number | '';
+  invoicedUnitPrice: number | '';
+};
 
 const statusStyle: Record<string, string> = {
   PENDING_MATCH: 'bg-slate-100 text-slate-500',
@@ -33,7 +40,7 @@ const VendorInvoices = () => {
   const [supplierInvoiceRef, setSupplierInvoiceRef] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
   const [currency, setCurrency] = useState('USD');
-  const [items, setItems] = useState<VendorInvoiceLineItemDTO[]>([]);
+  const [items, setItems] = useState<VendorInvoiceItemForm[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const [actionTarget, setActionTarget] = useState<{ invoice: VendorInvoiceResponse; action: 'approve' | 'reject' } | null>(null);
@@ -88,7 +95,7 @@ const VendorInvoices = () => {
 
   const handleItemChange = (index: number, field: 'invoicedQuantity' | 'invoicedUnitPrice', value: string) => {
     const newItems = [...items];
-    newItems[index] = { ...newItems[index], [field]: Number(value) };
+    newItems[index] = { ...newItems[index], [field]: parseNum(value) };
     setItems(newItems);
   };
 
@@ -103,7 +110,11 @@ const VendorInvoices = () => {
       supplierInvoiceRef: supplierInvoiceRef || undefined,
       invoiceDate: invoiceDate ? new Date(invoiceDate).toISOString() : undefined,
       currency,
-      items,
+      items: items.map(i => ({
+        skuCode: i.skuCode,
+        invoicedQuantity: Number(i.invoicedQuantity || 0),
+        invoicedUnitPrice: Number(i.invoicedUnitPrice || 0),
+      })),
     };
     setSubmitting(true);
     try {
@@ -372,13 +383,13 @@ const VendorInvoices = () => {
                           <div className="flex-1 font-mono font-bold text-sm text-slate-700">{item.skuCode}</div>
                           <div className="w-28">
                             <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Invoiced Qty</label>
-                            <input required type="number" min="0" value={item.invoicedQuantity}
+                            <input required type="number" min="0" placeholder="Qty" value={numVal(item.invoicedQuantity)}
                               onChange={e => handleItemChange(idx, 'invoicedQuantity', e.target.value)}
                               className="w-full px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
                           </div>
                           <div className="w-32">
                             <label className="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Invoiced Price</label>
-                            <input required type="number" min="0" step="0.01" value={item.invoicedUnitPrice}
+                            <input required type="number" min="0" step="0.01" placeholder="Unit Price" value={numVal(item.invoicedUnitPrice)}
                               onChange={e => handleItemChange(idx, 'invoicedUnitPrice', e.target.value)}
                               className="w-full px-3 py-1.5 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-500" />
                           </div>

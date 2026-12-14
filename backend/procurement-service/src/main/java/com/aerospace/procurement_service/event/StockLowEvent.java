@@ -14,5 +14,6 @@ public class StockLowEvent {
     private int currentQuantity;
     private int reorderLevel;
     private String location;
+    private String procurementType; // BUY / MAKE / MAKE_OR_BUY (null from older producers = BUY)
     
 }

@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import api from '../api/axios';
 import productionResourceApi from '../api/productionResourceAxios';
-import { ApiResponse } from '../types/inventory';
+import { ApiResponse, Location } from '../types/inventory';
 import { Machine } from '../types/productionResource';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -22,9 +24,28 @@ export const RegisterMachineModal: React.FC<Props> = ({ isOpen, onClose, onSucce
   const [manufacturer, setManufacturer] = useState('');
   const [modelNumber, setModelNumber] = useState('');
   const [location, setLocation] = useState('');
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [locationsLoading, setLocationsLoading] = useState(false);
   const [capacity, setCapacity] = useState('');
-  const [maintenanceFrequencyDays, setMaintenanceFrequencyDays] = useState(90);
+  const [maintenanceFrequencyDays, setMaintenanceFrequencyDays] = useState<number | ''>(90);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setLocationsLoading(true);
+    api.get<Location[]>('/inventory/locations', { params: { activeOnly: true } })
+      .then((res) => {
+        if (active) setLocations(res.data);
+      })
+      .catch(() => {
+        if (active) setLocations([]);
+      })
+      .finally(() => {
+        if (active) setLocationsLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -41,7 +62,7 @@ export const RegisterMachineModal: React.FC<Props> = ({ isOpen, onClose, onSucce
       await toast.promise(
         productionResourceApi.post<ApiResponse<Machine>>('/resources/machines', {
           machineCode, name, machineType, manufacturer, modelNumber, location, capacity,
-          maintenanceFrequencyDays,
+          maintenanceFrequencyDays: Number(maintenanceFrequencyDays || 90),
         }),
         { loading: 'Registering machine...', success: 'Machine registered', error: (err) => err.response?.data?.message || 'Failed to register' }
       );
@@ -92,8 +113,20 @@ export const RegisterMachineModal: React.FC<Props> = ({ isOpen, onClose, onSucce
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Location</label>
-            <input value={location} onChange={e => setLocation(e.target.value)} placeholder="Shop Floor A"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+            <select
+              value={location}
+              onChange={e => setLocation(e.target.value)}
+              disabled={locationsLoading}
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm disabled:opacity-60"
+            >
+              <option value="">{locationsLoading ? 'Loading locations...' : '— Select location —'}</option>
+              {!locationsLoading && locations.length === 0 && (
+                <option value="" disabled>No active locations found</option>
+              )}
+              {locations.map(l => (
+                <option key={l.id} value={l.code}>{l.code} — {l.name}</option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Capacity</label>
@@ -104,8 +137,8 @@ export const RegisterMachineModal: React.FC<Props> = ({ isOpen, onClose, onSucce
 
         <div>
           <label className="text-xs font-black text-slate-500 uppercase block mb-1">Maintenance Frequency (days)</label>
-          <input type="number" min={1} value={maintenanceFrequencyDays}
-            onChange={e => setMaintenanceFrequencyDays(Number(e.target.value))}
+          <input type="number" min={1} placeholder="Days (e.g. 90)" value={numVal(maintenanceFrequencyDays)}
+            onChange={e => setMaintenanceFrequencyDays(parseNum(e.target.value))}
             className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
         </div>
 

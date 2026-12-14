@@ -37,14 +37,15 @@ public class SupplierController {
 
     // QA_INSPECTOR needs read access to reach the page and confirm/reject — but not the
     // class-level create/update/delete roles, hence the override here rather than
-    // widening the class-level @PreAuthorize.
-    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','MANAGER','ADMIN')")
+    // widening the class-level @PreAuthorize. STORE_KEEPER gets the same read-only access:
+    // it registers parts (Preferred Supplier dropdown) and records gate receipts.
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','STORE_KEEPER','MANAGER','ADMIN')")
     @GetMapping("/{id}")
     public ResponseEntity<Supplier> getSupplier(@PathVariable Long id) {
         return ResponseEntity.ok(supplierService.getSupplierById(id));
     }
 
-    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','QA_INSPECTOR','STORE_KEEPER','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<List<Supplier>> getAllSuppliers() {
         return ResponseEntity.ok(supplierService.getAllSuppliers());

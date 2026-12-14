@@ -2,6 +2,7 @@ package com.aerospace.inventory_service.mapper;
 
 import com.aerospace.inventory_service.dto.*;
 import com.aerospace.inventory_service.entity.Part;
+import com.aerospace.inventory_service.entity.ProcurementType;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -29,6 +30,7 @@ public class PartMapper {
                 .description(dto.getDescription());
                 // Removed quantity, batch, and status as they are now Ledger-based
 
+        builder.procurementType(ProcurementType.parse(dto.getProcurementType()));
         if (dto.getItemStatus() != null) builder.status(dto.getItemStatus());
         if (dto.getBatchRequired() != null) builder.batchRequired(dto.getBatchRequired());
         if (dto.getSerialRequired() != null) builder.serialRequired(dto.getSerialRequired());
@@ -58,6 +60,7 @@ public class PartMapper {
                 .expiryTracking(part.isExpiryTracking())
                 .shelfLifeDays(part.getShelfLifeDays())
                 .qcRequired(part.isQcRequired())
+                .procurementType(part.getProcurementType() != null ? part.getProcurementType().name() : ProcurementType.BUY.name())
                 .preferredSupplierId(part.getPreferredSupplierId())
                 .unitPrice(part.getUnitPrice())
                 .taxRatePercent(part.getTaxRatePercent())

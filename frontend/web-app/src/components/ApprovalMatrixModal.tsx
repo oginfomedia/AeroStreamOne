@@ -106,12 +106,12 @@ export const ApprovalMatrixModal: React.FC<Props> = ({ isOpen, onClose, onSucces
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Amount From *</label>
-              <input type="number" value={amountFrom} onChange={e => setAmountFrom(e.target.value)}
+              <input type="number" placeholder="Amount from" value={amountFrom} onChange={e => setAmountFrom(e.target.value)}
                 className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Amount To *</label>
-              <input type="number" value={amountTo} onChange={e => setAmountTo(e.target.value)}
+              <input type="number" placeholder="Amount to" value={amountTo} onChange={e => setAmountTo(e.target.value)}
                 className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
           </div>
@@ -123,7 +123,7 @@ export const ApprovalMatrixModal: React.FC<Props> = ({ isOpen, onClose, onSucces
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Level Sequence *</label>
-              <input type="number" value={levelSequence} onChange={e => setLevelSequence(e.target.value)}
+              <input type="number" placeholder="Level (e.g. 1)" value={levelSequence} onChange={e => setLevelSequence(e.target.value)}
                 className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" />
             </div>
             <div>

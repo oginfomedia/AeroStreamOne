@@ -15,6 +15,8 @@ public class PartRequestDTO {
     private Integer quantity;
     private String location;
     private String partType;
+    // BUY | MAKE | MAKE_OR_BUY — null on create means BUY, null on update means "unchanged"
+    private String procurementType;
     private String criticality;
     @PositiveOrZero
     private Integer reorderLevel;

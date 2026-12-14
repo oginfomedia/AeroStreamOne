@@ -1,5 +1,6 @@
 package com.aerospace.procurement_service.service.impl;
 
+import com.aerospace.procurement_service.client.InventoryClient;
 import com.aerospace.procurement_service.dto.RequisitionDTOs.CreatePurchaseRequisitionRequest;
 import com.aerospace.procurement_service.dto.RequisitionDTOs.PurchaseRequisitionResponse;
 import com.aerospace.procurement_service.entity.PRSourceType;
@@ -33,6 +34,7 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     private final RequestForQuotationRepository rfqRepository;
     private final DocumentSequenceService documentSequenceService;
     private final ProcurementEventPublisher eventPublisher;
+    private final InventoryClient inventoryClient;
 
     private static final List<PRStatus> TERMINAL = List.of(PRStatus.PO_RAISED, PRStatus.CANCELLED);
 
@@ -66,6 +68,11 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     @Override
     @Transactional
     public void createFromStockLow(StockLowEvent event) {
+        if ("MAKE".equalsIgnoreCase(event.getProcurementType())) {
+            log.info("[PR] Part {} is a MAKE item — low stock needs a Production Order, not a PR. Skipping.",
+                    event.getSkuCode());
+            return;
+        }
         if (!prRepository.findByPartIdAndStatusNotIn(event.getPartId(), TERMINAL).isEmpty()) {
             log.info("[PR] Open PR already exists for partId={} — skipping duplicate (low stock)",
                     event.getPartId());
@@ -92,11 +99,23 @@ public class PurchaseRequisitionServiceImpl implements PurchaseRequisitionServic
     @Override
     @Transactional
     public PurchaseRequisitionResponse createManual(CreatePurchaseRequisitionRequest request) {
+        // Procurement-type gate: a MAKE item is built in-house and must never be requisitioned.
+        // Inventory is the source of truth, so name/SKU come from the part record too.
+        String partName = request.getPartName();
+        String skuCode = request.getSkuCode();
+        if (request.getPartId() != null) {
+            java.util.Map<String, Object> part = inventoryClient.getPartById(request.getPartId());
+            if (part.get("name") != null) partName = part.get("name").toString();
+            if (part.get("serialNumber") != null) skuCode = part.get("serialNumber").toString();
+            inventoryClient.assertPurchasable(part, skuCode != null ? skuCode : partName);
+        } else if (skuCode != null && !skuCode.isBlank()) {
+            inventoryClient.assertPurchasable(inventoryClient.getPartBySku(skuCode), skuCode);
+        }
         PurchaseRequisition pr = PurchaseRequisition.builder()
                 .prNumber(documentSequenceService.generate("PR"))
                 .partId(request.getPartId())
-                .partName(request.getPartName())
-                .skuCode(request.getSkuCode())
+                .partName(partName)
+                .skuCode(skuCode)
                 .quantityNeeded(request.getQuantityNeeded())
                 .requiredByDate(request.getRequiredByDate())
                 .sourceType(PRSourceType.MANUAL)

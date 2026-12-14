@@ -58,3 +58,8 @@ procurement:
     # configured exception rather than an accidental gap)
     require-pr-origin: true
 
+
+# Base URL for the one synchronous call procurement makes (procurement-type check).
+services:
+  inventory:
+    base-url: http://${INVENTORY_HOST:localhost}:8081/api/v1

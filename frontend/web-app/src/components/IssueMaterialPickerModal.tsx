@@ -145,7 +145,7 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
         <div className="p-6 overflow-y-auto flex-1 space-y-4">
           <div>
             <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Quantity to Issue</label>
-            <input type="number" value={desiredQty} onChange={e => handleDesiredQtyChange(e.target.value)}
+            <input type="number" placeholder="Quantity" value={desiredQty} onChange={e => handleDesiredQtyChange(e.target.value)}
               className="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500" />
           </div>
 
@@ -199,7 +199,7 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
                           ) : b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : '—'}
                         </td>
                         <td className="px-4 py-2.5 text-right">
-                          <input type="number" value={rows[b.batchNumber || ''] || ''}
+                          <input type="number" placeholder="Qty" value={rows[b.batchNumber || ''] || ''}
                             onChange={e => handleRowChange(b.batchNumber || '', e.target.value)}
                             className={`w-24 px-2 py-1.5 border rounded-lg text-sm text-right ${
                               overAllocated ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'

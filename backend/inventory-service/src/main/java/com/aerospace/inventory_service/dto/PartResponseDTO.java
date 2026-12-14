@@ -51,6 +51,9 @@ public class PartResponseDTO {
     private Integer shelfLifeDays;
     private boolean qcRequired;
 
+    // BUY | MAKE | MAKE_OR_BUY — only BUY / MAKE_OR_BUY may be purchased (PR / PO)
+    private String procurementType;
+
     // Soft reference to procurement-service's Supplier — used for auto-raising a
     // shortage PO when a Work Order needs more than what's currently APPROVED.
     private Long preferredSupplierId;

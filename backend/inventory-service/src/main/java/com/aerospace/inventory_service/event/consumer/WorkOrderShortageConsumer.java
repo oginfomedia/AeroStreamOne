@@ -59,6 +59,14 @@ public class WorkOrderShortageConsumer {
             log.warn("[SHORTAGE-CHECK] WO {} needs {} of part {} but only {} APPROVED — shortfall {}",
                     event.getWoNumber(), required, part.getSkuCode(), available, shortfall);
 
+            // MATERIAL_SHORTAGE only drives procurement (auto PR + draft PO). An item made
+            // in-house is replenished by a Production Order, never by a purchase.
+            if (part.getProcurementType() != null && !part.getProcurementType().isPurchasable()) {
+                log.warn("[SHORTAGE-CHECK] WO {}: part {} is a MAKE item — no purchase raised, plan a Production Order",
+                        event.getWoNumber(), part.getSkuCode());
+                continue;
+            }
+
             try {
                 inventoryProducer.sendMaterialShortageEvent(MaterialShortageEvent.builder()
                         .partId(part.getId())

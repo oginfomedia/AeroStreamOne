@@ -88,7 +88,9 @@ const MaterialReceipts = () => {
       setSelected(null);
       fetchReceipts();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to form GRN.');
+      // inventory-service returns business-rule errors as a plain-text body, not { message }
+      const data = err.response?.data;
+      toast.error((typeof data === 'string' && data) || data?.message || 'Failed to form GRN.', { duration: 8000 });
     } finally {
       setSubmitting(false);
     }
@@ -265,7 +267,7 @@ const MaterialReceipts = () => {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Inspection Qty (optional)</label>
-                <input type="number" min={0} value={form.inspectionQty ?? ''}
+                <input type="number" min={0} placeholder="Inspection qty" value={form.inspectionQty ?? ''}
                   onChange={e => setForm({ ...form, inspectionQty: e.target.value ? Number(e.target.value) : undefined })}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-cyan-500 outline-none" />
               </div>

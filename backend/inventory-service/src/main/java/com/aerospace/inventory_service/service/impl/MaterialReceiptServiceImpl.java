@@ -91,11 +91,37 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
             throw new IllegalStateException("GRN has already been formed from Material Receipt " + receipt.getMrNumber() + ".");
         }
 
+        // Validate EVERY line before receiving any of them. addStock publishes Kafka events
+        // per line, and those can't be rolled back — so a failure on line 3 must not happen
+        // after lines 1-2 have already announced stock that the DB rollback then removes.
+        java.util.Map<MaterialReceiptItem, Part> parts = new java.util.IdentityHashMap<>();
+        java.util.List<String> problems = new java.util.ArrayList<>();
         for (MaterialReceiptItem item : receipt.getItems()) {
             Part part = partRepository.findBySkuCode(item.getSkuCode())
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "SKU " + item.getSkuCode() + " on receipt " + receipt.getMrNumber()
                                     + " does not match any inventory item."));
+            parts.put(item, part);
+            if (part.isExpiryTracking()) {
+                java.time.LocalDateTime expiry = request.getExpiryDate();
+                if (expiry == null && request.getManufacturedAt() != null && part.getShelfLifeDays() != null) {
+                    expiry = request.getManufacturedAt().plusDays(part.getShelfLifeDays());
+                }
+                if (expiry == null) {
+                    problems.add(item.getSkuCode() + " is expiry-tracked — enter the Manufactured / Cure Date"
+                            + (part.getShelfLifeDays() != null ? " (shelf life " + part.getShelfLifeDays() + " days)" : "")
+                            + " or the Batch Expiry Date.");
+                } else if (!expiry.isAfter(java.time.LocalDateTime.now())) {
+                    problems.add(item.getSkuCode() + " would already be expired (" + expiry.toLocalDate() + ").");
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException("ITM-BR-003: " + String.join(" ", problems));
+        }
+
+        for (MaterialReceiptItem item : receipt.getItems()) {
+            Part part = parts.get(item);
 
             PartResponseDTO result = partService.addStock(
                     part.getId(),

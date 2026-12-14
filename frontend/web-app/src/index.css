@@ -13,6 +13,17 @@
   display: none;            /* Chrome, Safari, Edge (Chromium) */
 }
 
+/* Hide browser number-input up/down spinner buttons across all forms */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Isolate a ReceiptModal's content on the printed page — everything else on
    screen (sidebar, other modal chrome, etc.) is hidden, and #receipt-print-root
    is pulled out to cover the full page regardless of its scrollable ancestor. */

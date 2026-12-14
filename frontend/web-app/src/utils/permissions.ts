@@ -24,6 +24,8 @@ export const mrbCanSecondSign = (proposerRoles: string[] | null | undefined, myR
   return (isQa(p) && isEng(me)) || (isEng(p) && isQa(me));
 };
 export const CAN_MANAGE_PROCUREMENT = ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN'];
+// Must match SupplierController GET /api/suppliers — anyone else gets a 403 ("Access denied" toast).
+export const CAN_VIEW_SUPPLIERS = ['PROCUREMENT_OFFICER', 'QA_INSPECTOR', 'STORE_KEEPER', 'MANAGER', 'ADMIN'];
 export const CAN_APPROVE_PROCUREMENT = ['MANAGER', 'ADMIN'];
 export const CAN_MANAGE_ORG_SETTINGS = ['MANAGER', 'ADMIN'];
 export const CAN_MANAGE_QA = ['QA_INSPECTOR', 'MANAGER', 'ADMIN'];

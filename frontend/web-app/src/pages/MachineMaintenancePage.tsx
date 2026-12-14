@@ -244,7 +244,7 @@ const MachineMaintenancePage = () => {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Downtime (min)</label>
-                    <input type="number" min={0} value={form.downtimeMinutes ?? ''}
+                    <input type="number" min={0} placeholder="Downtime (min)" value={form.downtimeMinutes ?? ''}
                       onChange={e => setForm({ ...form, downtimeMinutes: e.target.value ? Number(e.target.value) : undefined })}
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                   </div>
@@ -252,7 +252,7 @@ const MachineMaintenancePage = () => {
 
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Cost</label>
-                  <input type="number" min={0} step="0.01" value={form.cost ?? ''}
+                  <input type="number" min={0} step="0.01" placeholder="Cost" value={form.cost ?? ''}
                     onChange={e => setForm({ ...form, cost: e.target.value ? Number(e.target.value) : undefined })}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                 </div>

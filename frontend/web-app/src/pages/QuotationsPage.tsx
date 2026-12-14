@@ -11,6 +11,7 @@ import { Customer, LineItemRequest, Quotation, QuotationRequest } from '../types
 import { PartPicker } from '../components/PartPicker';
 import { useAuth } from '../context/AuthContext';
 import { hasAnyRole, CAN_MANAGE_SALES, CAN_APPROVE_SALES } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
 
 const statusStyle = (status: string) => {
   if (status === 'APPROVED') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -20,9 +21,18 @@ const statusStyle = (status: string) => {
   return 'bg-slate-100 text-slate-500 border-slate-200'; // DRAFT
 };
 
-const emptyLine: LineItemRequest = { partId: 0, partNumber: '', partName: '', quantity: 1, unitPrice: 0, discountPercent: 0, taxPercent: 0 };
+type LineItemForm = Omit<LineItemRequest, 'quantity' | 'unitPrice' | 'discountPercent' | 'taxPercent'> & {
+  quantity: number | '';
+  unitPrice: number | '';
+  discountPercent: number | '';
+  taxPercent: number | '';
+};
 
-const emptyForm = (customerId = 0): QuotationRequest => ({
+type QuotationForm = Omit<QuotationRequest, 'lines'> & { lines: LineItemForm[] };
+
+const emptyLine: LineItemForm = { partId: 0, partNumber: '', partName: '', quantity: '', unitPrice: '', discountPercent: '', taxPercent: '' };
+
+const emptyForm = (customerId = 0): QuotationForm => ({
   customerId, validFrom: '', validUntil: '', currency: '', paymentTerms: '', deliveryTerms: '',
   lines: [{ ...emptyLine }],
 });
@@ -37,7 +47,7 @@ const QuotationsPage = () => {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Quotation | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<QuotationRequest>(emptyForm());
+  const [form, setForm] = useState<QuotationForm>(emptyForm());
   const [submitting, setSubmitting] = useState(false);
   const [actioning, setActioning] = useState(false);
 
@@ -65,29 +75,39 @@ const QuotationsPage = () => {
       .then(res => setParts(res.data.data)).catch(() => {});
   }, []);
 
-  const updateLine = (idx: number, patch: Partial<LineItemRequest>) => {
+  const updateLine = (idx: number, patch: Partial<LineItemForm>) => {
     setForm(prev => ({ ...prev, lines: prev.lines.map((l, i) => i === idx ? { ...l, ...patch } : l) }));
   };
   const addLine = () => setForm(prev => ({ ...prev, lines: [...prev.lines, { ...emptyLine }] }));
   const removeLine = (idx: number) => setForm(prev => ({ ...prev, lines: prev.lines.filter((_, i) => i !== idx) }));
 
-  const lineTotal = (l: LineItemRequest) => {
-    const gross = l.quantity * l.unitPrice;
-    const afterDiscount = gross * (1 - (l.discountPercent || 0) / 100);
-    return afterDiscount * (1 + (l.taxPercent || 0) / 100);
+  const lineTotal = (l: LineItemForm) => {
+    const gross = Number(l.quantity || 0) * Number(l.unitPrice || 0);
+    const afterDiscount = gross * (1 - Number(l.discountPercent || 0) / 100);
+    return afterDiscount * (1 + Number(l.taxPercent || 0) / 100);
   };
   const formTotal = form.lines.reduce((sum, l) => sum + lineTotal(l), 0);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.customerId) { toast.error('Select a customer first.'); return; }
-    if (form.lines.some(l => !l.partId || !l.quantity || !l.unitPrice)) {
+    if (form.lines.some(l => !l.partId || !l.quantity || Number(l.quantity) <= 0 || l.unitPrice === '' || Number(l.unitPrice) <= 0)) {
       toast.error('Every line needs a part, quantity, and unit price.'); return;
     }
+    const payload: QuotationRequest = {
+      ...form,
+      lines: form.lines.map(l => ({
+        ...l,
+        quantity: Number(l.quantity),
+        unitPrice: Number(l.unitPrice),
+        discountPercent: l.discountPercent === '' ? 0 : Number(l.discountPercent),
+        taxPercent: l.taxPercent === '' ? 0 : Number(l.taxPercent),
+      })),
+    };
     setSubmitting(true);
     try {
       await toast.promise(
-        salesApi.post('/sales/quotations', form),
+        salesApi.post('/sales/quotations', payload),
         { loading: 'Creating quotation...', success: 'Quotation created.', error: (err) => err.response?.data?.message || 'Failed to create quotation.' }
       );
       setShowForm(false);
@@ -199,16 +219,16 @@ const QuotationsPage = () => {
                   <div className="col-span-6">
                     <PartPicker parts={parts} value={l.partId} onSelect={part => updateLine(i, {
                       partId: part.id, partNumber: part.serialNumber, partName: part.name,
-                      unitPrice: l.unitPrice || part.unitPrice || 0,
+                      unitPrice: l.unitPrice !== '' ? l.unitPrice : (part.unitPrice || ''),
                     })} />
                   </div>
-                  <input type="number" min={1} placeholder="Qty" value={l.quantity} onChange={e => updateLine(i, { quantity: Number(e.target.value) })}
+                  <input type="number" min={1} placeholder="Qty" value={numVal(l.quantity)} onChange={e => updateLine(i, { quantity: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} step="0.01" placeholder="Unit Price" value={l.unitPrice} onChange={e => updateLine(i, { unitPrice: Number(e.target.value) })}
+                  <input type="number" min={0} step="0.01" placeholder="Unit Price" value={numVal(l.unitPrice)} onChange={e => updateLine(i, { unitPrice: parseNum(e.target.value) })}
                     className="col-span-2 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} max={100} placeholder="Disc %" value={l.discountPercent} onChange={e => updateLine(i, { discountPercent: Number(e.target.value) })}
+                  <input type="number" min={0} max={100} placeholder="Disc %" value={numVal(l.discountPercent)} onChange={e => updateLine(i, { discountPercent: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
-                  <input type="number" min={0} max={100} placeholder="Tax %" value={l.taxPercent} onChange={e => updateLine(i, { taxPercent: Number(e.target.value) })}
+                  <input type="number" min={0} max={100} placeholder="Tax %" value={numVal(l.taxPercent)} onChange={e => updateLine(i, { taxPercent: parseNum(e.target.value) })}
                     className="col-span-1 px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
                   <button type="button" onClick={() => removeLine(i)} disabled={form.lines.length === 1}
                     className="col-span-1 flex items-center justify-center text-red-500 disabled:opacity-30">

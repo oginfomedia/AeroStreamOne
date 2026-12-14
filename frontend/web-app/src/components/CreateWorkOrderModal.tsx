@@ -5,6 +5,7 @@ import api from '../api/axios';
 import { CreateWorkOrderRequest, MaterialLineItemRequest, Priority, ApiResponse, WorkOrder, UpdateWorkOrderRequest } from '../types/workOrder';
 import { AddPartModal } from './AddPartModal';
 import toast from 'react-hot-toast';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -29,7 +30,7 @@ const emptyLine = (): MaterialLineItemRequest => ({
   partId: 0,
   partName: '',
   partNumber: '',
-  quantityRequired: 1,
+  quantityRequired: '' as unknown as number,
   remarks: '',
 });
 
@@ -107,7 +108,7 @@ export const CreateWorkOrderModal: React.FC<Props> = ({ isOpen, onClose, onSucce
         partId: part.id,
         partName: part.name,
         partNumber: part.serialNumber,
-        quantityRequired: 1,
+        quantityRequired: '' as unknown as number,
         remarks: '',
         unitPrice: part.unitPrice ?? undefined,
         taxRatePercent: part.taxRatePercent ?? undefined,
@@ -154,11 +155,17 @@ export const CreateWorkOrderModal: React.FC<Props> = ({ isOpen, onClose, onSucce
           }
         );
       } else {
+        const chosenLines = (form.materialItems ?? []).filter(l => l.partId > 0);
+        if (chosenLines.some(l => !l.quantityRequired || Number(l.quantityRequired) <= 0)) {
+          toast.error('Enter a valid quantity for every added material.');
+          setSubmitting(false);
+          return;
+        }
         await toast.promise(
           workOrderApi.post<ApiResponse<WorkOrder>>('/work-orders', {
             ...form,
             dueDate: form.dueDate ? new Date(form.dueDate).toISOString() : undefined,
-            materialItems: form.materialItems?.filter(l => l.partId > 0),
+            materialItems: chosenLines.map(l => ({ ...l, quantityRequired: Number(l.quantityRequired) })),
           }),
           {
             loading: 'Creating work order...',
@@ -491,8 +498,8 @@ export const CreateWorkOrderModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                         type="number"
                         min={1}
                         placeholder="Qty"
-                        value={line.quantityRequired}
-                        onChange={e => updateLine(i, 'quantityRequired', Number(e.target.value))}
+                        value={numVal(line.quantityRequired)}
+                        onChange={e => updateLine(i, 'quantityRequired', parseNum(e.target.value))}
                         className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 outline-none"
                       />
                     </div>

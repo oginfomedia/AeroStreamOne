@@ -302,7 +302,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Received Qty *</label>
-                  <input type="number" required min={1}
+                  <input type="number" required min={1} placeholder="Received qty"
                     className="w-full px-3 py-2.5 bg-slate-50 border border-emerald-300 rounded-xl outline-none focus:border-emerald-500 text-sm font-bold"
                     onChange={e => setInwardData({ ...inwardData, qty: parseInt(e.target.value) || 0 })} />
                 </div>
@@ -390,7 +390,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Quantity to Reserve *</label>
-                <input type="number" required min={1}
+                <input type="number" required min={1} placeholder="Quantity to reserve"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-violet-500"
                   onChange={e => setReserveData({ ...reserveData, qty: parseInt(e.target.value) || 0 })} />
               </div>
@@ -440,7 +440,7 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Quantity *</label>
-                <input type="number" required min={1}
+                <input type="number" required min={1} placeholder="Quantity"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-orange-500"
                   onChange={e => setTransferData({ ...transferData, qty: parseInt(e.target.value) || 0 })} />
               </div>

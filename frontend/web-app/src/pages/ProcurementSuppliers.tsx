@@ -53,6 +53,7 @@ const ProcurementSuppliers = () => {
   const [verifyRemarks, setVerifyRemarks] = useState('');
   const [scarBusy, setScarBusy] = useState(false);
   const [scorecards, setScorecards] = useState<Record<number, SupplierScorecard>>({});
+  const [statusTab, setStatusTab] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
 
   // Form State
   const [form, setForm] = useState(emptyForm);
@@ -142,6 +143,10 @@ const ProcurementSuppliers = () => {
   };
 
   const visibleScars = scarFilter === 'ALL' ? scars : scars.filter(s => s.status !== 'CLOSED');
+
+  const activeCount = suppliers.filter(s => s.active).length;
+  const inactiveCount = suppliers.length - activeCount;
+  const visibleSuppliers = suppliers.filter(s => (statusTab === 'ACTIVE' ? s.active : !s.active));
 
   const handleOpenCreate = () => {
     setEditingSupplier(null);
@@ -352,6 +357,30 @@ const ProcurementSuppliers = () => {
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="px-6 pt-4 border-b border-slate-200 flex gap-6">
+            {([
+              { key: 'ACTIVE', label: 'Active', count: activeCount },
+              { key: 'INACTIVE', label: 'Deactivated', count: inactiveCount },
+            ] as const).map(tab => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => { setStatusTab(tab.key); setExpandedId(null); }}
+                className={`pb-3 -mb-px text-sm font-bold border-b-2 transition-colors flex items-center gap-2 ${
+                  statusTab === tab.key
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                {tab.label}
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                  statusTab === tab.key ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500'
+                }`}>
+                  {tab.count}
+                </span>
+              </button>
+            ))}
+          </div>
           <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-xs tracking-wider">
@@ -365,7 +394,7 @@ const ProcurementSuppliers = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {suppliers.map(supplier => {
+              {visibleSuppliers.map(supplier => {
                 const isExpanded = expandedId === supplier.id;
                 const products = productsBySupplier[supplier.id];
                 return (
@@ -601,12 +630,20 @@ const ProcurementSuppliers = () => {
                 </React.Fragment>
                 );
               })}
-              {suppliers.length === 0 && !loading && (
+              {visibleSuppliers.length === 0 && !loading && (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
                     <Users className="w-12 h-12 mx-auto text-slate-300 mb-3" />
-                    <p className="font-medium">No suppliers found</p>
-                    <p className="text-sm mt-1">Register a new vendor to get started.</p>
+                    {suppliers.length === 0 ? (
+                      <>
+                        <p className="font-medium">No suppliers found</p>
+                        <p className="text-sm mt-1">Register a new vendor to get started.</p>
+                      </>
+                    ) : statusTab === 'ACTIVE' ? (
+                      <p className="font-medium">No active suppliers</p>
+                    ) : (
+                      <p className="font-medium">No deactivated suppliers</p>
+                    )}
                   </td>
                 </tr>
               )}

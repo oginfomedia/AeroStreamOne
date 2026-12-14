@@ -521,7 +521,7 @@ const EmployeeDirectoryPage = () => {
                       <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
                         Level (1=Beginner .. 5=Expert)
                       </label>
-                      <input type="number" min={1} max={5} value={certForm.level}
+                      <input type="number" min={1} max={5} placeholder="Level (1-5)" value={certForm.level}
                         onChange={e => setCertForm({ ...certForm, level: Number(e.target.value) })}
                         className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                     </div>
@@ -564,7 +564,7 @@ const EmployeeDirectoryPage = () => {
                     </div>
                     <div>
                       <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Experience (hours)</label>
-                      <input type="number" min={0} value={certForm.experienceHours ?? ''}
+                      <input type="number" min={0} placeholder="Hours" value={certForm.experienceHours ?? ''}
                         onChange={e => setCertForm({ ...certForm, experienceHours: e.target.value ? Number(e.target.value) : undefined })}
                         className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                     </div>

@@ -22,6 +22,7 @@ import {
 } from '../types/production';
 import { Machine, Employee } from '../types/productionResource';
 import { hasAnyRole, CAN_DISPOSITION_NCR } from '../utils/permissions';
+import { personLabel } from '../utils/personLabel';
 import toast from 'react-hot-toast';
 
 interface Props {
@@ -77,6 +78,7 @@ const emptyForm: StageForm = {
 
 export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, onSuccess, onEdit, onDelete, onCancel }) => {
   const { user } = useAuth();
+  const currentInspectorLabel = personLabel(user?.fullName, user?.username);
   const [activeTab, setActiveTab] = useState<'details' | 'materials' | 'stages' | 'serials'>('details');
   const [loading, setLoading] = useState(false);
   const [actionRemarks, setActionRemarks] = useState('');
@@ -139,8 +141,8 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
  
   useEffect(() => {
     if(order && isOpen) {
-      setQaProducedQty(String(order.producedQuantity ?? ''));
-      setQaRejectedQty('0');
+      setQaProducedQty(order.producedQuantity ? String(order.producedQuantity) : '');
+      setQaRejectedQty('');
     }
   }, [order, isOpen]);
 
@@ -336,7 +338,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
       await toast.promise(
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/complete-inspection`, {
           quantityGood: good, quantityRework: rework, quantityScrap: scrap,
-          inspectedBy: f.inspectedBy, remarks: f.remarks,
+          inspectedBy: user?.fullName?.trim() || user?.username || currentInspectorLabel, remarks: f.remarks,
           calibratedToolTag: f.calibratedToolTag.trim() || null,
         }),
         {
@@ -415,13 +417,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
             <div className="flex flex-col gap-0.5">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-wide px-0.5">Produced Qty</label>
               <input type="number" min={0} value={qaProducedQty} onChange={e => setQaProducedQty(e.target.value)}
-                placeholder="0"
+                placeholder="Produced qty"
                 className="w-28 px-2 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div className="flex flex-col gap-0.5">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-wide px-0.5">Rejected Qty</label>
               <input type="number" min={0} value={qaRejectedQty} onChange={e => setQaRejectedQty(e.target.value)}
-                placeholder="0"
+                placeholder="Rejected qty"
                 className="w-28 px-2 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <button
@@ -466,13 +468,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
             <div className="flex flex-col gap-0.5">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-wide px-0.5">Produced Qty</label>
               <input type="number" min={0} value={qaProducedQty} onChange={e => setQaProducedQty(e.target.value)}
-                placeholder="0"
+                placeholder="Produced qty"
                 className="w-28 px-2 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <div className="flex flex-col gap-0.5">
               <label className="text-[9px] font-black text-slate-400 uppercase tracking-wide px-0.5">Rejected Qty</label>
               <input type="number" min={0} value={qaRejectedQty} onChange={e => setQaRejectedQty(e.target.value)}
-                placeholder="0"
+                placeholder="Rejected qty"
                 className="w-28 px-2 py-2 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500" />
             </div>
             <button
@@ -900,26 +902,30 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                 <div className="grid grid-cols-3 gap-2">
                                   <div>
                                     <label className="text-[9px] font-bold text-slate-400 uppercase">Good</label>
-                                    <input type="number" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                    <input type="number" placeholder="Good" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                       value={getForm(actionable.id).quantityGood}
                                       onChange={e => setForm(actionable!.id, { quantityGood: e.target.value })} />
                                   </div>
                                   <div>
                                     <label className="text-[9px] font-bold text-amber-500 uppercase">Rework</label>
-                                    <input type="number" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                    <input type="number" placeholder="Rework" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                       value={getForm(actionable.id).quantityRework}
                                       onChange={e => setForm(actionable!.id, { quantityRework: e.target.value })} />
                                   </div>
                                   <div>
                                     <label className="text-[9px] font-bold text-red-500 uppercase">Scrap</label>
-                                    <input type="number" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                    <input type="number" placeholder="Scrap" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                       value={getForm(actionable.id).quantityScrap}
                                       onChange={e => setForm(actionable!.id, { quantityScrap: e.target.value })} />
                                   </div>
                                 </div>
-                                <input placeholder="Inspected by" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                                  value={getForm(actionable.id).inspectedBy}
-                                  onChange={e => setForm(actionable!.id, { inspectedBy: e.target.value })} />
+                                <div>
+                                  <label className="text-[9px] font-bold text-slate-400 uppercase">Inspected by (you)</label>
+                                  <input readOnly
+                                    title="Inspection sign-off is recorded as the logged-in user"
+                                    className="w-full px-2 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-600 cursor-not-allowed"
+                                    value={currentInspectorLabel} />
+                                </div>
                                 {renderToolTagInput(actionable.id)}
                                 <input placeholder="Remarks (reason for rework/scrap, if any)" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}
@@ -946,7 +952,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                 <p className="text-[10px] font-black text-slate-500 uppercase">Quantity In: {actionable.quantityIn}</p>
                                 <div>
                                   <label className="text-[9px] font-bold text-slate-400 uppercase">Quantity Produced</label>
-                                  <input type="number" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                  <input type="number" placeholder="Qty produced" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                     value={getForm(actionable.id).quantityProduced}
                                     onChange={e => setForm(actionable!.id, { quantityProduced: e.target.value })} />
                                 </div>

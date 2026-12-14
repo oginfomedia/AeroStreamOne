@@ -140,12 +140,11 @@ services:
   auth-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: auth-service}}
-    deploy:
-      resources:
-        limits:
-          memory: 320M
+    # 96m Metaspace was too small: inviting a supplier crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
     ports:
       - "8087:8087"
@@ -193,8 +192,11 @@ services:
   production-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: production-service}}
+    # 96m Metaspace was too small: http-nio-8085-Acceptor & Kafka consumers crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/production_db
     ports:
       - "8085:8085"
@@ -222,8 +224,11 @@ services:
   production-resource-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: production-resource-service}}
+    # 96m Metaspace was too small: crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/production_resource_db
     ports:
       - "8090:8090"
@@ -231,8 +236,11 @@ services:
   sales-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: sales-service}}
+    # 96m Metaspace was too small: creating a customer & initializing KafkaProducer crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sales_db
     ports:
       - "8091:8091"

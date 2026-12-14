@@ -73,7 +73,7 @@ const getExpiryDisplay = (expiryDate: string | null) => {
   if (daysLeft === 0) return { label: 'EXPIRES TODAY',     style: 'text-red-600 bg-red-50 border-red-200' };
   if (daysLeft <= 30) return { label: `${daysLeft}d left`, style: 'text-orange-600 bg-orange-50 border-orange-200' };
   if (daysLeft <= 90) return { label: `${daysLeft}d left`, style: 'text-amber-600 bg-amber-50 border-amber-200' };
-  return { label: expiry.toLocaleDateString(), style: 'text-slate-400 bg-slate-50 border-slate-200' };
+  return { label: `Exp ${expiry.toLocaleDateString()}`, style: 'text-slate-400 bg-slate-50 border-slate-200' };
 };
 
 const InventoryList = () => {
@@ -270,6 +270,11 @@ const InventoryList = () => {
   const renderPartRow = (part: Part) => {
     const expiry = getExpiryDisplay(part.expiryDate);
     const isExpired = part.expiryDate && new Date(part.expiryDate) < new Date();
+    // part.quantity is usable (APPROVED) stock only; received-but-uninspected stock
+    // would otherwise be invisible here even though the ledger shows it.
+    const pendingQaQty = (part.balances || [])
+      .filter(b => b.status === 'PENDING_QA' && (!locationFilter || b.location === locationFilter))
+      .reduce((sum, b) => sum + (b.quantity || 0), 0);
 
     return (
       <tr key={part.id} className={`hover:bg-slate-50/50 transition group ${isExpired ? 'bg-red-50/30' : ''}`}>
@@ -336,6 +341,12 @@ const InventoryList = () => {
             {part.quantity ?? 0} <span className="text-xs font-bold text-slate-400">UNITS</span>
           </div>
 
+          {pendingQaQty > 0 && (
+            <div className="text-[10px] font-bold text-amber-600" title="Received but not yet inspected — not usable until QA approves">
+              + {pendingQaQty} awaiting QA
+            </div>
+          )}
+
           {part.reorderLevel !== null && (
             <div className="text-[10px] text-slate-400 font-bold">
               Reorder at: {part.reorderLevel}
@@ -350,10 +361,21 @@ const InventoryList = () => {
 
           {/* FIX: Expiry badge — shows for any part that has an expiryDate set */}
           {/* Color: red=expired, orange=≤30d, amber=≤90d, slate=safe */}
-          {expiry && (
-            <div className={`mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black border ${expiry.style}`}>
-              <CalendarX2 size={10} />
-              {expiry.label}
+          {(part.manufacturedAt || expiry) && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {part.manufacturedAt && (
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black border text-slate-400 bg-slate-50 border-slate-200"
+                  title="Manufactured date">
+                  Mfg {new Date(part.manufacturedAt).toLocaleDateString()}
+                </div>
+              )}
+              {expiry && (
+                <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black border ${expiry.style}`}
+                  title="Expiry date">
+                  <CalendarX2 size={10} />
+                  {expiry.label}
+                </div>
+              )}
             </div>
           )}
         </td>

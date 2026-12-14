@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import { PurchaseRequisition } from '../types/procurement';
+import { numVal, parseNum } from '../utils/numberInput';
 
-interface Supplier { id: number; name: string; certificationStatus: string; active: boolean; }
+interface Supplier { id: number; name: string; certificationStatus: string; active: boolean; aslSuspended?: boolean; }
 
 interface Props {
   pr: PurchaseRequisition | null;
@@ -14,7 +15,7 @@ interface Props {
 export const CreateRfqModal: React.FC<Props> = ({ pr, onClose, onSuccess }) => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState<number | ''>('');
   const [dueDate, setDueDate] = useState('');
   const [specification, setSpecification] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -34,12 +35,13 @@ export const CreateRfqModal: React.FC<Props> = ({ pr, onClose, onSuccess }) => {
 
   const submit = async () => {
     if (selected.length === 0) { toast.error('Pick at least one supplier'); return; }
+    if (!quantity || Number(quantity) < 1) { toast.error('Enter a valid quantity'); return; }
     if (!dueDate) { toast.error('Set a quote-by due date'); return; }
     setSubmitting(true);
     try {
       await toast.promise(
         procurementApi.post(`/purchase-requisitions/${pr.id}/create-rfq`, {
-          supplierIds: selected, quantity, specification,
+          supplierIds: selected, quantity: Number(quantity), specification,
           dueDate: new Date(dueDate).toISOString(),
         }),
         { loading: 'Creating RFQ...', success: 'RFQ created and suppliers notified', error: 'Failed to create RFQ' }
@@ -58,9 +60,12 @@ export const CreateRfqModal: React.FC<Props> = ({ pr, onClose, onSuccess }) => {
           <label className="text-xs font-black text-slate-500 uppercase block mb-1">Invite Suppliers</label>
           <div className="max-h-40 overflow-y-auto space-y-1 border border-slate-200 rounded-xl p-2">
             {suppliers.map(s => (
-              <label key={s.id} className="flex items-center gap-2 text-sm p-1.5 rounded-lg hover:bg-slate-50">
-                <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} />
+              <label key={s.id}
+                title={s.aslSuspended ? 'Suspended for quality risk — lift the suspension on the Suppliers page first' : undefined}
+                className={`flex items-center gap-2 text-sm p-1.5 rounded-lg ${s.aslSuspended ? 'text-slate-400 cursor-not-allowed' : 'hover:bg-slate-50'}`}>
+                <input type="checkbox" checked={selected.includes(s.id)} onChange={() => toggle(s.id)} disabled={s.aslSuspended} />
                 {s.name}
+                {s.aslSuspended && <span className="text-[10px] font-bold text-red-600">(suspended – quality risk)</span>}
               </label>
             ))}
           </div>
@@ -69,7 +74,7 @@ export const CreateRfqModal: React.FC<Props> = ({ pr, onClose, onSuccess }) => {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Quantity</label>
-            <input type="number" min={1} value={quantity} onChange={e => setQuantity(Number(e.target.value))}
+            <input type="number" min={1} placeholder="Quantity" value={numVal(quantity)} onChange={e => setQuantity(parseNum(e.target.value))}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           </div>
           <div>

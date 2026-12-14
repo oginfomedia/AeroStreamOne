@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import procurementApi from '../api/procurementAxios';
 import { X, Package, MapPin, Hash, ChevronRight, CheckCircle, CalendarClock } from 'lucide-react';
-import { ApiResponse, Part, Location } from '../types/inventory';
+import { ApiResponse, Part, Location, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import { CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
+import { numVal, parseNum } from '../utils/numberInput';
 
 interface Props {
   isOpen: boolean;
@@ -22,8 +25,9 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     name: '',
     serialNumber: '',
     partType: '',
+    procurementType: 'BUY' as ProcurementType,
     criticality: 'MEDIUM',
-    reorderLevel: 5,
+    reorderLevel: '' as number | '',
     minStock: 0,
     maxStock: 0,
     safetyStock: 0,
@@ -43,11 +47,19 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
 
+  const { user } = useAuth();
+  const canViewSuppliers = hasAnyRole(user?.roles, CAN_VIEW_SUPPLIERS);
+
   useEffect(() => {
-    procurementApi.get('/suppliers').then(res => setSuppliers(res.data)).catch(() => {});
+    // Only when the modal is actually open, and only for roles procurement-service lets read
+    // suppliers — otherwise every Inventory page load fired a 403 "Access denied" toast.
+    if (!isOpen) return;
+    if (canViewSuppliers) {
+      procurementApi.get('/suppliers').then(res => setSuppliers(res.data)).catch(() => {});
+    }
     api.get<Location[]>('/inventory/locations', { params: { activeOnly: true } })
       .then(res => setLocations(res.data)).catch(() => {});
-  }, []);
+  }, [isOpen, canViewSuppliers]);
 
   // FIX 1: expiryDate moved here to Step 2 state — it is a batch/stock property,
   // NOT a part master property. Part master has no expiry, a specific received batch does.
@@ -63,7 +75,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     setStep('master');
     setCreatedPart(null);
     setMasterData({
-      name: '', serialNumber: '', partType: '', criticality: 'MEDIUM', reorderLevel: 5,
+      name: '', serialNumber: '', partType: '', procurementType: 'BUY', criticality: 'MEDIUM', reorderLevel: '',
       minStock: 0, maxStock: 0, safetyStock: 0, leadTimeDays: 0,
       batchRequired: true, serialRequired: false, expiryTracking: false, qcRequired: true,
       shelfLifeDays: 0, preferredSupplierId: '',
@@ -89,12 +101,13 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       toast.error('ITM-BR-003: Shelf life (days) is required when expiry tracking is enabled.');
       return;
     }
+    const reorder = Number(masterData.reorderLevel || 0);
     // Min/Max of 0 means "not set" — only enforce ITM-BR-006 once the user has set a real limit
-    if (masterData.minStock > 0 && masterData.minStock > masterData.reorderLevel) {
+    if (masterData.minStock > 0 && masterData.minStock > reorder) {
       toast.error('ITM-BR-006: Min Stock must be <= Reorder Level.');
       return;
     }
-    if (masterData.maxStock > 0 && masterData.reorderLevel > masterData.maxStock) {
+    if (masterData.maxStock > 0 && reorder > masterData.maxStock) {
       toast.error('ITM-BR-006: Reorder Level must be <= Max Stock.');
       return;
     }
@@ -103,6 +116,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     // so the backend treats them as "not set" rather than a literal zero limit.
     const payload = {
       ...masterData,
+      reorderLevel: reorder,
       minStock: masterData.minStock || undefined,
       maxStock: masterData.maxStock || undefined,
       safetyStock: masterData.safetyStock || undefined,
@@ -243,6 +257,15 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                   onChange={e => setMasterData({ ...masterData, partType: e.target.value })} />
               </div>
               <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Procurement Type</label>
+                <select value={masterData.procurementType}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none font-semibold"
+                  onChange={e => setMasterData({ ...masterData, procurementType: e.target.value as ProcurementType })}>
+                  {PROCUREMENT_TYPE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+                <p className="text-[10px] text-slate-400 mt-1">{PROCUREMENT_TYPE_OPTIONS.find(o => o.value === masterData.procurementType)?.hint}</p>
+              </div>
+              <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Criticality</label>
                 <select value={masterData.criticality}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none font-semibold"
@@ -254,39 +277,39 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Reorder Point</label>
-                <input type="number" value={masterData.reorderLevel} min={0}
+                <input type="number" value={numVal(masterData.reorderLevel)} min={0} placeholder="Reorder point (e.g. 5)"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
-                  onChange={e => setMasterData({ ...masterData, reorderLevel: Number(e.target.value) })} />
+                  onChange={e => setMasterData({ ...masterData, reorderLevel: parseNum(e.target.value) })} />
               </div>
               {/* No expiry date in Step 1 — expiry belongs to the batch received in Step 2 */}
 
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Min Stock (ITM-BR-006)</label>
-                <input type="number" value={masterData.minStock || ''} min={0} placeholder="0"
+                <input type="number" value={masterData.minStock || ''} min={0} placeholder="Min stock"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, minStock: Number(e.target.value) || 0 })} />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Max Stock (ITM-BR-006)</label>
-                <input type="number" value={masterData.maxStock || ''} min={0} placeholder="0"
+                <input type="number" value={masterData.maxStock || ''} min={0} placeholder="Max stock"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, maxStock: Number(e.target.value) || 0 })} />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Safety Stock</label>
-                <input type="number" value={masterData.safetyStock || ''} min={0} placeholder="0"
+                <input type="number" value={masterData.safetyStock || ''} min={0} placeholder="Safety stock"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, safetyStock: Number(e.target.value) || 0 })} />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Lead Time (days)</label>
-                <input type="number" value={masterData.leadTimeDays || ''} min={0} placeholder="0"
+                <input type="number" value={masterData.leadTimeDays || ''} min={0} placeholder="Lead time (days)"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, leadTimeDays: Number(e.target.value) || 0 })} />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Unit Price (Rate)</label>
-                <input type="number" value={masterData.unitPrice} min={0} step="0.01" placeholder="0.00"
+                <input type="number" value={masterData.unitPrice} min={0} step="0.01" placeholder="Unit price"
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, unitPrice: e.target.value ? Number(e.target.value) : '' })} />
               </div>
@@ -314,7 +337,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none font-semibold"
                   onChange={e => setMasterData({ ...masterData, preferredSupplierId: e.target.value ? Number(e.target.value) : '' })}>
                   <option value="">None — auto-shortage PO uses the first certified supplier</option>
-                  {suppliers.map(s => (
+                  {suppliers.filter(s => s.active).map(s => (
                     <option key={s.id} value={s.id}>{s.name} ({s.vendorCode})</option>
                   ))}
                 </select>
@@ -388,7 +411,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Quantity *</label>
-                <input type="number" min={1} required value={stockData.quantity || ''}
+                <input type="number" min={1} required placeholder="Quantity" value={stockData.quantity || ''}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setStockData({ ...stockData, quantity: parseInt(e.target.value) || 0 })} />
               </div>

@@ -224,12 +224,12 @@ const PostingRulesPage = () => {
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Cost Center Id (optional)</label>
-              <input type="number" value={form.costCenterId} onChange={e => setForm({ ...form, costCenterId: e.target.value ? Number(e.target.value) : '' })}
+              <input type="number" placeholder="Cost center ID" value={form.costCenterId} onChange={e => setForm({ ...form, costCenterId: e.target.value ? Number(e.target.value) : '' })}
                 className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Profit Center Id (optional)</label>
-              <input type="number" value={form.profitCenterId} onChange={e => setForm({ ...form, profitCenterId: e.target.value ? Number(e.target.value) : '' })}
+              <input type="number" placeholder="Profit center ID" value={form.profitCenterId} onChange={e => setForm({ ...form, profitCenterId: e.target.value ? Number(e.target.value) : '' })}
                 className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
             </div>
           </div>

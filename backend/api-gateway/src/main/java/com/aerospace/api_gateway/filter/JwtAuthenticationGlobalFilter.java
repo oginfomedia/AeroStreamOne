@@ -26,6 +26,8 @@ public class JwtAuthenticationGlobalFilter implements GlobalFilter, Ordered {
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/validate",
+            // A new supplier has no login yet: the one-time invite token is its credential
+            "/api/auth/suppliers/activate",
             "/actuator/health",
             "/ws"
     );

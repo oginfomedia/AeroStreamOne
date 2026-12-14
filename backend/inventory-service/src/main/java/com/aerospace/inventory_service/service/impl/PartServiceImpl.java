@@ -673,6 +673,9 @@ public class PartServiceImpl implements PartService {
         if (dto.getSerialRequired() != null) part.setSerialRequired(dto.getSerialRequired());
         if (dto.getExpiryTracking() != null) part.setExpiryTracking(dto.getExpiryTracking());
         if (dto.getQcRequired() != null) part.setQcRequired(dto.getQcRequired());
+        if (dto.getProcurementType() != null && !dto.getProcurementType().isBlank()) {
+            part.setProcurementType(ProcurementType.parse(dto.getProcurementType()));
+        }
         if (dto.getPreferredSupplierId() != null) part.setPreferredSupplierId(dto.getPreferredSupplierId());
         if (dto.getUnitPrice() != null) part.setUnitPrice(dto.getUnitPrice());
         if (dto.getTaxRatePercent() != null) part.setTaxRatePercent(dto.getTaxRatePercent());
@@ -964,6 +967,8 @@ public class PartServiceImpl implements PartService {
                         .currentQuantity(totalRemainingApproved)
                         .reorderLevel(part.getReorderLevel())
                         .location(location != null ? location : "")
+                        .procurementType(part.getProcurementType() != null
+                                ? part.getProcurementType().name() : ProcurementType.BUY.name())
                         .build()
                 );
             } catch (Exception ex) {

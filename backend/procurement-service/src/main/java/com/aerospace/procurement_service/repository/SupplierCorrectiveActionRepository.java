@@ -15,4 +15,5 @@ public interface SupplierCorrectiveActionRepository extends JpaRepository<Suppli
     // Kafka-redelivery guard: one SCAR per NCR + batch (batchNumber null → IS NULL).
     Optional<SupplierCorrectiveAction> findFirstByNcrNumberAndBatchNumber(String ncrNumber, String batchNumber);
     long countBySupplier_IdAndStatusIn(Long supplierId, List<ScarStatus> statuses);
+    List<SupplierCorrectiveAction> findBySupplier_IdAndStatusInOrderByCreatedAtAsc(Long supplierId, List<ScarStatus> statuses);
 }
