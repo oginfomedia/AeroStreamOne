@@ -1,5 +1,7 @@
 package com.aerospace.inventory_service.config;
 
+import com.aerospace.inventory_service.event.CalibrationOotEvent;
+import com.aerospace.inventory_service.event.FaiResultEvent;
 import com.aerospace.inventory_service.event.PartCreatedEvent;
 import com.aerospace.inventory_service.event.ProductionOrderCompletedEvent;
 import com.aerospace.inventory_service.event.QAStatusUpdatedEvent;
@@ -153,4 +155,45 @@ public class KafkaConfig {
         return factory;
         }
 
+
+    // Factory for FaiResultEvent — used by compliance.fai.completed topic.
+    // qa-service publishes with spring.json.add.type.info.headers=false, so the
+    // target type MUST be fixed here (the default String-based factory cannot map it).
+    @Bean
+    public ConsumerFactory<String, FaiResultEvent> faiResultConsumerFactory() {
+        Map<String, Object> props = baseConsumerProps();
+        JsonDeserializer<FaiResultEvent> deserializer = new JsonDeserializer<>(FaiResultEvent.class);
+        deserializer.setUseTypeHeaders(false);
+        deserializer.addTrustedPackages("*");
+        return new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(),
+                new ErrorHandlingDeserializer<>(deserializer));
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, FaiResultEvent> faiResultKafkaListenerContainerFactory() {
+        ConcurrentKafkaListenerContainerFactory<String, FaiResultEvent> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(faiResultConsumerFactory());
+        factory.setCommonErrorHandler(kafkaErrorHandler());
+        return factory;
+    }
+
+    @Bean
+    public ConsumerFactory<String, CalibrationOotEvent> calibrationOotConsumerFactory() {
+        Map<String, Object> props = baseConsumerProps();
+        JsonDeserializer<CalibrationOotEvent> deserializer = new JsonDeserializer<>(CalibrationOotEvent.class);
+        deserializer.setUseTypeHeaders(false);
+        deserializer.addTrustedPackages("*");
+        return new DefaultKafkaConsumerFactory<>(props, new StringDeserializer(),
+                new ErrorHandlingDeserializer<>(deserializer));
+    }
+
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, CalibrationOotEvent> calibrationOotKafkaListenerContainerFactory() {
+        ConcurrentKafkaListenerContainerFactory<String, CalibrationOotEvent> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(calibrationOotConsumerFactory());
+        factory.setCommonErrorHandler(kafkaErrorHandler());
+        return factory;
+    }
 }

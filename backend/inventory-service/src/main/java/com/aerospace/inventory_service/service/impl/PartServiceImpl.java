@@ -174,6 +174,12 @@ public class PartServiceImpl implements PartService {
                     .supplier("GRN")
                     .location(loc != null ? loc : "")
                     .receivedBy("System")
+                    .skuCode(part.getSkuCode())
+                    .poNumber(poNumber)
+                    .qcRequired(part.isQcRequired())
+                    .sourceType("GRN")
+                    .unitPrice(part.getUnitPrice())
+                    .uom(part.getUom())
                     .build()
             );
         } catch (Exception ex) {
@@ -448,23 +454,31 @@ public class PartServiceImpl implements PartService {
         Part part = partRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Part not found"));
 
-        StockBalance pending = balanceRepository
-                .findByPartIdAndBatchNumberAndStatus(id, batch, StockStatus.PENDING_QA)
-                .orElseThrow(() -> new ResourceNotFoundException("Pending stock not found for batch: " + batch));
+        // A PENDING_QA batch can be split across several bins (transferStock), so there may
+        // be more than one row — the old single-row lookup threw IncorrectResultSize here.
+        List<StockBalance> pendingRows = balanceRepository
+                .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, batch, StockStatus.PENDING_QA);
+        if (pendingRows.isEmpty()) {
+            throw new ResourceNotFoundException("Pending stock not found for batch: " + batch);
+        }
 
         int approved = approvedQty != null ? approvedQty : 0;
         int rejected = rejectedQty != null ? rejectedQty : 0;
-        int pendingQty = pending.getQuantity();
+        if (approved < 0 || rejected < 0) {
+            throw new IllegalArgumentException("Approved and rejected quantities cannot be negative.");
+        }
+        int pendingQty = pendingRows.stream().mapToInt(StockBalance::getQuantity).sum();
         if (approved + rejected != pendingQty) {
             throw new IllegalArgumentException("Approved (" + approved + ") + rejected (" + rejected
                     + ") must equal the pending quantity (" + pendingQty + ") for batch " + batch + ".");
         }
 
-        String loc = pending.getLocation();
-        LocalDateTime expiry = pending.getExpiryDate();
-        LocalDateTime manufacturedAt = pending.getManufacturedAt();
-        String poNumber = pending.getPoNumber();
-        balanceRepository.delete(pending);
+        StockBalance first = pendingRows.get(0);
+        String loc = first.getLocation();
+        LocalDateTime expiry = first.getExpiryDate();
+        LocalDateTime manufacturedAt = first.getManufacturedAt();
+        String poNumber = pendingRows.stream().map(StockBalance::getPoNumber)
+                .filter(p -> p != null && !p.isBlank()).findFirst().orElse(null);
 
         String newStatus = rejected == 0 ? "APPROVED" : approved == 0 ? "REJECTED" : "PARTIALLY_APPROVED";
 
@@ -474,11 +488,30 @@ public class PartServiceImpl implements PartService {
                 throw new IllegalArgumentException("Releasing a " + part.getCriticality()
                         + "-criticality part requires one of: " + requiredRoles + ".");
             }
-            moveToStatus(id, batch, StockStatus.APPROVED, approved, loc, manufacturedAt, expiry, poNumber);
         }
+
+        // Distribute the approved / rejected split over the pending rows, keeping each
+        // row's own location, manufacture date, expiry and PO number.
+        int approvedLeft = approved;
+        for (StockBalance row : pendingRows) {
+            int rowQty = row.getQuantity();
+            int a = Math.min(approvedLeft, rowQty);
+            int r = rowQty - a;
+            approvedLeft -= a;
+            String rowPo = row.getPoNumber() != null && !row.getPoNumber().isBlank() ? row.getPoNumber() : poNumber;
+            balanceRepository.delete(row);
+            if (a > 0) {
+                moveToStatus(id, batch, StockStatus.APPROVED, a, row.getLocation(),
+                        row.getManufacturedAt(), row.getExpiryDate(), rowPo);
+            }
+            if (r > 0) {
+                moveToStatus(id, batch, StockStatus.REJECTED, r, row.getLocation(),
+                        row.getManufacturedAt(), row.getExpiryDate(), rowPo);
+            }
+        }
+
         String ncrNumber = null;
         if (rejected > 0) {
-            moveToStatus(id, batch, StockStatus.REJECTED, rejected, loc, manufacturedAt, expiry, poNumber);
 
             // GRN-FR / aerospace QC convention: a rejected batch doesn't just sit blocked —
             // it needs a Non-Conformance Report so it gets dispositioned (return to vendor,
@@ -548,19 +581,19 @@ public class PartServiceImpl implements PartService {
     // shared by both the approved and rejected sides of a (possibly partial) QA split.
     private void moveToStatus(Long partId, String batch, StockStatus status, int qty,
                               String location, LocalDateTime manufacturedAt, LocalDateTime expiry, String poNumber) {
-        // If this batch already has more than one row at this status (e.g. it was split
-        // across locations earlier), just add onto the first one rather than throwing —
-        // any existing bucket is a valid place to land this quantity.
+        // Land the quantity on the existing bucket at the SAME location only. Adding onto any
+        // other-location row and then overwriting its location silently moved stock between bins.
         List<StockBalance> existing = balanceRepository
                 .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(partId, batch, status);
-        StockBalance target = !existing.isEmpty() ? existing.get(0)
-                : StockBalance.builder()
+        StockBalance target = existing.stream()
+                .filter(b -> java.util.Objects.equals(b.getLocation(), location))
+                .findFirst()
+                .orElseGet(() -> StockBalance.builder()
                         .partId(partId).batchNumber(batch)
-                        .status(status).quantity(0).build();
+                        .status(status).quantity(0).location(location).build());
         target.setQuantity(target.getQuantity() + qty);
-        target.setLocation(location);
-        target.setManufacturedAt(manufacturedAt);
-        target.setExpiryDate(expiry);
+        if (target.getManufacturedAt() == null) target.setManufacturedAt(manufacturedAt);
+        if (target.getExpiryDate() == null) target.setExpiryDate(expiry);
         if (poNumber != null && !poNumber.isBlank()) {
             target.setPoNumber(poNumber);
         }
@@ -573,10 +606,13 @@ public class PartServiceImpl implements PartService {
     @Transactional
     @CacheEvict(value = "dashboardStats", allEntries = true)
     public PartResponseDTO processQADecision(Long id, String batch, String newStatus, String remarks, Set<String> actorRoles) {
-        StockBalance pending = balanceRepository
-                .findByPartIdAndBatchNumberAndStatus(id, batch, StockStatus.PENDING_QA)
-                .orElseThrow(() -> new ResourceNotFoundException("Pending stock not found for batch: " + batch));
-        int qty = pending.getQuantity();
+        List<StockBalance> pendingRows = balanceRepository
+                .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, batch, StockStatus.PENDING_QA);
+        if (pendingRows.isEmpty()) {
+            throw new ResourceNotFoundException("Pending stock not found for batch: " + batch);
+        }
+        StockBalance pending = pendingRows.get(0);
+        int qty = pendingRows.stream().mapToInt(StockBalance::getQuantity).sum();
         boolean approved = StockStatus.APPROVED.name().equalsIgnoreCase(newStatus);
         // AS9100: releasing stock needs operator + QA dual sign-off, which only the QA
         // Inspection flow (qa-service -> Kafka) enforces. This shortcut may only approve
@@ -597,8 +633,8 @@ public class PartServiceImpl implements PartService {
         }
         PartResponseDTO result = addStock(id, quantity, null, location, null, null,
                 null, rmaRef.trim(), null, null, null, null);
-        balanceRepository.findByPartIdAndBatchNumberAndStatus(id, result.getBatchNumber(), StockStatus.PENDING_QA)
-                .ifPresent(b -> {
+        balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, result.getBatchNumber(), StockStatus.PENDING_QA)
+                .forEach(b -> {
                     b.setCustomerReturnRef(rmaRef.trim());
                     balanceRepository.save(b);
                 });
@@ -797,28 +833,16 @@ public class PartServiceImpl implements PartService {
             b.setQuantity(have - take);
             balanceRepository.save(b);
             remaining -= take;
+            // Return the units to APPROVED at the SAME bin, carrying the lot's
+            // manufacture date, expiry and PO number (previously all were dropped and
+            // the released stock landed on a row with no location).
+            moveToStatus(partId, batch, StockStatus.APPROVED, take, b.getLocation(),
+                    b.getManufacturedAt(), b.getExpiryDate(), b.getPoNumber());
         }
         if (remaining > 0) {
             throw new RuntimeException("Cannot release " + quantity + " units - concurrent update reduced "
                     + "RESERVED quantity for batch " + batch);
         }
-
-        List<StockBalance> approvedBalances = balanceRepository
-                .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(partId, batch, StockStatus.APPROVED);
-        StockBalance approvedStock;
-        if (!approvedBalances.isEmpty()) {
-            approvedStock = balanceRepository.lockById(approvedBalances.get(0).getId())
-                    .orElseThrow(() -> new ResourceNotFoundException(
-                            "Stock balance not found: " + approvedBalances.get(0).getId()));
-        } else {
-            approvedStock = StockBalance.builder()
-                    .partId(partId).batchNumber(batch)
-                    .status(StockStatus.APPROVED).quantity(0).build();
-        }
-
-        approvedStock.setExpiryDate(reservedBalances.get(0).getExpiryDate());
-        approvedStock.setQuantity(approvedStock.getQuantity() + quantity);
-        balanceRepository.save(approvedStock);
 
         //netquantity unchanges - moving RESERVED -> APPROVED, same zero-log convention
         transactionService.logTransaction(partId, batch, "STOCK_RESERVATION_RELEASE", 0, null,
@@ -917,8 +941,10 @@ public class PartServiceImpl implements PartService {
             balanceRepository.save(source);
         }
 
+        // Match the target row on status too: otherwise moving APPROVED units into a bin that
+        // already holds a RESERVED / PENDING_QA row of the same batch merged them into it.
         StockBalance targetUnlocked = balanceRepository
-                .findByPartIdAndBatchNumberAndLocation(id, batch, toBin)
+                .findByPartIdAndBatchNumberAndLocationAndStatus(id, batch, toBin, source.getStatus())
                 .orElse(null);
         StockBalance target;
         if (targetUnlocked != null) {
@@ -931,7 +957,13 @@ public class PartServiceImpl implements PartService {
         }
 
         target.setQuantity(target.getQuantity() + qty);
+        // Carry ALL lot metadata to the new bin — manufacturedAt (shelf-life/cure date),
+        // PO number (supplier traceability / RTV debit note) and customer-return ref were lost.
         target.setExpiryDate(source.getExpiryDate());
+        if (target.getManufacturedAt() == null) target.setManufacturedAt(source.getManufacturedAt());
+        if (target.getPoNumber() == null) target.setPoNumber(source.getPoNumber());
+        if (target.getCustomerReturnRef() == null) target.setCustomerReturnRef(source.getCustomerReturnRef());
+        if (target.getSourceProductionOrderRef() == null) target.setSourceProductionOrderRef(source.getSourceProductionOrderRef());
         balanceRepository.save(target);
 
         // Net quantity for this batch is unchanged — same bin-to-bin caveat as

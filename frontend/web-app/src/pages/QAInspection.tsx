@@ -668,7 +668,7 @@ const QAInspection = () => {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
-                      Calibrated Tool
+                      Calibrated Tool {form.approvedQty > 0 ? '*' : '(optional for rejection)'}
                     </label>
                     <select
                       value={form.equipmentAssetTag || ''}

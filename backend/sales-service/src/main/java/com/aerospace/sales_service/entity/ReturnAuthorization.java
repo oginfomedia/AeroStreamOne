@@ -48,6 +48,11 @@ public class ReturnAuthorization {
     private LocalDateTime inspectedAt;
     private String inspectionNotes;
 
+    // CREDIT_RECOMMENDED: credit memo raised and posted to finance (reduces the customer's AR).
+    private String creditMemoNumber;
+    @Column(precision = 15, scale = 2)
+    private java.math.BigDecimal creditAmount;
+
     private String requestedBy;
     private LocalDateTime createdAt;
 

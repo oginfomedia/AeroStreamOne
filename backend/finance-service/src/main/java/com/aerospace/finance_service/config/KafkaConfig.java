@@ -21,6 +21,16 @@ import org.springframework.util.backoff.FixedBackOff;
 @Configuration
 public class KafkaConfig {
 
+    // The consumers read the record value with the default StringDeserializer, but every
+    // @KafkaListener takes a typed event POJO. Without a JSON RecordMessageConverter the
+    // String -> POJO conversion fails, so no business event was ever auto-posted.
+    // Spring Boot wires this bean into the auto-configured listener container factory;
+    // the target type is taken from the listener method parameter (no type headers needed).
+    @Bean
+    public org.springframework.kafka.support.converter.RecordMessageConverter kafkaJsonMessageConverter() {
+        return new org.springframework.kafka.support.converter.StringJsonMessageConverter();
+    }
+
     @Bean
     public DefaultErrorHandler kafkaErrorHandler(KafkaTemplate<Object, Object> kafkaTemplate) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,

@@ -52,10 +52,11 @@ class NcrMrbApprovalTest {
         when(ncrRepository.findById(1L)).thenAnswer(i -> Optional.of(ncr));
         when(ncrRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(capaRepository.findByNcrIdOrderByCreatedAtDesc(anyLong())).thenReturn(List.of());
-        when(balanceRepository.findByPartIdAndBatchNumberAndStatus(10L, "B-1", StockStatus.REJECTED))
-                .thenReturn(Optional.of(rejected));
-        when(balanceRepository.findByPartIdAndBatchNumberAndStatus(10L, "B-1", StockStatus.APPROVED))
-                .thenReturn(Optional.empty());
+        // NcrServiceImpl now handles a batch split across several bins, so it reads every row.
+        when(balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(10L, "B-1", StockStatus.REJECTED))
+                .thenReturn(List.of(rejected));
+        when(balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(10L, "B-1", StockStatus.APPROVED))
+                .thenReturn(List.of());
         when(balanceRepository.lockById(99L)).thenReturn(Optional.of(rejected));
     }
 

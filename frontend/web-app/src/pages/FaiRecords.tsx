@@ -288,10 +288,10 @@ const FaiRecords = () => {
                       className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-sm text-slate-600 cursor-not-allowed" />
                   </div>
                   <div>
-                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Calibrated Tool</label>
+                    <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Calibrated Tool * <span className="normal-case font-medium text-slate-400">(or a gauge on a characteristic row)</span></label>
                     <select value={equipmentAssetTag} onChange={e => setEquipmentAssetTag(e.target.value)}
                       className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm">
-                      <option value="">— None —</option>
+                      <option value="">— Gauge entered per characteristic —</option>
                       {equipmentList.map(eq => {
                         const locked = eq.status !== 'ACTIVE' || !eq.nextCalibrationDueAt || eq.overdue;
                         const reason = eq.status !== 'ACTIVE' ? eq.status : !eq.nextCalibrationDueAt ? 'UNCALIBRATED' : eq.overdue ? 'OVERDUE' : '';

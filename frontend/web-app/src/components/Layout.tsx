@@ -327,6 +327,13 @@ const navItems = [
     roles: ['MANAGER', 'ADMIN']
   },
   {
+    path: '/operations-analytics',
+    label: 'Operations Analytics',
+    icon: <BarChart3 size={18} />,
+    description: 'Inventory value, yield, QA & sales KPIs',
+    roles: ['MANAGER', 'ADMIN']
+  },
+  {
     path: '/audit-trail',
     label: 'Audit Trail',
     icon: <History size={18} />,

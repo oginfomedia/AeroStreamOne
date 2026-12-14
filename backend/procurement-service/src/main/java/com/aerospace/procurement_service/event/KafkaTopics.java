@@ -29,4 +29,7 @@ public class KafkaTopics {
     // Published when a Vendor Invoice's status flips to APPROVED — consumed by
     // finance-service's PostingEngine to raise the AP liability journal entry.
     public static final String VENDOR_INVOICE_APPROVED = "vendor-invoice-approved";
+
+    // Published when a debit note is raised — finance-service nets it against AP.
+    public static final String DEBIT_NOTE_RAISED = "debit-note-raised";
 }

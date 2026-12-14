@@ -87,11 +87,16 @@ public class ProductionCompletionConsumer {
         }
 
         String batch = documentSequenceService.generate("BATCH");
+        // AS9100 §8.6: QC-required finished goods must pass final inspection before release.
+        // Crediting them straight to APPROVED meant qa-service never saw the lot, so no
+        // InspectionReport -> no CoC -> DispatchService permanently blocked the shipment.
+        // Route them to PENDING_QA so they appear in the QA inspection queue like a GRN lot.
+        StockStatus targetStatus = part.isQcRequired() ? StockStatus.PENDING_QA : StockStatus.APPROVED;
         StockBalance balance = StockBalance.builder()
                 .partId(part.getId())
                 .batchNumber(batch)
                 .quantity(qty)
-                .status(StockStatus.APPROVED)
+                .status(targetStatus)
                 .uom(part.getUom())
                 .location(event.getOutputLocationCode())
                 .sourceProductionOrderRef(sourceRef)
@@ -102,8 +107,8 @@ public class ProductionCompletionConsumer {
         transactionService.logTransaction(part.getId(), batch, "PRODUCTION_RECEIPT", qty,
                 event.getPoNumber(), "Credited from completed Production Order " + event.getPoNumber());
 
-        log.info("[PRODUCTION-CREDIT] Credited {} units of {} (batch {}) from PO {}",
-                qty, part.getSkuCode(), batch, event.getPoNumber());
+        log.info("[PRODUCTION-CREDIT] Credited {} units of {} (batch {}, status {}) from PO {}",
+                qty, part.getSkuCode(), batch, targetStatus, event.getPoNumber());
 
         try {
             inventoryProducer.sendStockReceivedEvent(StockReceivedEvent.builder()
@@ -114,6 +119,12 @@ public class ProductionCompletionConsumer {
                     .supplier("PRODUCTION: " + event.getPoNumber())
                     .location(event.getOutputLocationCode())
                     .receivedBy(event.getSupervisorName())
+                    .skuCode(part.getSkuCode())
+                    .poNumber(event.getPoNumber())
+                    .qcRequired(part.isQcRequired())
+                    .sourceType("PRODUCTION")
+                    .unitPrice(part.getUnitPrice())
+                    .uom(part.getUom())
                     .build());
         } catch (Exception ex) {
             log.warn("[KAFKA] STOCK_RECEIVED publish failed for PO {}: {}", event.getPoNumber(), ex.getMessage());

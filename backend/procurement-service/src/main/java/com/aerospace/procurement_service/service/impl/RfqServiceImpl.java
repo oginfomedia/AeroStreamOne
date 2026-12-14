@@ -37,12 +37,24 @@ public class RfqServiceImpl implements RfqService {
     private final DocumentSequenceService documentSequenceService;
     private final ProcurementEventPublisher eventPublisher;
     private final PurchaseOrderService purchaseOrderService;
+    private final com.aerospace.procurement_service.client.InventoryClient inventoryClient;
 
     @Override
     @Transactional
     public RfqResponse createRfq(Long prId, CreateRfqRequest request) {
         PurchaseRequisition pr = prRepository.findById(prId)
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase Requisition not found: " + prId));
+        // PUR-BR-002: only an APPROVED requisition can go out for quotation. After approval a PR
+        // sits in DRAFT (see PurchaseRequisitionServiceImpl.approve); PENDING_APPROVAL means
+        // nobody has signed it off yet.
+        if (pr.getStatus() == PRStatus.PENDING_APPROVAL) {
+            throw new IllegalStateException("PR " + pr.getPrNumber()
+                    + " is still awaiting approval — it must be approved before an RFQ can be raised.");
+        }
+        if (pr.getStatus() == PRStatus.CANCELLED || pr.getStatus() == PRStatus.PO_RAISED) {
+            throw new IllegalStateException("PR " + pr.getPrNumber() + " is " + pr.getStatus()
+                    + " — an RFQ cannot be raised from it.");
+        }
 
         Set<Supplier> suppliers = request.getSupplierIds().stream()
                 .map(id -> supplierRepository.findById(id)
@@ -53,6 +65,7 @@ public class RfqServiceImpl implements RfqService {
         }
         for(Supplier s: suppliers) {
             assertEligible(s);
+            assertOnPartAvl(pr, s);
         }
 
         RequestForQuotation rfq = RequestForQuotation.builder()
@@ -105,7 +118,10 @@ public class RfqServiceImpl implements RfqService {
                 .map(id -> supplierRepository.findById(id)
                         .orElseThrow(() -> new ResourceNotFoundException("Supplier not found: " + id)))
                 .collect(Collectors.toList());
-        newSuppliers.forEach(this::assertEligible);            
+        newSuppliers.forEach(s -> {
+            assertEligible(s);
+            assertOnPartAvl(rfq.getPurchaseRequisition(), s);
+        });            
 
         if (newSuppliers.isEmpty()) {
             throw new IllegalArgumentException("Every selected supplier is already invited to this RFQ");
@@ -256,9 +272,21 @@ public class RfqServiceImpl implements RfqService {
                 .map(this::toQuotationDTO).collect(Collectors.toList());
     }
 
+    private void assertOnPartAvl(PurchaseRequisition pr, Supplier s) {
+        if (pr == null) return;
+        inventoryClient.assertSupplierOnAvl(pr.getPartId(), s.getId(),
+                s.getName() + " (" + s.getVendorCode() + ")",
+                pr.getSkuCode() != null ? pr.getSkuCode() : String.valueOf(pr.getPartId()));
+    }
+
     private void assertEligible(Supplier s) {
         if(!s.isActive() || !"CERTIFIED".equalsIgnoreCase(s.getCertificationStatus())) {
             throw new IllegalStateException("Supplier "+s.getId()+ " (" + s.getName() + ") is not active/certified");
+        }
+        // Supplier onboarding (QA / authority sign-off) must be complete before it can be sourced.
+        if (s.getConfirmationStatus() != com.aerospace.procurement_service.entity.SupplierConfirmationStatus.CONFIRMED) {
+            throw new IllegalStateException("Supplier " + s.getName() + " (" + s.getVendorCode()
+                    + ") has not been CONFIRMED by QA (current: " + s.getConfirmationStatus() + ").");
         }
         // A suspended supplier can't be awarded a PO, so don't invite it to quote either
         if (s.isAslSuspended()) {

@@ -31,6 +31,7 @@ public class DebitNoteServiceImpl implements DebitNoteService {
     private final PurchaseOrderRepository poRepository;
     private final DocumentSequenceService documentSequenceService;
     private final DebitNoteMapper mapper;
+    private final com.aerospace.procurement_service.event.producer.ProcurementEventPublisher eventPublisher;
 
     // Kafka-driven, like PurchaseOrderServiceImpl.applyQaOutcome — closes the loop from
     // "rejected and sent back" to "the supplier owes us credit for it."
@@ -80,6 +81,23 @@ public class DebitNoteServiceImpl implements DebitNoteService {
                 .build();
 
         debitNoteRepository.save(note);
+        // Net the credit against Accounts Payable in finance (previously AP kept showing the
+        // full invoice as owed, because the debit note never left procurement-service).
+        if (amount.signum() > 0 && po.getSupplier() != null) {
+            try {
+                eventPublisher.publishDebitNoteRaised(com.aerospace.procurement_service.event.DebitNoteRaisedEvent.builder()
+                        .debitNoteNumber(note.getDebitNoteNumber())
+                        .supplierId(po.getSupplier().getId())
+                        .poNumber(po.getPoNumber())
+                        .ncrNumber(note.getNcrNumber())
+                        .amount(amount)
+                        .currency(po.getCurrency())
+                        .build());
+            } catch (Exception ex) {
+                log.warn("[DEBIT-NOTE] Failed to publish DEBIT_NOTE_RAISED for {}: {}",
+                        note.getDebitNoteNumber(), ex.getMessage());
+            }
+        }
         log.info("📢 [PROCUREMENT] Debit Note {} raised against {} for {} units of {} (NCR {})",
                 note.getDebitNoteNumber(), note.getSupplierName(), qty, event.getSkuCode(), event.getNcrNumber());
     }

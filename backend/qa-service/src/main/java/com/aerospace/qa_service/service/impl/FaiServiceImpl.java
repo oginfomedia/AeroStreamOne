@@ -41,7 +41,8 @@ public class FaiServiceImpl implements FaiService {
 
     @Override
     @Transactional
-    public void autoQueueIfFirstArticle(Long partId, String partName, String skuCode) {
+    public void autoQueueIfFirstArticle(Long partId, String partName, String skuCode,
+                                        String batchNumber, String poNumber) {
         if (faiRecordRepository.existsByPartId(partId)) {
             return; // already has an FAI (pending or complete) — nothing to do
         }
@@ -50,6 +51,8 @@ public class FaiServiceImpl implements FaiService {
                 .partId(partId)
                 .partName(partName)
                 .skuCode(skuCode)
+                .batchNumber(batchNumber)
+                .poNumber(poNumber)
                 .status(FaiStatus.PENDING)
                 .build();
         faiRecordRepository.save(record);
@@ -109,11 +112,20 @@ public class FaiServiceImpl implements FaiService {
         if (record.getInspectorUsername() == null) {
             throw new IllegalStateException("Cannot sign FAI: no authenticated inspector.");
         }
+        // AS9100 §7.1.5: an FAI is a measurement record — at least one calibrated gauge must be
+        // traceable, either on the header or on a characteristic row. Previously a blank tag
+        // skipped the lockout entirely, so an FAI could be signed with no gauge at all and
+        // would never show up in an out-of-tolerance impact search.
+        boolean rowGaugeGiven = dto.getCharacteristics() != null && dto.getCharacteristics().stream()
+                .anyMatch(c -> c.getCmmToolUsed() != null && !c.getCmmToolUsed().isBlank());
         if (dto.getEquipmentAssetTag() != null && !dto.getEquipmentAssetTag().isBlank()) {
             calibrationService.assertUsableForMeasurement(dto.getEquipmentAssetTag());
             record.setEquipmentAssetTag(dto.getEquipmentAssetTag().trim());
-        } else {
+        } else if (rowGaugeGiven) {
             record.setEquipmentAssetTag(null);
+        } else {
+            throw new IllegalArgumentException("A calibrated gauge / CMM asset tag is required: enter it on the "
+                    + "FAI header or on at least one characteristic row.");
         }
         record.setDrawingNumber(dto.getDrawingNumber());
         record.setParentAssemblyPartNo(dto.getParentAssemblyPartNo());

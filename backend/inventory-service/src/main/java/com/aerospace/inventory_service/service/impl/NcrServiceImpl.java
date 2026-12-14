@@ -109,8 +109,10 @@ public class NcrServiceImpl implements NcrService {
         }
 
         // Fail early if there is nothing to disposition (same message as the stock step).
-        balanceRepository.findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED)
-                .orElseThrow(() -> noRejectedStock(ncr));
+        if (balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(
+                ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED).isEmpty()) {
+            throw noRejectedStock(ncr);
+        }
 
         // Truncated to micros = what Postgres timestamp(6) stores, so the hash can be re-computed later.
         LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
@@ -222,14 +224,27 @@ public class NcrServiceImpl implements NcrService {
     // The actual ledger change. Called only once the disposition is fully authorised:
     // straight away for RETURN_TO_VENDOR / SCRAP, after MRB approval for USE_AS_IS / REWORK.
     private void applyStockMovement(NonConformanceReport ncr, DispositionType type, String signerName) {
-        StockBalance rejectedUnlocked = balanceRepository
-                .findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED)
-                .orElseThrow(() -> noRejectedStock(ncr));
-        // Lock the exact row we're about to deduct and recompute qty against the locked quantity.
-        StockBalance rejected = balanceRepository.lockById(rejectedUnlocked.getId())
-                .orElseThrow(() -> noRejectedStock(ncr));
+        // A REJECTED batch may be split across several bins (transferStock). Disposition the
+        // NCR quantity across all of them, row by row, each row locked before it is changed.
+        List<StockBalance> rows = balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(
+                ncr.getPartId(), ncr.getBatchNumber(), StockStatus.REJECTED);
+        if (rows.isEmpty()) {
+            throw noRejectedStock(ncr);
+        }
+        int remaining = ncr.getQuantity() != null ? ncr.getQuantity() : 0;
+        for (StockBalance unlocked : rows) {
+            if (remaining <= 0) break;
+            StockBalance rejected = balanceRepository.lockById(unlocked.getId())
+                    .orElseThrow(() -> noRejectedStock(ncr));
+            int qty = Math.min(remaining, rejected.getQuantity());
+            if (qty <= 0) continue;
+            remaining -= qty;
+            applyStockMovementToRow(ncr, type, signerName, rejected, qty);
+        }
+    }
 
-        int qty = Math.min(ncr.getQuantity(), rejected.getQuantity());
+    private void applyStockMovementToRow(NonConformanceReport ncr, DispositionType type, String signerName,
+                                         StockBalance rejected, int qty) {
         String remarks = ncr.getDispositionRemarks();
 
         switch (type) {
@@ -294,8 +309,12 @@ public class NcrServiceImpl implements NcrService {
         rejected.setQuantity(rejected.getQuantity() - qty);
         balanceRepository.save(rejected);
 
+        // Match the target bucket at the SAME location, so the stock does not jump bins.
         StockBalance targetUnlocked = balanceRepository
-                .findByPartIdAndBatchNumberAndStatus(ncr.getPartId(), ncr.getBatchNumber(), target)
+                .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(ncr.getPartId(), ncr.getBatchNumber(), target)
+                .stream()
+                .filter(b -> java.util.Objects.equals(b.getLocation(), rejected.getLocation()))
+                .findFirst()
                 .orElse(null);
         StockBalance row;
         if (targetUnlocked != null) {

@@ -30,4 +30,7 @@ public class KafkaTopics {
 
     public static final String COMPLIANCE_FAI_COMPLETED = "compliance.fai.completed";
     public static final String CAPA_EVENT = "inventory.capa.event";
+
+    // Published by qa-service when a gauge FAILS calibration (suspect lots to quarantine).
+    public static final String CALIBRATION_OOT = "qa.calibration.oot";
 }

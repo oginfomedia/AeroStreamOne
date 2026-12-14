@@ -76,6 +76,10 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 throw new IllegalStateException(
                         "Cannot raise a PO from cancelled Purchase Requisition " + sourcePr.getPrNumber() + ".");
             }
+            if (sourcePr.getStatus() == com.aerospace.procurement_service.entity.PRStatus.PENDING_APPROVAL) {
+                throw new IllegalStateException("PUR-BR-002: Purchase Requisition " + sourcePr.getPrNumber()
+                        + " is still awaiting approval — approve it before raising a PO.");
+            }
         }
 
         assertLinesPurchasable(request);
@@ -85,6 +89,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
         // Aerospace Business Rule: Verify supplier ASL compliance & valid certifications
         validateSupplierAslCompliance(supplier);
+        assertLinesOnAvl(request, supplier);
 
         // 2. Map the request to an Entity
         PurchaseOrder po = poMapper.toEntity(request);
@@ -405,6 +410,22 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return poMapper.toDTO(poRepository.save(po));
     }
 
+    // AS9100 §8.4 part-level AVL: each line's part must list this supplier (when the part has an AVL).
+    private void assertLinesOnAvl(PurchaseOrderRequest request, Supplier supplier) {
+        if (request.getItems() == null) return;
+        java.util.Set<String> checked = new java.util.HashSet<>();
+        for (com.aerospace.procurement_service.dto.POLineItemDTO line : request.getItems()) {
+            String sku = line.getSkuCode();
+            if (sku == null || sku.isBlank() || !checked.add(sku.trim().toUpperCase())) continue;
+            java.util.Map<String, Object> part = inventoryClient.getPartBySku(sku.trim());
+            Object pid = part.get("id");
+            if (pid instanceof Number n) {
+                inventoryClient.assertSupplierOnAvl(n.longValue(), supplier.getId(),
+                        supplier.getName() + " (" + supplier.getVendorCode() + ")", sku.trim());
+            }
+        }
+    }
+
     // Procurement-type gate: every PO line SKU must be a BUY or MAKE_OR_BUY part.
     private void assertLinesPurchasable(PurchaseOrderRequest request) {
         if (request.getItems() == null) return;
@@ -664,6 +685,16 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional
     public void createFromAwardedQuotation(PurchaseRequisition pr, RequestForQuotation rfq, Quotation winner) {
+        // The awarded-quotation path used to skip every gate that a manual PO goes through.
+        // Apply the same ASL, MAKE/BUY and part-AVL checks here.
+        validateSupplierAslCompliance(winner.getSupplier());
+        if (pr.getSkuCode() != null && !pr.getSkuCode().isBlank()) {
+            java.util.Map<String, Object> part = inventoryClient.getPartBySku(pr.getSkuCode().trim());
+            inventoryClient.assertPurchasable(part, pr.getSkuCode().trim());
+        }
+        inventoryClient.assertSupplierOnAvl(pr.getPartId(), winner.getSupplier().getId(),
+                winner.getSupplier().getName() + " (" + winner.getSupplier().getVendorCode() + ")",
+                pr.getSkuCode() != null ? pr.getSkuCode() : String.valueOf(pr.getPartId()));
         PurchaseOrder po = new PurchaseOrder();
         po.setSupplier(winner.getSupplier());
         po.setOrderDate(LocalDateTime.now());
@@ -725,6 +756,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         if (!supplier.isActive()) {
             throw new IllegalStateException("ASL Block: Cannot create/submit PO for a deactivated supplier ("
                     + supplier.getVendorCode() + ").");
+        }
+        if (supplier.getConfirmationStatus()
+                != com.aerospace.procurement_service.entity.SupplierConfirmationStatus.CONFIRMED) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " has not been CONFIRMED by QA / authority (current: " + supplier.getConfirmationStatus() + ").");
         }
         if (supplier.isAslSuspended()) {
             throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()

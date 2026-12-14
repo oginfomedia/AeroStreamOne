@@ -22,4 +22,13 @@ public class StockReceivedEvent {
     private String supplier;
     private String location;
     private String receivedBy;
+    // Added so qa-service can auto-queue FAI per real receipt (lot + PO) instead of per part master.
+    private String skuCode;
+    private String poNumber;
+    private Boolean qcRequired;
+    // "GRN" for a purchase receipt, "PRODUCTION" for finished goods from a Production Order.
+    private String sourceType;
+    // Standard unit cost of the part at receipt — reporting-service values inventory with it.
+    private java.math.BigDecimal unitPrice;
+    private String uom;
 }

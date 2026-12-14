@@ -66,7 +66,8 @@ public class InventoryConsumer {
 
     @KafkaListener(
         topics = KafkaTopics.COMPLIANCE_FAI_COMPLETED,
-        groupId = "inventory-group"
+        groupId = "inventory-group",
+        containerFactory = "faiResultKafkaListenerContainerFactory"
     )
     public void consumeFaiResult(@Payload FaiResultEvent event) {
         log.info("FAI Result received — FAI: {}, PartId: {}, Result: {}",

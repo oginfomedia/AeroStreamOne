@@ -13,6 +13,7 @@ export const API_URLS = {
   productionResource: process.env.REACT_APP_PRODUCTION_RESOURCE_API_URL || '/api/v1',
   procurement: process.env.REACT_APP_PROCUREMENT_API_URL || '/api',
   workOrder: process.env.REACT_APP_WORK_ORDER_API_URL || '/api/v1',
+  reporting: process.env.REACT_APP_REPORTING_API_URL || '/api/reports',
 };
 
 // Notification websocket — goes through api-gateway's dedicated `/ws/**` route

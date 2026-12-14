@@ -4,14 +4,23 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-// QA service listens for this — when inventory receives a GRN,
-// QA gets notified that a batch is waiting for inspection
-// This matches PartCreatedEvent from inventory-service
+// Mirrors inventory-service's StockReceivedEvent, published on "stock-received-events"
+// for every real receipt (GRN lot or finished goods from a Production Order).
+// Previously this class mirrored PartCreatedEvent and the listener sat on "inventory.created",
+// so FAI was queued when a part master was created — with no PO and no batch.
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class StockReceivedEvent {
-    private Long id;            // partId in inventory
-    private String name;        // part name — for display in QA queue
-    private String serialNumber; // SKU code
+    private Long partId;
+    private String partName;
+    private String batchNumber;
+    private Integer quantityReceived;
+    private String supplier;
+    private String location;
+    private String receivedBy;
+    private String skuCode;
+    private String poNumber;
+    private Boolean qcRequired;
+    private String sourceType; // GRN | PRODUCTION
 }

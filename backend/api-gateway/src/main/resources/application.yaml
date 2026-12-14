@@ -76,6 +76,36 @@ spring:
           predicates: [Path=/api/v1/audit/production-resource]
           filters:
             - RewritePath=/api/v1/audit/production-resource, /api/audit-log
+        - id: audit-sales
+          uri: http://${SALES_HOST:localhost}:8091
+          predicates: [Path=/api/v1/audit/sales]
+          filters:
+            - RewritePath=/api/v1/audit/sales, /api/audit-log
+        - id: audit-finance
+          uri: http://${FINANCE_HOST:localhost}:8092
+          predicates: [Path=/api/v1/audit/finance]
+          filters:
+            - RewritePath=/api/v1/audit/finance, /api/audit-log
+
+        # Approval matrix / history (common-lib, unversioned /api/approval-*). Same problem
+        # as the audit log: every service serves the same path, so each gets its own prefix.
+        # The frontend used to call each service directly on localhost:8086/8091/8092,
+        # which bypassed the gateway and broke on any non-local deployment.
+        - id: approval-procurement
+          uri: http://${PROCUREMENT_HOST:localhost}:8086
+          predicates: [Path=/api/v1/approval/procurement/**]
+          filters:
+            - RewritePath=/api/v1/approval/procurement/(?<rest>.*), /api/${rest}
+        - id: approval-sales
+          uri: http://${SALES_HOST:localhost}:8091
+          predicates: [Path=/api/v1/approval/sales/**]
+          filters:
+            - RewritePath=/api/v1/approval/sales/(?<rest>.*), /api/${rest}
+        - id: approval-finance
+          uri: http://${FINANCE_HOST:localhost}:8092
+          predicates: [Path=/api/v1/approval/finance/**]
+          filters:
+            - RewritePath=/api/v1/approval/finance/(?<rest>.*), /api/${rest}
 
         # Auth Service Routes (public - no authentication)
         - id: auth-service

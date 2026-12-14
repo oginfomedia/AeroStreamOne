@@ -20,13 +20,9 @@ import java.util.Set;
 @Slf4j
 public class DataSeeder implements CommandLineRunner {
 
-    private static final List<String> ALL_ROLES = List.of(
-        "STORE_KEEPER", "QA_INSPECTOR", "PRODUCTION_ENGINEER",
-        "PROCUREMENT_OFFICER", "MANAGER", "ADMIN", "SUPPLIER",
-        "PRODUCTION_SUPERVISOR", "MAINTENANCE_ENGINEER", "SALES_EXECUTIVE",
-        "SALES_MANAGER", "WAREHOUSE_OPERATOR",
-        "FINANCE_MANAGER", "ACCOUNTANT"
-    );
+    // Derived from the RoleName enum so the two can no longer drift apart.
+    private static final List<String> ALL_ROLES = java.util.Arrays.stream(
+            com.aerospace.auth_service.entity.RoleName.values()).map(Enum::name).toList();
 
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;

@@ -891,6 +891,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         if (inspectionToolTag != null) {
             stage.setCalibratedToolTag(inspectionToolTag);
         }
+        // AS9100 §7.1.5: accepting product at an inspection stage needs a traceable,
+        // in-calibration gauge (given at stage start or now). Without it the result is
+        // not traceable and the lot escapes out-of-tolerance recall.
+        if (good > 0 && (stage.getCalibratedToolTag() == null || stage.getCalibratedToolTag().isBlank())) {
+            throw new IllegalArgumentException("A calibrated gauge asset tag is required to accept parts at a "
+                    + "QA_INSPECTION stage. Enter the asset tag of the instrument used.");
+        }
         ProductionStageLog savedStage = stageLogRepository.save(stage);
         releaseResources(savedStage); // release on both COMPLETED and FAILED — not just success
         if (savedStage.getStatus() == StageStatus.COMPLETED) {

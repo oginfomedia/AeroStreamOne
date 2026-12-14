@@ -22,8 +22,22 @@ public class SalesDispatchEventConsumer {
         }
         log.info("Received SalesOrderDispatchedEvent for dispatch {}", event.getDispatchNumber());
         try {
-            postingEngine.postFromEvent(PostingTriggerType.SALES_DISPATCH_CONFIRMED,
-                    event.getTotalAmount(), event.getCurrency(), "SALES_DISPATCH", event.getDispatchNumber(), null, null);
+            // customerId tags the debit (AR) line so AR aging / ledger can group by customer.
+            try {
+                postingEngine.postFromEvent(PostingTriggerType.SALES_DISPATCH_CONFIRMED,
+                        event.getTotalAmount(), event.getCurrency(), "SALES_DISPATCH", event.getDispatchNumber(),
+                        null, null, null, event.getCustomerId());
+            } catch (com.aerospace.finance_service.exception.ResourceNotFoundException notSynced) {
+                if (event.getCustomerId() == null || !String.valueOf(notSynced.getMessage()).startsWith("Customer ")) {
+                    throw notSynced;
+                }
+                // Customer mirror not synced yet — still post the revenue, untagged, rather than lose it.
+                log.warn("Customer {} not yet synced to finance — posting dispatch {} without counterparty",
+                        event.getCustomerId(), event.getDispatchNumber());
+                postingEngine.postFromEvent(PostingTriggerType.SALES_DISPATCH_CONFIRMED,
+                        event.getTotalAmount(), event.getCurrency(), "SALES_DISPATCH", event.getDispatchNumber(),
+                        null, null);
+            }
         } catch (Exception ex) {
             log.error("Failed to post journal for SalesOrderDispatchedEvent dispatch={}: {}",
                     event.getDispatchNumber(), ex.getMessage(), ex);

@@ -58,9 +58,22 @@ public class PostingEngineImpl implements PostingEngine {
 
         List<JournalLineCreateDTO> lines = new ArrayList<>();
 
+        // `amount` is the NET (pre-tax) value. A plain tax line must be balanced by grossing up
+        // the counter side, otherwise debits != credits:
+        //   OUTPUT tax (sales):    Dr AR (net+tax) / Cr Revenue (net) / Cr Output tax (tax)
+        //   INPUT  tax (purchase): Dr Expense (net) / Dr Input tax (tax) / Cr AP (net+tax)
+        // Reverse charge adds its own self-balancing Dr/Cr pair, so the main lines stay at net.
+        BigDecimal debitAmount = amount;
+        BigDecimal creditAmount = amount;
+
         if (rule.getTaxRuleCode() != null && !rule.getTaxRuleCode().isBlank()) {
             TaxCalculationResult tax = taxCalculator.calculate(rule.getTaxRuleCode(), amount);
             if (!tax.isReverseCharge()) {
+                if (tax.getDirection() == TaxRate.TaxDirection.OUTPUT) {
+                    debitAmount = amount.add(tax.getTaxAmount());
+                } else if (tax.getDirection() == TaxRate.TaxDirection.INPUT) {
+                    creditAmount = amount.add(tax.getTaxAmount());
+                }
                 lines.add(JournalLineCreateDTO.builder()
                         .accountCode(tax.getTaxAccountCode())
                         .debitAmount(tax.getDirection() == TaxRate.TaxDirection.INPUT ? tax.getTaxAmount() : BigDecimal.ZERO)
@@ -84,17 +97,24 @@ public class PostingEngineImpl implements PostingEngine {
         // generic PostingRule column, since only VENDOR_INVOICE_APPROVED and
         // CUSTOMER_INVOICE ever pass a non-null supplierId/customerId here.
         JournalLineCreateDTO.JournalLineCreateDTOBuilder debitLine = JournalLineCreateDTO.builder()
-                .accountCode(rule.getDebitAccountCode()).debitAmount(amount).currency(currency)
+                .accountCode(rule.getDebitAccountCode()).debitAmount(debitAmount).currency(currency)
                 .costCenterId(effectiveCostCenter).profitCenterId(effectiveProfitCenter)
                 .description("Auto-posted: " + triggerEvent);
-        if (customerId != null) debitLine.customerId(customerId);
+        // A credit memo REDUCES what the customer owes, so the customer tag goes on the credit (AR) side.
+        boolean customerOnCredit = triggerEvent == PostingTriggerType.CUSTOMER_CREDIT_MEMO;
+        if (customerId != null && !customerOnCredit) debitLine.customerId(customerId);
+        // A debit note REDUCES what we owe the supplier, so the supplier tag belongs on the
+        // debit (AP) side for that trigger; for every other trigger it tags the credit side.
+        boolean supplierOnDebit = triggerEvent == PostingTriggerType.DEBIT_NOTE_RAISED;
+        if (supplierId != null && supplierOnDebit) debitLine.supplierId(supplierId);
         lines.add(debitLine.build());
 
         JournalLineCreateDTO.JournalLineCreateDTOBuilder creditLine = JournalLineCreateDTO.builder()
-                .accountCode(rule.getCreditAccountCode()).creditAmount(amount).currency(currency)
+                .accountCode(rule.getCreditAccountCode()).creditAmount(creditAmount).currency(currency)
                 .costCenterId(effectiveCostCenter).profitCenterId(effectiveProfitCenter)
                 .description("Auto-posted: " + triggerEvent);
-        if (supplierId != null) creditLine.supplierId(supplierId);
+        if (supplierId != null && !supplierOnDebit) creditLine.supplierId(supplierId);
+        if (customerId != null && customerOnCredit) creditLine.customerId(customerId);
         lines.add(creditLine.build());
 
         JournalEntryCreateDTO entryDto = JournalEntryCreateDTO.builder()

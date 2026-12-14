@@ -97,8 +97,14 @@ public class VendorInvoiceServiceImpl implements VendorInvoiceService {
                 anyVariance = true;
             } else {
                 int acceptedQty = poLine.getAcceptedQuantity() != null ? poLine.getAcceptedQuantity() : 0;
+                // Subtract what earlier invoices already billed against this PO line — otherwise a
+                // second partial invoice for the same accepted units matched cleanly and was paid twice.
+                Long billedBefore = invoiceRepository.sumBilledQuantity(po.getId(), poLine.getSkuCode());
+                int openToBill = Math.max(0, acceptedQty - (billedBefore != null ? billedBefore.intValue() : 0));
                 BigDecimal poPrice = poLine.getUnitPrice();
-                int quantityVariance = dto.getInvoicedQuantity() - acceptedQty;
+                // Partial invoicing is allowed (invoice <= open qty); over-billing is a variance.
+                int quantityVariance = dto.getInvoicedQuantity() > openToBill
+                        ? dto.getInvoicedQuantity() - openToBill : 0;
 
                 BigDecimal priceVariancePercent;
                 if (poPrice != null && poPrice.compareTo(BigDecimal.ZERO) != 0) {
@@ -117,7 +123,7 @@ public class VendorInvoiceServiceImpl implements VendorInvoiceService {
                 if (isVariance) anyVariance = true;
 
                 itemBuilder
-                        .matchedPoQuantity(acceptedQty)
+                        .matchedPoQuantity(openToBill)
                         .matchedPoUnitPrice(poPrice)
                         .quantityVariance(quantityVariance)
                         .priceVariancePercent(priceVariancePercent)

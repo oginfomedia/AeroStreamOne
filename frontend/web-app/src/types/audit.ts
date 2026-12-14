@@ -12,7 +12,8 @@ export interface AuditLogEntry {
   timestamp: string;
 }
 
-export type AuditServiceKey = 'inventory' | 'procurement' | 'qa' | 'order' | 'production' | 'productionResource';
+export type AuditServiceKey = 'inventory' | 'procurement' | 'qa' | 'order' | 'production' | 'productionResource'
+  | 'sales' | 'finance';
 
 export interface AuditLogRow extends AuditLogEntry {
   service: AuditServiceKey;

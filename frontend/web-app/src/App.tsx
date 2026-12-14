@@ -43,6 +43,7 @@ import CapaPage from './pages/CapaPage';
 import MasterDataReports from './pages/MasterDataReports';
 import ApprovalReports from './pages/ApprovalReports';
 import AuditTrail from './pages/AuditTrail';
+import OperationsAnalytics from './pages/OperationsAnalytics';
 import SlaTracking from './pages/SlaTracking';
 import UserManagement from './pages/UserManagement';
 import CustomersPage from './pages/CustomersPage';
@@ -170,6 +171,7 @@ function App() {
               <Route path="/master-data-reports" element={<MasterDataReports />} />
               <Route path="/approval-reports" element={<ApprovalReports />} />
               <Route path="/audit-trail" element={<AuditTrail />} />
+              <Route path="/operations-analytics" element={<OperationsAnalytics />} />
             </Route>
 
             {/* User Management — Admin only, not Manager */}

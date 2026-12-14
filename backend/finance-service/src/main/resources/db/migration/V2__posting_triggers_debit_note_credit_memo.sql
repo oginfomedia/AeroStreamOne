@@ -1,0 +1,8 @@
+-- New posting triggers: DEBIT_NOTE_RAISED (supplier debit note nets AP) and
+-- CUSTOMER_CREDIT_MEMO (RMA credit nets the customer AR).
+ALTER TABLE posting_rules DROP CONSTRAINT IF EXISTS posting_rules_trigger_event_check;
+ALTER TABLE posting_rules ADD CONSTRAINT posting_rules_trigger_event_check
+    CHECK (trigger_event IN ('PURCHASE_RECEIPT','SUPPLIER_INVOICE','VENDOR_INVOICE_APPROVED',
+        'INVENTORY_ADJUSTMENT','MATERIAL_CONSUMPTION','FINISHED_GOODS_RECEIPT',
+        'SALES_DISPATCH_CONFIRMED','CUSTOMER_INVOICE','MAINTENANCE_COST','QUALITY_COST',
+        'DEBIT_NOTE_RAISED','CUSTOMER_CREDIT_MEMO'));

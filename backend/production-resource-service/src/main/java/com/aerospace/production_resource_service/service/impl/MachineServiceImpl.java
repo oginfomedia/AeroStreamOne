@@ -126,21 +126,32 @@ public class MachineServiceImpl implements MachineService {
                     "Machine " + machine.getMachineCode() + " is currently in use on another operation");
         }
         if (machine.getLinkedEquipmentId() != null) {
-            // Best-effort by design: if qa-service is unreachable, don't block every
-            // machine assignment in the plant on a second service being up — log and
-            // proceed. If it IS reachable and says overdue, that's a hard block.
+            // Fail CLOSED (AS9100 §7.1.5): a machine with a linked calibrated instrument may
+            // only start an operation once its calibration has been positively verified.
+            // The old best-effort path let the machine run on an unverified (possibly
+            // out-of-tolerance) gauge whenever qa-service was unreachable.
+            EquipmentInfo equipment;
             try {
-                EquipmentInfo equipment = qaServiceClient.getEquipment(machine.getLinkedEquipmentId());
-                if (equipment != null && equipment.isOverdue()) {
-                    throw new IllegalStateException(
-                            "Machine " + machine.getMachineCode() + "'s linked calibration ("
-                                    + equipment.getAssetTag() + ") is overdue and must be recalibrated before use");
-                }
-            } catch (IllegalStateException ex) {
-                throw ex; // the overdue rejection above — let it propagate
+                equipment = qaServiceClient.getEquipment(machine.getLinkedEquipmentId());
             } catch (org.springframework.web.client.RestClientException ex) {
                 log.warn("[QA_SERVICE] Could not verify calibration for machine {} (linkedEquipmentId={}): {}",
                         machine.getMachineCode(), machine.getLinkedEquipmentId(), ex.getMessage());
+                throw new IllegalStateException("Cannot verify calibration of machine " + machine.getMachineCode()
+                        + " — QA service is unavailable. Retry when it is back online.");
+            }
+            if (equipment == null) {
+                throw new IllegalStateException("Machine " + machine.getMachineCode()
+                        + "'s linked calibration record was not found in QA.");
+            }
+            if ("OUT_OF_SERVICE".equalsIgnoreCase(equipment.getStatus())
+                    || "RETIRED".equalsIgnoreCase(equipment.getStatus())) {
+                throw new IllegalStateException("Machine " + machine.getMachineCode() + "'s linked instrument ("
+                        + equipment.getAssetTag() + ") is " + equipment.getStatus() + " and cannot be used");
+            }
+            if (equipment.isOverdue()) {
+                throw new IllegalStateException(
+                        "Machine " + machine.getMachineCode() + "'s linked calibration ("
+                                + equipment.getAssetTag() + ") is overdue and must be recalibrated before use");
             }
         }
 

@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 public class InventoryEventConsumer {
 
     private final InventoryFactRepository inventoryFactRepository;
+    private final com.aerospace.reporting_service.repository.PartDimensionRepository partDimensionRepository;
     private final ObjectMapper objectMapper;
 
     @KafkaListener(topics = "stock-received-events", containerFactory = "reportingKafkaListenerContainerFactory")
@@ -27,6 +28,22 @@ public class InventoryEventConsumer {
         try {
             StockReceivedEvent event = objectMapper.readValue(message, StockReceivedEvent.class);
             log.info("📦 Stock received: Part {} batch {}", event.getPartName(), event.getBatchNumber());
+            // Upsert the part dimension and value the fact. unitPrice was never set before,
+            // so every inventory-value report computed 0.0.
+            Double unitPrice = event.getUnitPrice() != null ? event.getUnitPrice().doubleValue() : null;
+            if (event.getPartId() != null) {
+                com.aerospace.reporting_service.entity.PartDimension dim = partDimensionRepository
+                        .findById(event.getPartId())
+                        .orElseGet(() -> com.aerospace.reporting_service.entity.PartDimension.builder()
+                                .partId(event.getPartId()).build());
+                if (event.getPartName() != null) dim.setPartName(event.getPartName());
+                if (event.getSkuCode() != null) dim.setSkuCode(event.getSkuCode());
+                if (event.getUom() != null) dim.setUom(event.getUom());
+                if (unitPrice != null) dim.setUnitPrice(unitPrice);
+                dim.setLastUpdated(LocalDateTime.now());
+                partDimensionRepository.save(dim);
+                if (unitPrice == null) unitPrice = dim.getUnitPrice();
+            }
             InventoryFact fact = InventoryFact.builder()
                     .partId(event.getPartId())
                     .partName(event.getPartName())
@@ -34,6 +51,7 @@ public class InventoryEventConsumer {
                     .quantity(event.getQuantityReceived())
                     .status("PENDING_QA")
                     .location(event.getLocation())
+                    .unitPrice(unitPrice)
                     .lastUpdated(LocalDateTime.now())
                     .build();
             inventoryFactRepository.save(fact);

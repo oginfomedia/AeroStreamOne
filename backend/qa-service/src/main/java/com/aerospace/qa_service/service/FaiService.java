@@ -7,7 +7,7 @@ import com.aerospace.qa_service.dto.FaiResponseDTO;
 import java.util.List;
 
 public interface FaiService {
-    void autoQueueIfFirstArticle(Long partId, String partName, String skuCode);
+    void autoQueueIfFirstArticle(Long partId, String partName, String skuCode, String batchNumber, String poNumber);
     FaiResponseDTO createManual(FaiCreateRequestDTO dto);
     List<FaiResponseDTO> getPendingQueue();
     FaiResponseDTO getById(Long id);

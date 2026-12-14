@@ -15,6 +15,7 @@ import com.aerospace.sales_service.entity.DispatchLine;
 import com.aerospace.sales_service.entity.DispatchStatus;
 import com.aerospace.sales_service.entity.SalesOrder;
 import com.aerospace.sales_service.entity.SalesOrderAllocation;
+import com.aerospace.sales_service.entity.SalesOrderLine;
 import com.aerospace.sales_service.entity.SalesOrderStatus;
 import com.aerospace.sales_service.event.producer.SalesProducer;
 import com.aerospace.sales_service.exception.ResourceNotFoundException;
@@ -59,14 +60,26 @@ public class DispatchServiceImpl implements DispatchService {
                 .salesOrder(order)
                 .status(DispatchStatus.PENDING)
                 .build();
+        // Pick only what is allocated AND not yet shipped (ACTIVE allocations). Using the
+        // cumulative quantityAllocated re-picked already-shipped units on any second
+        // dispatch (e.g. an RMA replacement).
         List<DispatchLine> lines = order.getLines().stream()
-                .filter(l -> l.getQuantityAllocated() != null && l.getQuantityAllocated() > 0)
-                .map(l -> DispatchLine.builder()
-                        .dispatch(dispatch).salesOrderLineId(l.getId())
-                        .partId(l.getPartId()).partNumber(l.getPartNumber())
-                        .quantity(l.getQuantityAllocated())
-                        .build())
+                .map(l -> {
+                    int open = allocationRepository
+                            .findBySalesOrderLineIdAndStatus(l.getId(), AllocationStatus.ACTIVE).stream()
+                            .mapToInt(a -> a.getQuantity() != null ? a.getQuantity() : 0).sum();
+                    return open <= 0 ? null : DispatchLine.builder()
+                            .dispatch(dispatch).salesOrderLineId(l.getId())
+                            .partId(l.getPartId()).partNumber(l.getPartNumber())
+                            .quantity(open)
+                            .build();
+                })
+                .filter(java.util.Objects::nonNull)
                 .toList();
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("Nothing left to pick: every allocated unit on order "
+                    + order.getOrderNumber() + " has already been shipped.");
+        }
         dispatch.setLines(lines);
 
         order.setStatus(SalesOrderStatus.IN_FULFILLMENT);
@@ -133,16 +146,43 @@ public class DispatchServiceImpl implements DispatchService {
         boolean fullyShipped = order.getLines().stream()
                 .allMatch(l -> l.getQuantityShipped() >= l.getQuantity());
         order.setStatus(fullyShipped ? SalesOrderStatus.DISPATCHED : SalesOrderStatus.IN_FULFILLMENT);
+        java.math.BigDecimal dispatchValue = dispatchValue(order, saved); // also consumes pending replacement qty
         salesOrderRepository.save(order);
 
-        // Sales orders don't yet track a per-order currency — every order in this
-        // system is currently INR-denominated, so this is a literal, not a lookup.
+        // Value only what THIS dispatch ships (a partial shipment used to post the whole
+        // order total every time, so revenue / AR was multiplied by the number of dispatches),
+        // in the customer's own currency instead of a hard-coded "INR".
+        String currency = order.getCustomer().getCurrency() != null && !order.getCustomer().getCurrency().isBlank()
+                ? order.getCustomer().getCurrency().trim().toUpperCase() : "INR";
         salesProducer.sendSalesOrderDispatched(order.getId(), order.getOrderNumber(),
                 saved.getDispatchNumber(), saved.getTrackingNumber(), order.getCustomer().getId(), dispatchedBy,
-                order.getTotalAmount(), "INR");
+                dispatchValue, currency);
         log.info("[DISPATCH] Confirmed — dispatchNumber={}, orderNumber={}, tracking={}",
                 saved.getDispatchNumber(), order.getOrderNumber(), trackingNumber);
         return toDTO(saved);
+    }
+
+    // Pro-rata value of the lines in this dispatch: lineTotal (after discount + tax) x shipped / ordered.
+    private java.math.BigDecimal dispatchValue(SalesOrder order, Dispatch dispatch) {
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+        for (DispatchLine line : dispatch.getLines()) {
+            SalesOrderLine soLine = order.getLines().stream()
+                    .filter(l -> l.getId().equals(line.getSalesOrderLineId()))
+                    .findFirst().orElse(null);
+            if (soLine == null || line.getQuantity() == null || soLine.getQuantity() == null
+                    || soLine.getQuantity() == 0) continue;
+            java.math.BigDecimal fullLine = soLine.getLineTotal() != null ? soLine.getLineTotal()
+                    : soLine.getUnitPrice().multiply(java.math.BigDecimal.valueOf(soLine.getQuantity()));
+            // RMA REPLACE units go out free of charge — don't bill them a second time.
+            int pendingReplacement = soLine.getReplacementQtyPending() != null ? soLine.getReplacementQtyPending() : 0;
+            int freeQty = Math.min(pendingReplacement, line.getQuantity());
+            soLine.setReplacementQtyPending(pendingReplacement - freeQty);
+            int chargeable = line.getQuantity() - freeQty;
+            if (chargeable <= 0) continue;
+            total = total.add(fullLine.multiply(java.math.BigDecimal.valueOf(chargeable))
+                    .divide(java.math.BigDecimal.valueOf(soLine.getQuantity()), 2, java.math.RoundingMode.HALF_UP));
+        }
+        return total;
     }
 
     @Override

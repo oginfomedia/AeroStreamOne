@@ -61,8 +61,14 @@ public class InspectionServiceImpl implements InspectionService {
                 : approvedQty == 0 ? QADecision.REJECTED
                 : QADecision.PARTIALLY_APPROVED;
 
+        // AS9100 §7.1.5: accepting product requires a traceable, in-calibration gauge.
+        // A blank tag used to skip the lockout, and the lot was invisible to OOT impact tracing.
+        // A full rejection may still be recorded without one (e.g. visual damage at receipt).
         if (hasText(dto.getEquipmentAssetTag())) {
             calibrationService.assertUsableForMeasurement(dto.getEquipmentAssetTag());
+        } else if (approvedQty > 0) {
+            throw new IllegalArgumentException("A calibrated gauge / equipment asset tag is required to accept "
+                    + "product (AS9100 §7.1.5). Enter the asset tag of the instrument used.");
         }
         // Step 1: Save inspection report to QA database
         // This is saved BEFORE Kafka publish — if Kafka fails, we still have the record

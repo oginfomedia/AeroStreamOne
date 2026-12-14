@@ -13,6 +13,8 @@ import com.aerospace.qa_service.entity.EquipmentStatus;
 import com.aerospace.qa_service.entity.EquipmentType;
 import com.aerospace.qa_service.entity.FaiRecord;
 import com.aerospace.qa_service.entity.InspectionReport;
+import com.aerospace.qa_service.event.CalibrationOotEvent;
+import com.aerospace.qa_service.event.producer.CalibrationProducer;
 import com.aerospace.qa_service.exception.ResourceNotFoundException;
 import com.aerospace.qa_service.repository.CalibrationRecordRepository;
 import com.aerospace.qa_service.repository.EquipmentRepository;
@@ -36,6 +38,7 @@ public class CalibrationServiceImpl implements CalibrationService {
     private final CalibrationRecordRepository calibrationRecordRepository;
     private final InspectionRepository inspectionRepository;
     private final FaiRecordRepository faiRecordRepository;
+    private final CalibrationProducer calibrationProducer;
 
     @Override
     @Transactional
@@ -108,6 +111,10 @@ public class CalibrationServiceImpl implements CalibrationService {
             equipment.setStatus(EquipmentStatus.ACTIVE);
         }
         equipmentRepository.save(equipment);
+
+        if (result == CalibrationResult.FAIL) {
+            publishOutOfToleranceImpact(equipment);
+        }
 
         log.info("Calibration recorded — assetTag: {}, result: {}, status: {}, nextDueAt: {}",
                 equipment.getAssetTag(), saved.getResult(), equipment.getStatus(), nextDueAt);
@@ -253,6 +260,55 @@ public class CalibrationServiceImpl implements CalibrationService {
                                 .build())
                         .toList())
                 .build();
+    }
+
+    // OOT used to be read-only (only visible if someone opened the impact report). Now a FAIL
+    // actively pushes the suspect lots to inventory-service, which quarantines them behind an NCR.
+    private void publishOutOfToleranceImpact(Equipment equipment) {
+        try {
+            OutOfToleranceImpactDTO impact = buildImpactReport(equipment);
+            java.util.Map<String, CalibrationOotEvent.AffectedLot> lots = new java.util.LinkedHashMap<>();
+            for (OutOfToleranceImpactDTO.ImpactedInspection ir : impact.getImpactedInspections()) {
+                if (ir.getPartId() == null || ir.getBatchNumber() == null) continue;
+                lots.putIfAbsent(ir.getPartId() + "|" + ir.getBatchNumber(), CalibrationOotEvent.AffectedLot.builder()
+                        .partId(ir.getPartId()).batchNumber(ir.getBatchNumber())
+                        .sourceRef("INSPECTION#" + ir.getId()).build());
+            }
+            for (OutOfToleranceImpactDTO.ImpactedFai f : impact.getImpactedFais()) {
+                if (f.getPartId() == null || f.getBatchNumber() == null) continue;
+                lots.putIfAbsent(f.getPartId() + "|" + f.getBatchNumber(), CalibrationOotEvent.AffectedLot.builder()
+                        .partId(f.getPartId()).partName(f.getPartName()).batchNumber(f.getBatchNumber())
+                        .sourceRef(f.getFaiNumber()).build());
+            }
+            if (lots.isEmpty()) {
+                log.info("[OOT] {} failed calibration — no lots measured with it in the suspect window",
+                        equipment.getAssetTag());
+                return;
+            }
+            CalibrationOotEvent event = CalibrationOotEvent.builder()
+                    .assetTag(equipment.getAssetTag())
+                    .equipmentName(equipment.getName())
+                    .failedCalibrationId(impact.getFailedCalibrationId())
+                    .failedCalibratedAt(impact.getFailedCalibratedAt())
+                    .windowStart(impact.getWindowStart())
+                    .remarks(impact.getFailedRemarks())
+                    .affectedLots(new java.util.ArrayList<>(lots.values()))
+                    .build();
+            // Publish only after the FAIL record commits, so inventory never quarantines on a rolled-back calibration.
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                calibrationProducer.publishOutOfTolerance(event);
+                            }
+                        });
+            } else {
+                calibrationProducer.publishOutOfTolerance(event);
+            }
+        } catch (Exception ex) {
+            log.error("[OOT] Could not publish impact for {}: {}", equipment.getAssetTag(), ex.getMessage());
+        }
     }
 
     private Equipment findEquipmentOrThrow(Long id) {

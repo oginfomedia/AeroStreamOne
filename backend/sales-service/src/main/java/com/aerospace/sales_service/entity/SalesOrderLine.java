@@ -43,4 +43,7 @@ public class SalesOrderLine {
     private Integer quantityAllocated = 0;
     @Builder.Default
     private Integer quantityShipped = 0;
+    // RMA REPLACE: units to re-ship to the customer free of charge (not billed again).
+    @Builder.Default
+    private Integer replacementQtyPending = 0;
 }

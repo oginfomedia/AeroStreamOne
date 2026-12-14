@@ -18,5 +18,8 @@ public class StockReceivedEvent {
     private String supplier;
     private String location;
     private String receivedBy;
+    private String skuCode;
+    private java.math.BigDecimal unitPrice;
+    private String uom;
     private LocalDateTime timestamp;
 }

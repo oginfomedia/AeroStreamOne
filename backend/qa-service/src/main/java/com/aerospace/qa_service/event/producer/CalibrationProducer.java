@@ -1,6 +1,7 @@
 package com.aerospace.qa_service.event.producer;
 
 import com.aerospace.qa_service.event.CalibrationDueEvent;
+import com.aerospace.qa_service.event.CalibrationOotEvent;
 import com.aerospace.qa_service.event.QAKafkaTopics;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,27 @@ public class CalibrationProducer {
             });
         } catch (Exception e) {
             log.error("Exception publishing calibration-due event: {}", e.getMessage());
+        }
+    }
+
+    public void publishOutOfTolerance(CalibrationOotEvent event) {
+        try {
+            Message<CalibrationOotEvent> message = MessageBuilder
+                    .withPayload(event)
+                    .setHeader(KafkaHeaders.TOPIC, QAKafkaTopics.CALIBRATION_OOT)
+                    .setHeader("kafka_messageKey", event.getAssetTag())
+                    .build();
+            kafkaTemplate.send(message).whenComplete((result, ex) -> {
+                if (ex != null) {
+                    log.error("Failed to publish calibration-OOT event — assetTag: {}, error: {}",
+                            event.getAssetTag(), ex.getMessage());
+                } else {
+                    log.warn("Calibration-OOT event published — assetTag: {}, suspect lots: {}",
+                            event.getAssetTag(), event.getAffectedLots() == null ? 0 : event.getAffectedLots().size());
+                }
+            });
+        } catch (Exception e) {
+            log.error("Exception publishing calibration-OOT event: {}", e.getMessage());
         }
     }
 }

@@ -8,6 +8,8 @@ import qaApi from '../api/qaAxios';
 import workOrderApi from '../api/workOrderAxios';
 import productionApi from '../api/productionAxios';
 import productionResourceApi from '../api/productionResourceAxios';
+import salesApi from '../api/salesAxios';
+import financeApi from '../api/financeAxios';
 
 const ENTITY_TYPES: Record<AuditServiceKey, string[]> = {
   inventory: ['Part', 'NCR', 'MaterialReceipt'],
@@ -16,6 +18,10 @@ const ENTITY_TYPES: Record<AuditServiceKey, string[]> = {
   order: ['WorkOrder'],
   production: ['RoutingTemplate', 'ProductionOrder', 'ShopFloorNcr'],
   productionResource: ['Employee', 'Machine', 'Tooling', 'Shift'],
+  sales: ['Customer', 'Quotation', 'SalesOrder', 'Dispatch', 'ReturnAuthorization'],
+  finance: ['JournalEntry', 'Account', 'PostingRule', 'AccountingPeriod', 'FiscalYear', 'CostCenter', 'ProfitCenter',
+    'Currency', 'ExchangeRate', 'TaxRate', 'TaxCategory', 'TaxJurisdiction', 'InvoiceMatch', 'SupplierPayment',
+    'CollectionActivity', 'Organization', 'Plant'],
 };
 
 const actionColor = (action: string) => {
@@ -37,7 +43,7 @@ const AuditTrail: React.FC = () => {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [invRes, procRes, qaRes, orderRes, productionRes, productionResourceRes] = await Promise.allSettled([
+      const [invRes, procRes, qaRes, orderRes, productionRes, productionResourceRes, salesRes, financeRes] = await Promise.allSettled([
         // Each service has its own gateway address (all services serve /api/audit-log,
         // which one gateway can't route by path alone — see api-gateway application.yaml)
         api.get<AuditLogEntry[]>('/audit/inventory'),
@@ -45,7 +51,9 @@ const AuditTrail: React.FC = () => {
         qaApi.get<AuditLogEntry[]>('/audit/qa'),
         workOrderApi.get<AuditLogEntry[]>('/audit/work-orders'),
         productionApi.get<AuditLogEntry[]>('/audit/production'),
-        productionResourceApi.get<AuditLogEntry[]>('/audit/production-resource')
+        productionResourceApi.get<AuditLogEntry[]>('/audit/production-resource'),
+        salesApi.get<AuditLogEntry[]>('/audit/sales'),
+        financeApi.get<AuditLogEntry[]>('/audit/finance'),
       ]);
 
       const invRows: AuditLogRow[] =
@@ -60,19 +68,25 @@ const AuditTrail: React.FC = () => {
         productionRes.status === 'fulfilled' ? productionRes.value.data.map(r => ({ ...r, service: 'production' as const })) : [];
       const productionResourceRows: AuditLogRow[] =
         productionResourceRes.status === 'fulfilled' ? productionResourceRes.value.data.map(r => ({ ...r, service: 'productionResource' as const })) : [];
+      const salesRows: AuditLogRow[] =
+        salesRes.status === 'fulfilled' ? salesRes.value.data.map(r => ({ ...r, service: 'sales' as const })) : [];
+      const financeRows: AuditLogRow[] =
+        financeRes.status === 'fulfilled' ? financeRes.value.data.map(r => ({ ...r, service: 'finance' as const })) : [];
 
       // One message listing every service whose log couldn't be loaded (usually: not running)
       const unavailable = [
         [invRes, 'Inventory'], [procRes, 'Procurement'], [qaRes, 'QA'],
         [orderRes, 'Work Order'], [productionRes, 'Production'], [productionResourceRes, 'Production Resource'],
+        [salesRes, 'Sales'], [financeRes, 'Finance'],
       ].filter(([res]) => (res as PromiseSettledResult<unknown>).status === 'rejected').map(([, name]) => name as string);
-      if (unavailable.length === 6) {
+      if (unavailable.length === 8) {
         toast.error('No audit logs could be loaded — are the services running?');
       } else if (unavailable.length > 0) {
         toast(`Audit log not available from: ${unavailable.join(', ')} (service not running?)`, { icon: 'ℹ️' });
       }
 
-      setRows([...invRows, ...procRows, ...qaRows, ...orderRows, ...productionRows, ...productionResourceRows]
+      setRows([...invRows, ...procRows, ...qaRows, ...orderRows, ...productionRows, ...productionResourceRows,
+        ...salesRows, ...financeRows]
         .sort((a, b) => b.timestamp.localeCompare(a.timestamp)));
     } catch {
       toast.error('Failed to load audit trail');
@@ -116,6 +130,8 @@ const AuditTrail: React.FC = () => {
           <option value="order">Work Order</option>
           <option value="production">Production</option>
           <option value="productionResource">Production Resources</option>
+          <option value="sales">Sales</option>
+          <option value="finance">Finance</option>
         </select>
         <select value={entityTypeFilter} onChange={e => setEntityTypeFilter(e.target.value)}
           className="px-3 py-2 rounded-lg border border-slate-200 text-sm">

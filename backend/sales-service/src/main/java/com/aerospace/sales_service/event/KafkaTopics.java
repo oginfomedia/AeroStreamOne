@@ -7,4 +7,7 @@ public class KafkaTopics {
     // mirror (same pattern as procurement-service's supplier-registered/updated events).
     public static final String CUSTOMER_REGISTERED = "customer-registered-events";
     public static final String CUSTOMER_UPDATED = "customer-updated-events";
+
+    // RMA credit memo — finance-service posts Dr Sales Returns / Cr AR (customer).
+    public static final String CUSTOMER_CREDIT_MEMO = "customer-credit-memo-created";
 }

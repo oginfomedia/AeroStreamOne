@@ -43,4 +43,10 @@ public class SalesProducer {
         log.info("[KAFKA] Publishing CUSTOMER_UPDATED → customerCode={} status={}", customerCode, status);
         kafkaTemplate.send(KafkaTopics.CUSTOMER_UPDATED, String.valueOf(customerId), event);
     }
+
+    public void sendCustomerCreditMemo(com.aerospace.sales_service.event.CustomerCreditMemoEvent event) {
+        log.info("[KAFKA] Publishing CUSTOMER_CREDIT_MEMO → memo={} amount={} {}",
+                event.getCreditMemoNumber(), event.getAmount(), event.getCurrency());
+        kafkaTemplate.send(KafkaTopics.CUSTOMER_CREDIT_MEMO, event.getCreditMemoNumber(), event);
+    }
 }

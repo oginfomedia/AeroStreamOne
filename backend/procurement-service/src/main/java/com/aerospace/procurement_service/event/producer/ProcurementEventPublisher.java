@@ -104,4 +104,10 @@ public class ProcurementEventPublisher {
         log.info("📢 [PROCUREMENT EVENT] Published VENDOR_INVOICE_APPROVED — invoice={} amount={} {}",
                 event.getInvoiceNumber(), event.getTotalAmount(), event.getCurrency());
     }
+
+    public void publishDebitNoteRaised(com.aerospace.procurement_service.event.DebitNoteRaisedEvent event) {
+        kafkaTemplate.send(KafkaTopics.DEBIT_NOTE_RAISED, event.getDebitNoteNumber(), event);
+        log.info("📢 [PROCUREMENT EVENT] Published DEBIT_NOTE_RAISED — note={} amount={} {}",
+                event.getDebitNoteNumber(), event.getAmount(), event.getCurrency());
+    }
 }

@@ -14,8 +14,10 @@ import { tokenStorage } from '../utils/tokenStorage';
 // catch-all "authenticated" rule, which rejects it before it ever reaches a handler.
 // So this file builds its own unversioned clients instead of reusing salesAxios /
 // procurementAxios / financeAxios.
-function makeApprovalApi(origin: string) {
-  const api = axios.create({ baseURL: `${origin}/api` });
+// All calls go through the api-gateway (relative URL), which maps
+// /api/v1/approval/<service>/** to that service's unversioned /api/** endpoints.
+function makeApprovalApi(serviceKey: 'procurement' | 'sales' | 'finance') {
+  const api = axios.create({ baseURL: `/api/v1/approval/${serviceKey}` });
   api.interceptors.request.use((config) => {
     const token = tokenStorage.getAccessToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
@@ -25,9 +27,9 @@ function makeApprovalApi(origin: string) {
 }
 
 export const APPROVAL_SERVICES = {
-  procurement: { label: 'Procurement (Purchase Orders, Vendor Invoices)', api: makeApprovalApi('http://localhost:8086'), exampleModule: 'PURCHASE_ORDER' },
-  sales: { label: 'Sales (Sales Orders)', api: makeApprovalApi('http://localhost:8091'), exampleModule: 'SALES_ORDER' },
-  finance: { label: 'Finance (Journal Entries)', api: makeApprovalApi('http://localhost:8092'), exampleModule: 'JOURNAL_ENTRY' },
+  procurement: { label: 'Procurement (Purchase Orders, Vendor Invoices)', api: makeApprovalApi('procurement'), exampleModule: 'PURCHASE_ORDER' },
+  sales: { label: 'Sales (Sales Orders)', api: makeApprovalApi('sales'), exampleModule: 'SALES_ORDER' },
+  finance: { label: 'Finance (Journal Entries)', api: makeApprovalApi('finance'), exampleModule: 'JOURNAL_ENTRY' },
 } as const;
 
 export type ServiceKey = keyof typeof APPROVAL_SERVICES;

@@ -23,6 +23,8 @@ public class ReturnAuthorizationResponseDTO {
     private String inspectedBy;
     private LocalDateTime inspectedAt;
     private String inspectionNotes;
+    private String creditMemoNumber;
+    private java.math.BigDecimal creditAmount;
     private String requestedBy;
     private LocalDateTime createdAt;
 }

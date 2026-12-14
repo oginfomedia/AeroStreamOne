@@ -24,4 +24,7 @@ public interface NcrRepository extends JpaRepository<NonConformanceReport, Long>
     // Existence check for Kafka redelivery dedup (Fix 6) — one auto-created NCR per
     // NON_CONFORMING FAI result.
     boolean existsBySourceFaiNumber(String sourceFaiNumber);
+
+    // Dedup for calibration-OOT NCRs (reason starts with "[OOT <tag> cal#<id>]").
+    boolean existsByPartIdAndBatchNumberAndReasonStartingWith(Long partId, String batchNumber, String reasonPrefix);
 }
