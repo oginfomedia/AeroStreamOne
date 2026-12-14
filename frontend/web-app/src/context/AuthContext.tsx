@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { loginUser, registerUser, logoutUser } from '../api/authAxios';
 import { tokenStorage } from '../utils/tokenStorage';
 import toast from 'react-hot-toast';
+import { getTokenExpiryMs, handleSessionExpired, isTokenExpired } from '../utils/authSession';
 
 interface User {
   id?: number;
@@ -46,16 +47,37 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load stored token on mount
-  useEffect(() => {
-    const storedToken = tokenStorage.getAccessToken();
-    const storedUser = tokenStorage.getUser();
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(storedUser);
-    }
-    setIsLoading(false);
-  }, []);
+  // Load stored token on mount — ignore if already expired
+useEffect(() => {
+  const storedToken = tokenStorage.getAccessToken();
+  const storedUser = tokenStorage.getUser();
+  if (storedToken && storedUser && !isTokenExpired(storedToken)) {
+    setToken(storedToken);
+    setUser(storedUser);
+  } else if (storedToken || storedUser) {
+    tokenStorage.clear();
+  }
+  setIsLoading(false);
+}, []);
+
+// Auto-logout the exact moment the active JWT expires (even if user is idle)
+useEffect(() => {
+  if (!token) return;
+  const expMs = getTokenExpiryMs(token);
+  if (!expMs) return;
+
+  const msUntilExpiry = expMs - Date.now();
+  if (msUntilExpiry <= 0) {
+    handleSessionExpired();
+    return;
+  }
+
+  const timer = window.setTimeout(() => {
+    handleSessionExpired();
+  }, msUntilExpiry);
+
+  return () => window.clearTimeout(timer);
+}, [token]);
 
   const login = async (username: string, password: string): Promise<boolean> => {
     try {

@@ -43,7 +43,7 @@ api.interceptors.response.use(
         const originalRequest = error.config as any;
 
         // If error is 403 and we haven't already tried to refresh
-        if (error.response?.status === 403 && !originalRequest._retry) {
+        if ((error.response?.status === 401 || error.response?.status === 403) && !originalRequest._retry) {
             if (isRefreshing) {
                 // Queue the request while refresh is in progress
                 return new Promise((resolve, reject) => {

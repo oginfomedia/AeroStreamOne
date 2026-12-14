@@ -2,6 +2,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 // Separate axios instance for qa-service (port 8082)
 // Your existing api/axios.ts points to inventory-service (port 8081)
@@ -42,5 +43,6 @@ qaApi.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+attachAutoLogoutOn401(qaApi);
 
 export default qaApi;

@@ -1,15 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { NavLink, useLocation, Outlet } from 'react-router-dom';
+import { NavLink, useLocation, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, ShieldCheck, Menu, X,
   Plane, ChevronRight, Bell, LogOut, FileMinus,
   Wrench, Factory, ShoppingCart, Users, Truck, ShieldAlert, MapPin, Building2, Receipt, Route, Send, Gauge,
   FileCheck2, ClipboardList, Database, UserCog, History, Clock, Archive, Cog, HardHat, Hammer, CalendarClock,
   UserCheck, FileText, ShoppingBag, RotateCcw, BookOpen, ListTree, Workflow,
-  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote
+  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useGlobalNotificationToasts } from '../hooks/useGlobalNotificationToasts';
+import { UserProfileModal } from './UserProfileModal';
 
 interface Props {
   children?: React.ReactNode;
@@ -27,7 +28,7 @@ const navItems = [
     path: '/work-orders',
     label: 'Work Orders',
     icon: <Wrench size={18} />,
-    description: 'Maintainance task management',
+    description: 'Maintenance task management',
     roles: ['PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
   },
   {
@@ -336,6 +337,10 @@ const navItems = [
 
 const Layout = ({ children }: Props) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [navSearch, setNavSearch] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   const location = useLocation();
   const { user, hasRole, logout } = useAuth();
   useGlobalNotificationToasts();
@@ -346,6 +351,24 @@ const Layout = ({ children }: Props) => {
     user.roles.length === 0 ||
     item.roles.some(role => hasRole(role)) 
 );
+const query = navSearch.trim().toLowerCase();
+const filteredNavItems = query ? visibleNavItems.filter(item =>
+  item.label.toLowerCase().includes(query) ||
+  item.description.toLowerCase().includes(query)
+) : visibleNavItems;
+
+//press ctrl+k to focus the search input
+useEffect(() => {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      setSidebarOpen(true);
+      searchInputRef.current?.focus();
+    }
+  };
+  window.addEventListener('keydown', onKeyDown);
+  return () => window.removeEventListener('keydown', onKeyDown);
+}, []);
 
 const mainRef = useRef<HTMLDivElement>(null);  
 //reset scroll position to the top every time the route changes - otherwise
@@ -389,29 +412,68 @@ useEffect(() => {
           </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-4 space-y-1">
-          {visibleNavItems.map(item => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) => `
-                flex items-center gap-3 px-4 py-3 rounded-2xl transition-all group
-                ${isActive
-                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/50'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+        {/* Sidebar Search */}
+        <div className="px-4 pt-3 pb-2 border-b border-slate-800">
+          <div className="relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && filteredNavItems.length > 0) {
+                  navigate(filteredNavItems[0].path);
+                  setSidebarOpen(false);
+                } else if (e.key === 'Escape') {
+                  setNavSearch('');
                 }
-              `}
-            >
-              <span className="shrink-0">{item.icon}</span>
-              <div className="flex-1 min-w-0">
-                <div className="font-bold text-sm">{item.label}</div>
-                <div className="text-[10px] opacity-60 font-medium truncate">{item.description}</div>
-              </div>
-              <ChevronRight size={14} className="opacity-30 group-hover:opacity-60 transition-opacity" />
-            </NavLink>
-          ))}
+              }}
+              placeholder="Search pages... (Ctrl+K)"
+              className="w-full pl-8 pr-8 py-2 bg-slate-800 text-slate-100 placeholder-slate-500 border border-slate-700 rounded-xl text-xs focus:outline-none focus:border-blue-500"
+            />
+            {navSearch && (
+              <button
+                type="button"
+                onClick={() => setNavSearch('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation */}
+                <nav className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-4 space-y-1">
+          {filteredNavItems.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-slate-500 font-semibold">
+              No pages match "{navSearch}"
+            </div>
+          ) : (
+            filteredNavItems.map(item => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={() => setSidebarOpen(false)}
+                className={({ isActive }) => `
+                  flex items-center gap-3 px-4 py-3 rounded-2xl transition-all group
+                  ${isActive
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/50'
+                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                  }
+                `}
+              >
+                <span className="shrink-0">{item.icon}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-sm">{item.label}</div>
+                  <div className="text-[10px] opacity-60 font-medium truncate">{item.description}</div>
+                </div>
+                <ChevronRight size={14} className="opacity-30 group-hover:opacity-60 transition-opacity" />
+              </NavLink>
+            ))
+          )}
         </nav>
 
         {/* Footer */}
@@ -479,20 +541,38 @@ useEffect(() => {
             </span>
           </div>
 
-          <button
-            onClick={logout}
-            className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 rounded-xl transition-colors font-bold text-sm"
-          >
-            <LogOut size={16} />
-            <span className="hidden sm:inline">Logout</span>
-          </button>
-        </header>
+      <button
+         onClick={() => setProfileOpen(true)}
+         className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors text-sm"
+         title="View Profile & Change Password"
+       >
+         <UserCircle size={18} className="text-blue-600" />
+         <div className="hidden sm:block text-left leading-tight">
+           <div className="font-bold text-xs text-slate-800">
+             {user?.fullName || user?.username || 'Profile'}
+           </div>
+           <div className="text-[10px] text-slate-500 font-semibold">
+             {user?.roles?.[0] || 'USER'}
+           </div>
+         </div>
+       </button>
+
+       <button
+         onClick={logout}
+         className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-800 rounded-xl transition-colors font-bold text-sm"
+       >
+         <LogOut size={16} />
+         <span className="hidden sm:inline">Logout</span>
+       </button>
+     </header>
+          
 
         {/* Page content */}
         <main ref={mainRef} className="flex-1 p-6 overflow-auto">
           {children || <Outlet />}
         </main>
       </div>
+         <UserProfileModal isOpen={profileOpen} onClose={() => setProfileOpen(false)} />
     </div>
   );
 };

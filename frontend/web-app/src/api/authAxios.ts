@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 const AUTH_BASE_URL = API_URLS.auth;
 
@@ -24,6 +25,7 @@ authApi.interceptors.request.use(
     },
     (error) => Promise.reject(error)
 );
+attachAutoLogoutOn401(authApi);
 
 //register user
 export const registerUser = async (userData: {
@@ -91,4 +93,25 @@ export const forgotPassword = async (email: string) => {
 export const resetPassword = async (token: string, newPassword: string) => {
     const response = await authApi.post('/reset-password', { token, newPassword });
     return response.data;
+};
+
+export interface UserProfile {
+  id: number;
+  username: string;
+  email: string;
+  roles: string[];
+  enabled: boolean;
+  badgeNumber?: string | null;
+  fullName?: string | null;
+  createdAt?: string | null;
+}
+
+export const getMyProfile = async (): Promise<UserProfile> => {
+  const response = await authApi.get<UserProfile>('/me');
+  return response.data;
+};
+
+export const changeMyPassword = async (currentPassword: string, newPassword: string) => {
+  const response = await authApi.post('/change-password', { currentPassword, newPassword });
+  return response.data;
 };

@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 const financeApi = axios.create({
   baseURL: API_URLS.finance,
@@ -23,5 +24,6 @@ financeApi.interceptors.response.use(
   (response) => response,
   (error) => Promise.reject(error)
 );
+attachAutoLogoutOn401(financeApi);
 
 export default financeApi;

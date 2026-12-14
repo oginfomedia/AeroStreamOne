@@ -2,6 +2,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 const salesApi = axios.create({
   baseURL: API_URLS.sales,
@@ -28,5 +29,6 @@ salesApi.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+attachAutoLogoutOn401(salesApi);
 
 export default salesApi;

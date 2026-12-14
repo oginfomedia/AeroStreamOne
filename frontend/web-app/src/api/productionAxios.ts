@@ -2,6 +2,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 const productionApi = axios.create({
   baseURL: API_URLS.production,
@@ -31,5 +32,6 @@ productionApi.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+attachAutoLogoutOn401(productionApi);
 
 export default productionApi;

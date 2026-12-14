@@ -334,4 +334,35 @@ public class AuthService {
                 .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber()).fullName(saved.getFullName()).createdAt(saved.getCreatedAt())
                 .build();
     }
+        public UserResponse getMyProfile(String username) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+        return UserResponse.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .email(user.getEmail())
+                .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
+                .enabled(user.getEnabled())
+                .badgeNumber(user.getBadgeNumber())
+                .fullName(user.getFullName())
+                .createdAt(user.getCreatedAt())
+                .build();
+    }
+
+    @Transactional
+    public void changePassword(String username, ChangePasswordRequest request) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect.");
+        }
+        if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from your current password.");
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+        log.info("🔑 User {} changed their password", username);
+    }
 }

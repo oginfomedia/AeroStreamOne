@@ -5,6 +5,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
+import { attachAutoLogoutOn401 } from '../utils/authSession';
 
 const notificationApi = axios.create({
   baseURL: API_URLS.notification,
@@ -35,5 +36,6 @@ notificationApi.interceptors.response.use(
     return Promise.reject(err);
   }
 );
+attachAutoLogoutOn401(notificationApi);
 
 export default notificationApi;

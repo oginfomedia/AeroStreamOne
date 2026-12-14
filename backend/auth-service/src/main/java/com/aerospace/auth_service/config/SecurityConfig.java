@@ -46,6 +46,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/admin/**").authenticated()
                 .requestMatchers("/api/auth/cosign").authenticated()
+                .requestMatchers("/api/auth/me", "/api/auth/change-password").authenticated()
                 .requestMatchers("/api/auth/**").permitAll()
                 .anyRequest().authenticated()
             )
