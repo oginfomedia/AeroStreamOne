@@ -37,6 +37,7 @@ public class StageLogResponseDTO {
     private String drawingNumber;
     private String cadFileRef;
     private String cncProgramRef;
+    private String cncProgramRevision;
     private List<StageMeasurementResponseDTO> measurements;
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;

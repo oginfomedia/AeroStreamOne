@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
-  FileDiff, PlusCircle, SearchCode, Send, CheckCircle2, XCircle, Rocket, RefreshCw, AlertTriangle,
+  FileDiff, PlusCircle, SearchCode, Send, CheckCircle2, XCircle, Rocket, RefreshCw, AlertTriangle, Ban,
 } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
+import { apiErrorMessage } from '../utils/apiError';
 import { ApiResponse, Part, EngineeringChangeOrder, EcnChangeType } from '../types/inventory';
 
 const statusBadge: Record<string, string> = {
@@ -29,10 +30,14 @@ const EcnManagementPage: React.FC = () => {
   const [changeType, setChangeType] = useState<EcnChangeType>('REVISION_UPGRADE');
   const [changeReason, setChangeReason] = useState('');
   const [customerMrbRequired, setCustomerMrbRequired] = useState(false);
-  const [concessionRef, setConcessionRef] = useState('');
+  const [concessionRef, setConcessionRef] = useState('');       // create form
+  const [mrbConcessionRef, setMrbConcessionRef] = useState(''); // MRB approval panel
   const [remarks, setRemarks] = useState('');
 
-  const fetchAll = async () => {
+  // keepSelectedId: which ECO to keep open after reloading. Passed explicitly because this
+  // function's own `selected` is the value from the render it was created in, which is stale
+  // right after an action (it re-selected the previously open ECO after "Create").
+  const fetchAll = async (keepSelectedId?: number | null) => {
     try {
       const [ecoRes, partRes] = await Promise.all([
         api.get<ApiResponse<EngineeringChangeOrder[]>>('/inventory/ecn'),
@@ -41,8 +46,9 @@ const EcnManagementPage: React.FC = () => {
       const list = ecoRes.data.data || [];
       setEcos(list);
       setParts(partRes.data.data || []);
-      if (selected) {
-        setSelected(list.find(x => x.id === selected.id) || null);
+      const keepId = keepSelectedId !== undefined ? keepSelectedId : selected?.id;
+      if (keepId != null) {
+        setSelected(list.find(x => x.id === keepId) || null);
       }
     } catch {
       toast.error('Failed to load ECN/ECO records.');
@@ -66,12 +72,14 @@ const EcnManagementPage: React.FC = () => {
           customerMrbRequired,
           customerConcessionRef: concessionRef || undefined,
         }),
-        { loading: 'Creating ECO...', success: 'ECO created', error: (err) => err.response?.data || 'Create failed' }
+        { loading: 'Creating ECO...', success: 'ECO created', error: (err) => apiErrorMessage(err, 'Create failed') }
       );
       setShowCreate(false);
       setChangeReason('');
+      setConcessionRef('');
+      setCustomerMrbRequired(false);
       setSelected(res.data.data);
-      fetchAll();
+      fetchAll(res.data.data.id);
     } catch {}
   };
 
@@ -79,11 +87,12 @@ const EcnManagementPage: React.FC = () => {
     try {
       const res = await toast.promise(
         api.post<ApiResponse<EngineeringChangeOrder>>(`/inventory/ecn/${path}`, body || {}),
-        { loading: label, success: 'Action completed', error: (err) => err.response?.data || 'Action failed' }
+        { loading: label, success: 'Action completed', error: (err) => apiErrorMessage(err, 'Action failed') }
       );
       setSelected(res.data.data);
       setRemarks('');
-      fetchAll();
+      setMrbConcessionRef('');
+      fetchAll(res.data.data.id);
     } catch {}
   };
 
@@ -98,7 +107,7 @@ const EcnManagementPage: React.FC = () => {
           </div>
         </div>
         <div className="flex gap-2">
-          <button onClick={fetchAll} className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50"><RefreshCw size={18} /></button>
+          <button onClick={() => fetchAll()} className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50"><RefreshCw size={18} /></button>
           <button onClick={() => setShowCreate(!showCreate)}
             className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold flex items-center gap-2">
             <PlusCircle size={16} /> New ECO
@@ -184,7 +193,7 @@ const EcnManagementPage: React.FC = () => {
                   <p className="text-xs text-slate-500 mt-1">{selected.changeReason}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {selected.status !== 'IMPLEMENTED' && (
+                  {['DRAFT', 'IMPACT_ANALYZED', 'REJECTED'].includes(selected.status) && (
                     <button onClick={() => runAction(`${selected.id}/analyze-impact`, undefined, 'Analyzing impact...')}
                       className="px-3 py-2 bg-sky-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5">
                       <SearchCode size={14} /> Run Impact Analysis
@@ -200,6 +209,16 @@ const EcnManagementPage: React.FC = () => {
                     <button onClick={() => runAction(`${selected.id}/cutover`, undefined, 'Executing cut-over...')}
                       className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5">
                       <Rocket size={14} /> Controlled Cut-over + Trigger Delta FAI
+                    </button>
+                  )}
+                  {selected.status !== 'IMPLEMENTED' && selected.status !== 'CANCELLED' && (
+                    <button onClick={() => {
+                      if (window.confirm(`Cancel ${selected.ecoNumber}? It will be closed and can't be implemented.`)) {
+                        runAction(`${selected.id}/cancel`, { remarks }, 'Cancelling...');
+                      }
+                    }}
+                      className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                      <Ban size={14} /> Cancel ECO
                     </button>
                   )}
                 </div>
@@ -246,7 +265,8 @@ const EcnManagementPage: React.FC = () => {
                     <input value={remarks} onChange={e => setRemarks(e.target.value)} placeholder="Approval / Rejection remarks"
                       className="px-3 py-2 bg-white border rounded-xl text-xs" />
                     {selected.customerMrbRequired && (
-                      <input value={concessionRef} onChange={e => setConcessionRef(e.target.value)} placeholder="Customer Concession Ref *"
+                      <input value={mrbConcessionRef} onChange={e => setMrbConcessionRef(e.target.value)}
+                        placeholder={selected.customerConcessionRef ? `Concession Ref (current: ${selected.customerConcessionRef})` : 'Customer Concession Ref *'}
                         className="px-3 py-2 bg-white border rounded-xl text-xs" />
                     )}
                   </div>
@@ -264,7 +284,7 @@ const EcnManagementPage: React.FC = () => {
                       </button>
                     )}
                     {selected.customerMrbRequired && !selected.mrbApprovedBy && (
-                      <button onClick={() => runAction(`${selected.id}/approve-mrb`, { remarks, customerConcessionRef: concessionRef })}
+                      <button onClick={() => runAction(`${selected.id}/approve-mrb`, { remarks, customerConcessionRef: mrbConcessionRef || undefined })}
                         className="px-3 py-2 bg-purple-600 text-white rounded-xl text-xs font-bold flex items-center gap-1">
                         <CheckCircle2 size={14} /> Approve Customer/MRB
                       </button>
@@ -282,7 +302,18 @@ const EcnManagementPage: React.FC = () => {
                   <strong>Cut-over Implemented</strong> by <strong>{selected.implementedBy}</strong>.
                   {selected.triggeredFaiNumber
                     ? <> Automatic Delta FAI opened: <span className="font-mono font-black">{selected.triggeredFaiNumber}</span></>
-                    : <> (Delta FAI queued/skipped — check FAI page if already open for this revision.)</>}
+                    : <> No Delta FAI was opened automatically.</>}
+                  {selected.cutoverNotes && (
+                    <div className="mt-1.5 text-amber-800 flex items-start gap-1">
+                      <AlertTriangle size={13} className="mt-0.5 shrink-0" /> {selected.cutoverNotes}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(selected.status === 'REJECTED' || selected.status === 'CANCELLED') && selected.rejectionReason && (
+                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                  <strong>{selected.status === 'REJECTED' ? 'Rejected' : 'Cancelled'}:</strong> {selected.rejectionReason}
                 </div>
               )}
             </>

@@ -23,4 +23,5 @@ public class StockReceivedEvent {
     private String poNumber;
     private Boolean qcRequired;
     private String sourceType; // GRN | PRODUCTION
+    private String partRevision; // engineering revision at receipt (Module 1)
 }

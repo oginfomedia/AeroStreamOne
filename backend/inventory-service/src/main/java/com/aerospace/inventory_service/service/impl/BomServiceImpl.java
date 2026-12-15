@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.*;
 
 @Service
@@ -28,14 +29,28 @@ public class BomServiceImpl implements BomService {
     public BomHeaderResponseDTO saveOrUpdateBom(BomHeaderRequestDTO req) {
         Part parent = partRepository.findById(req.getParentPartId())
                 .orElseThrow(() -> new ResourceNotFoundException("Parent part not found: " + req.getParentPartId()));
+        String partRev = parent.getRevision() != null ? parent.getRevision() : "A";
 
         BomType type = parseBomType(req.getBomType());
         String rev = (req.getBomRevision() != null && !req.getBomRevision().isBlank())
                 ? req.getBomRevision().trim().toUpperCase()
-                : (parent.getRevision() != null ? parent.getRevision() : "A");
-        BomStatus status = (req.getStatus() != null && !req.getStatus().isBlank())
-                ? BomStatus.valueOf(req.getStatus().trim().toUpperCase())
-                : BomStatus.ACTIVE;
+                : partRev;
+        BomStatus status = parseBomStatus(req.getStatus());
+
+        // Configuration control: only the BOM of the part's CURRENT revision may be in use.
+        // A BOM for a new revision is prepared as DRAFT and is activated by the ECO cut-over.
+        if (status == BomStatus.ACTIVE && !rev.equalsIgnoreCase(partRev)) {
+            throw new IllegalArgumentException("Only the BOM for the part's current revision (" + partRev
+                    + ") can be ACTIVE. Save revision " + rev + " as DRAFT; it becomes ACTIVE when its ECO is cut over.");
+        }
+        LocalDate effectiveFrom = req.getEffectiveFrom();
+        if (status == BomStatus.ACTIVE) {
+            if (effectiveFrom != null && effectiveFrom.isAfter(LocalDate.now())) {
+                throw new IllegalArgumentException("Effective date " + effectiveFrom
+                        + " is in the future: keep the BOM as DRAFT until it takes effect.");
+            }
+            if (effectiveFrom == null) effectiveFrom = LocalDate.now();
+        }
 
         BomHeader header = bomHeaderRepository
                 .findByParentPartIdAndBomTypeAndBomRevisionIgnoreCase(parent.getId(), type, rev)
@@ -45,11 +60,7 @@ public class BomServiceImpl implements BomService {
                         .bomRevision(rev)
                         .build());
 
-        header.setStatus(status);
-        header.setEffectiveFrom(req.getEffectiveFrom());
-        header.setNotes(req.getNotes());
-
-        // Cycle Detection: स्वतःच स्वतःच्या BOM मध्ये किंवा subassembly loop मध्ये येऊ नये
+        // Validate every line (duplicates, self-reference, circular structure) before changing anything.
         Set<Integer> seenLines = new HashSet<>();
         List<BomLine> newLines = new ArrayList<>();
         for (BomLineRequestDTO lineDto : req.getLines()) {
@@ -81,9 +92,24 @@ public class BomServiceImpl implements BomService {
                     .build());
         }
 
-        header.getLines().clear();
+        header.setStatus(status);
+        header.setEffectiveFrom(effectiveFrom);
+        header.setNotes(req.getNotes());
+
+        if (header.getId() != null) {
+            // Delete the old lines first. With IDENTITY ids each new line is INSERTed immediately,
+            // while orphan removal only runs at flush, so re-saving with the same line numbers
+            // violated uk_bom_line_num (bom_header_id, line_number).
+            header.getLines().clear();
+            bomHeaderRepository.saveAndFlush(header);
+        }
         header.getLines().addAll(newLines);
-        return toHeaderDTO(bomHeaderRepository.save(header));
+        BomHeader saved = bomHeaderRepository.save(header);
+
+        if (status == BomStatus.ACTIVE) {
+            obsoleteOtherActive(saved);
+        }
+        return toHeaderDTO(saved);
     }
 
     @Override
@@ -151,6 +177,10 @@ public class BomServiceImpl implements BomService {
     public void deleteBom(Long bomId) {
         BomHeader header = bomHeaderRepository.findById(bomId)
                 .orElseThrow(() -> new ResourceNotFoundException("BOM not found: " + bomId));
+        if (header.getStatus() == BomStatus.ACTIVE) {
+            throw new IllegalStateException("An ACTIVE BOM is in use and cannot be deleted. "
+                    + "Mark it OBSOLETE (or activate a replacement) first.");
+        }
         bomHeaderRepository.delete(header);
     }
 
@@ -159,7 +189,7 @@ public class BomServiceImpl implements BomService {
         List<BomExplodedNodeDTO> result = new ArrayList<>();
         for (BomLine line : header.getLines()) {
             Part comp = partRepository.findById(line.getComponentPartId()).orElse(null);
-            // Scrap व Yield नुसार प्रत्यक्ष लागणारी qty: qtyPer * (1 + scrap/100) / (yield/100)
+            // Gross requirement including losses: qtyPer * (1 + scrap/100) / (yield/100)
             BigDecimal scrapMultiplier = BigDecimal.ONE.add(
                     line.getScrapFactorPercent().divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP));
             BigDecimal yieldDivisor = line.getYieldPercent().divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP);
@@ -178,7 +208,11 @@ public class BomServiceImpl implements BomService {
             }
 
             if (flattenPhantoms && line.isPhantom() && !children.isEmpty()) {
-                // Phantom assembly ला skip करून तिचे खरे child parts थेट या पातळीवर आणा
+                // A phantom is never stocked: promote its children into this level in its place,
+                // re-levelled so they indent as siblings of the phantom rather than as its children.
+                for (BomExplodedNodeDTO child : children) {
+                    shiftLevel(child, -1);
+                }
                 result.addAll(children);
                 continue;
             }
@@ -197,16 +231,44 @@ public class BomServiceImpl implements BomService {
                     .extendedQuantity(extendedQty)
                     .phantom(line.isPhantom())
                     .referenceDesignator(line.getReferenceDesignator())
-                    .alternates(alternateService.getAlternates(line.getComponentPartId()))
+                    .alternates(comp != null ? alternateService.getAlternates(line.getComponentPartId()) : List.of())
                     .children(children)
                     .build());
         }
         return result;
     }
 
+    private static void shiftLevel(BomExplodedNodeDTO node, int delta) {
+        node.setLevel(node.getLevel() + delta);
+        if (node.getChildren() != null) {
+            for (BomExplodedNodeDTO c : node.getChildren()) shiftLevel(c, delta);
+        }
+    }
+
+    // The ACTIVE BOM in use for a part: the one matching the part's current revision, otherwise the
+    // most recently created ACTIVE one. (Revision labels are free text, so they are never sorted.)
     private Optional<BomHeader> resolveActiveBom(Long partId, BomType type) {
-        return bomHeaderRepository.findFirstByParentPartIdAndBomTypeAndStatusOrderByBomRevisionDesc(
+        List<BomHeader> active = bomHeaderRepository.findByParentPartIdAndBomTypeAndStatusOrderByIdDesc(
                 partId, type, BomStatus.ACTIVE);
+        if (active.isEmpty()) return Optional.empty();
+        String partRev = partRepository.findById(partId).map(Part::getRevision).orElse(null);
+        if (partRev != null) {
+            for (BomHeader h : active) {
+                if (partRev.equalsIgnoreCase(h.getBomRevision())) return Optional.of(h);
+            }
+        }
+        return Optional.of(active.get(0));
+    }
+
+    // Only one BOM per part and type may be ACTIVE: activating one retires the others.
+    private void obsoleteOtherActive(BomHeader activated) {
+        for (BomHeader other : bomHeaderRepository.findByParentPartIdAndBomTypeAndStatusOrderByIdDesc(
+                activated.getParentPartId(), activated.getBomType(), BomStatus.ACTIVE)) {
+            if (!other.getId().equals(activated.getId())) {
+                other.setStatus(BomStatus.OBSOLETE);
+                bomHeaderRepository.save(other);
+            }
+        }
     }
 
     private void assertNoCycle(Long rootParentId, Long candidateCompId, BomType type, Set<Long> visited) {
@@ -224,7 +286,21 @@ public class BomServiceImpl implements BomService {
 
     private BomType parseBomType(String raw) {
         if (raw == null || raw.isBlank()) return BomType.EBOM;
-        return BomType.valueOf(raw.trim().toUpperCase());
+        try {
+            return BomType.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("BOM type must be EBOM or MBOM.");
+        }
+    }
+
+    // Default is DRAFT: a BOM goes live only when someone deliberately makes it ACTIVE.
+    private BomStatus parseBomStatus(String raw) {
+        if (raw == null || raw.isBlank()) return BomStatus.DRAFT;
+        try {
+            return BomStatus.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("BOM status must be DRAFT, ACTIVE or OBSOLETE.");
+        }
     }
 
     private BomHeaderResponseDTO toHeaderDTO(BomHeader h) {

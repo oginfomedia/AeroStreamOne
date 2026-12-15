@@ -43,6 +43,8 @@ public class PartRequestDTO {
     @Size(max = 255)
     private String specification;
     private LocalDate effectivityFromDate;
+    // Update only: true clears the effectivity date (an empty date can't be sent as a value).
+    private Boolean clearEffectivityFromDate;
     @Size(max = 100)
     private String effectivitySerialFrom;
     @Size(max = 100)

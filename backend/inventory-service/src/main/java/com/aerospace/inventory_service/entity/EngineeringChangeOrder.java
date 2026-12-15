@@ -99,6 +99,10 @@ public class EngineeringChangeOrder {
     @Column(name = "triggered_fai_number", length = 60)
     private String triggeredFaiNumber;
 
+    // Notes from the cut-over (e.g. why the Delta FAI could not be opened automatically).
+    @Column(name = "cutover_notes", length = 1000)
+    private String cutoverNotes;
+
     @Column(name = "rejection_reason", length = 500)
     private String rejectionReason;
 

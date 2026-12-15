@@ -277,8 +277,11 @@ const FaiRecords = () => {
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Part Revision</label>
-                    <input value={partRevision} onChange={e => setPartRevision(e.target.value)}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    {/* An FAI is opened for one revision; that revision can't be changed when signing it. */}
+                    <input value={partRevision} onChange={e => setPartRevision(e.target.value.toUpperCase())}
+                      readOnly={!!selected?.partRevision}
+                      title={selected?.partRevision ? 'This FAI was opened for this revision. Open a new FAI to inspect another revision.' : undefined}
+                      className={`w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm ${selected?.partRevision ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50'}`} />
                   </div>
                 </div>
 

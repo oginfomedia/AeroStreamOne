@@ -29,6 +29,8 @@ public class RoutingTemplateController {
                 .body(new ApiResponse<>("CREATED", service.create(dto)));
     }
 
+    // Read-only: QA also needs it for ECN impact analysis (affected routings).
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<ApiResponse<List<RoutingTemplateResponseDTO>>> getAll(
             @RequestParam(required = false) String partNumber) {

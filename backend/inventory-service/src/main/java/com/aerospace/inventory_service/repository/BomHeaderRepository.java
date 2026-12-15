@@ -11,5 +11,6 @@ import java.util.Optional;
 public interface BomHeaderRepository extends JpaRepository<BomHeader, Long> {
     List<BomHeader> findByParentPartIdOrderByBomTypeAscBomRevisionDesc(Long parentPartId);
     Optional<BomHeader> findByParentPartIdAndBomTypeAndBomRevisionIgnoreCase(Long parentPartId, BomType bomType, String bomRevision);
-    Optional<BomHeader> findFirstByParentPartIdAndBomTypeAndStatusOrderByBomRevisionDesc(Long parentPartId, BomType bomType, BomStatus status);
+    // Newest first by id: revision labels are free text ("9" vs "10", "B" vs "AA"), so they can't be sorted.
+    List<BomHeader> findByParentPartIdAndBomTypeAndStatusOrderByIdDesc(Long parentPartId, BomType bomType, BomStatus status);
 }

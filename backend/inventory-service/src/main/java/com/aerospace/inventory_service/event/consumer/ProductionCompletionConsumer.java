@@ -125,6 +125,7 @@ public class ProductionCompletionConsumer {
                     .sourceType("PRODUCTION")
                     .unitPrice(part.getUnitPrice())
                     .uom(part.getUom())
+                    .partRevision(part.getRevision())
                     .build());
         } catch (Exception ex) {
             log.warn("[KAFKA] STOCK_RECEIVED publish failed for PO {}: {}", event.getPoNumber(), ex.getMessage());

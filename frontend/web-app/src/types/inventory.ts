@@ -132,6 +132,7 @@ export interface PartRequest {
   drawingNumber?: string;
   specification?: string;
   effectivityFromDate?: string;
+  clearEffectivityFromDate?: boolean; // update only: clears the date
   effectivitySerialFrom?: string;
   effectivitySerialTo?: string;
 }
@@ -565,6 +566,7 @@ export interface EngineeringChangeOrder {
   implementedBy: string | null;
   implementedAt: string | null;
   triggeredFaiNumber: string | null;
+  cutoverNotes: string | null;
   rejectionReason: string | null;
   createdBy: string | null;
   createdAt: string;

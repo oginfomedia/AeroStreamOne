@@ -5,6 +5,7 @@ import { X, Package, MapPin, Hash, ChevronRight, CheckCircle, CalendarClock } fr
 import { ApiResponse, Part, Location, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
+import { apiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../context/AuthContext';
 import { CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
 import { numVal, parseNum } from '../utils/numberInput';
@@ -149,7 +150,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
         {
           loading: 'Registering material master...',
           success: (r) => `Part "${r.data.data.name}" created. Now add initial stock.`,
-          error: (err) => err.response?.data?.message || 'Failed to create part.',
+          error: (err) => apiErrorMessage(err, 'Failed to create part.'),
         }
       );
       setCreatedPart(res.data.data);
@@ -195,7 +196,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
               ? `Batch ${batch} received.${grn} Awaiting QA approval.`
               : `Batch ${batch} received.${grn} Available immediately (no QC required).`;
           },
-          error: (err) => err.response?.data?.message || 'Stock inward failed.',
+          error: (err) => apiErrorMessage(err, 'Stock inward failed.'),
         }
       );
       onSuccess(createdPart);

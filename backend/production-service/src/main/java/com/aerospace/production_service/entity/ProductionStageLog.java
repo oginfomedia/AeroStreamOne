@@ -85,6 +85,7 @@ public class ProductionStageLog {
     private String drawingNumber;
     private String cadFileRef;
     private String cncProgramRef;
+    private String cncProgramRevision;
 
     @OneToMany(mappedBy = "stageLog", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sequenceNo ASC")

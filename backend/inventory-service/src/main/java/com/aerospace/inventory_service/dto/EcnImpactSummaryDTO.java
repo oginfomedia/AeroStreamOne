@@ -14,5 +14,5 @@ public class EcnImpactSummaryDTO {
     private List<String> activeProductionOrders;
     private List<String> affectedRoutingTemplates;
     private List<String> openPurchaseOrders;
-    private List<String> warnings; // एखादी service बंद किंवा permission नसल्यास note
+    private List<String> warnings; // notes when a downstream service was unreachable or refused the lookup
 }

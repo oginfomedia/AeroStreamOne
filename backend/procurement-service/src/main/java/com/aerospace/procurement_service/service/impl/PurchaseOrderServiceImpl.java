@@ -152,6 +152,26 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 .collect(java.util.stream.Collectors.toList());
     }
 
+    // Statuses after which a PO can no longer be affected by an engineering change.
+    private static final java.util.Set<String> CLOSED_PO_STATUSES =
+            java.util.Set.of("RECEIVED", "CLOSED", "CANCELLED", "REJECTED");
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.List<com.aerospace.procurement_service.dto.OpenPoForSkuDTO> findOpenPurchaseOrdersContainingSku(String skuCode) {
+        if (skuCode == null || skuCode.isBlank()) return java.util.List.of();
+        String sku = skuCode.trim();
+        return getAllPurchaseOrders().stream()
+                .filter(po -> po.getStatus() == null || !CLOSED_PO_STATUSES.contains(po.getStatus()))
+                .filter(po -> po.getItems() != null && po.getItems().stream()
+                        .anyMatch(i -> i.getSkuCode() != null && sku.equalsIgnoreCase(i.getSkuCode().trim())))
+                .map(po -> com.aerospace.procurement_service.dto.OpenPoForSkuDTO.builder()
+                        .poNumber(po.getPoNumber())
+                        .status(po.getStatus())
+                        .build())
+                .toList();
+    }
+
     @Transactional
     @Override
     public PurchaseOrderResponse updatePOStatus(Long id, POStatus status) {

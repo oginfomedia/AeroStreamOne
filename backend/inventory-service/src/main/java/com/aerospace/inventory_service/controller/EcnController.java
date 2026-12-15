@@ -94,6 +94,15 @@ public class EcnController {
         return ResponseEntity.ok(new ApiResponse<>("REJECTED", ecnService.reject(id, req, CurrentUser.signer(auth))));
     }
 
+    // Withdraw an ECO that will not be implemented (originator, or MANAGER / ADMIN — checked in the service).
+    @Audited(action = "CANCEL", entityType = "EngineeringChangeOrder")
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<EcnResponseDTO>> cancel(
+            @PathVariable Long id, @RequestBody(required = false) EcnApprovalRequestDTO req, Authentication auth) {
+        return ResponseEntity.ok(new ApiResponse<>("CANCELLED", ecnService.cancel(id, req, CurrentUser.signer(auth))));
+    }
+
     @Audited(action = "CUTOVER", entityType = "EngineeringChangeOrder")
     @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','MANAGER','ADMIN')")
     @PostMapping("/{id}/cutover")

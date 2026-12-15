@@ -33,7 +33,7 @@ public class RoutingOperation {
     private String operationCode;
     private Integer expectedDurationMinutes;
     private String workstation;
-    
+
     @Column(columnDefinition = "TEXT")
     private String instructions;
 
@@ -65,7 +65,7 @@ public class RoutingOperation {
     // and blocks if it isn't ACTIVE and FREE. Null means no tool is required.
     private Long requiredToolingId;
     private String requiredToolingName;
-        
+
     @OneToMany(mappedBy = "routingOperation", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sequenceNo ASC")
     @Builder.Default

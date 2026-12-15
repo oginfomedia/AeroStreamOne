@@ -14,6 +14,7 @@ import java.util.List;
 public interface PurchaseOrderService {
     PurchaseOrderResponse createPurchaseOrder(PurchaseOrderRequest request);
     java.util.List<PurchaseOrderResponse> getAllPurchaseOrders();
+    java.util.List<com.aerospace.procurement_service.dto.OpenPoForSkuDTO> findOpenPurchaseOrdersContainingSku(String skuCode);
     PurchaseOrderResponse updatePOStatus(Long id, com.aerospace.procurement_service.entity.POStatus status);
     void createDraftPOFromStockLow(com.aerospace.procurement_service.event.StockLowEvent event);
     void createDraftPOFromShortage(com.aerospace.procurement_service.event.MaterialShortageEvent event);

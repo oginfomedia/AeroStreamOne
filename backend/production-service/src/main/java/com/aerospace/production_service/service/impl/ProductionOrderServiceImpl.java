@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -239,6 +240,26 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<com.aerospace.production_service.dto.ActiveOrderUsingPartResponse> findActiveOrdersUsingPart(Long partId) {
+        // Unlike needing-part, this includes Work-Order-linked orders and lines already issued:
+        // an engineering change affects every open order building with this part.
+        return materialRepository.findByPartId(partId).stream()
+                .map(ProductionMaterial::getProductionOrder)
+                .filter(o -> o.getStatus() != ProductionOrderStatus.COMPLETED
+                        && o.getStatus() != ProductionOrderStatus.CANCELLED)
+                .collect(Collectors.toMap(ProductionOrder::getId, o -> o, (a, b) -> a, java.util.LinkedHashMap::new))
+                .values().stream()
+                .map(o -> com.aerospace.production_service.dto.ActiveOrderUsingPartResponse.builder()
+                        .productionOrderId(o.getId())
+                        .poNumber(o.getPoNumber())
+                        .status(o.getStatus().name())
+                        .woNumber(o.getWoNumber())
+                        .build())
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Page<ProductionOrderResponseDTO> getAllPaged(Pageable pageable) {
         return orderRepository.findAll(pageable).map(mapper::toDTO);
     }
@@ -366,6 +387,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .drawingNumber(op.getDrawingNumber())
                         .cadFileRef(op.getCadFileRef())
                         .cncProgramRef(op.getCncProgramRef())
+                        .cncProgramRevision(op.getCncProgramRevision())
                         .build();
                 if (op.getParameters() != null) {
                     for (RoutingOperationParameter p : op.getParameters()) {
@@ -831,7 +853,15 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             stage.setCalibratedToolTag(completionToolTag);
         }
 
-        recordStageMeasurements(stage, dto.getMeasurements(), stage.getCalibratedToolTag());
+        List<String> criticalOot = recordStageMeasurements(stage, dto.getMeasurements(),
+                stage.getCalibratedToolTag(), quantityProduced > 0);
+        // A production step can't reject parts itself (the next QA_INSPECTION stage does), but an
+        // out-of-tolerance critical characteristic must be documented, not passed silently.
+        if (!criticalOot.isEmpty() && (dto.getRemarks() == null || dto.getRemarks().isBlank())) {
+            throw new IllegalArgumentException("Critical characteristic out of tolerance: "
+                    + String.join("; ", criticalOot)
+                    + ". Enter a remark describing the deviation; the parts must be dispositioned at QA inspection.");
+        }
         StageLogResponseDTO result = mapper.toStageLogDTO(stageLogRepository.save(stage));
         releaseResources(stage);
         autoResolveReworkNcr(stage.getId());
@@ -923,7 +953,14 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             throw new IllegalArgumentException("A calibrated gauge asset tag is required to accept parts at a "
                     + "QA_INSPECTION stage. Enter the asset tag of the instrument used.");
         }
-        recordStageMeasurements(stage, dto.getMeasurements(), stage.getCalibratedToolTag());
+        List<String> criticalOot = recordStageMeasurements(stage, dto.getMeasurements(),
+                stage.getCalibratedToolTag(), good > 0);
+        // A critical characteristic out of tolerance means the lot cannot be accepted in full.
+        if (!criticalOot.isEmpty() && rework + scrap == 0) {
+            throw new IllegalArgumentException("Critical characteristic out of tolerance: "
+                    + String.join("; ", criticalOot)
+                    + ". Parts cannot all be accepted as good: record the non-conforming quantity as rework or scrap.");
+        }
         ProductionStageLog savedStage = stageLogRepository.save(stage);
         releaseResources(savedStage); // release on both COMPLETED and FAILED — not just success
         if (savedStage.getStatus() == StageStatus.COMPLETED) {
@@ -1200,6 +1237,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .remarks(s.getRemarks())
                         .drawingNumber(s.getDrawingNumber())
                         .cncProgramRef(s.getCncProgramRef())
+                        .cncProgramRevision(s.getCncProgramRevision())
                         .measurements(mapper.mapMeasurements(s.getMeasurements()))
                         .build()).toList())
                 .build();
@@ -1275,6 +1313,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .drawingNumber(source.getDrawingNumber())
                 .cadFileRef(source.getCadFileRef())
                 .cncProgramRef(source.getCncProgramRef())
+                .cncProgramRevision(source.getCncProgramRevision())
                 .build();
         if (source.getMeasurements() != null) {
             for (ProductionStageMeasurement m : source.getMeasurements()) {
@@ -1294,27 +1333,51 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         return stageLogRepository.save(copy);
     }
 
-    private void recordStageMeasurements(ProductionStageLog stage, List<StageMeasurementInputDTO> inputs, String defaultToolTag) {
-        if (inputs == null || inputs.isEmpty() || stage.getMeasurements() == null) return;
-        Map<Long, StageMeasurementInputDTO> byId = inputs.stream()
+    /**
+     * Records actual values against the stage's nominal ± tolerance characteristics.
+     *
+     * @param outputClaimed true when the stage is reporting good output (produced > 0 or
+     *                      accepted > 0); critical characteristics must then be measured.
+     * @return names of CRITICAL characteristics that are out of tolerance (empty if none).
+     */
+    private List<String> recordStageMeasurements(ProductionStageLog stage, List<StageMeasurementInputDTO> inputs,
+                                                 String defaultToolTag, boolean outputClaimed) {
+        if (stage.getMeasurements() == null || stage.getMeasurements().isEmpty()) return List.of();
+        Map<Long, StageMeasurementInputDTO> byId = inputs == null ? Map.of() : inputs.stream()
                 .filter(i -> i.getMeasurementId() != null && i.getActualValue() != null)
                 .collect(Collectors.toMap(StageMeasurementInputDTO::getMeasurementId, i -> i, (a, b) -> b));
         String actor = currentUsername();
         LocalDateTime now = LocalDateTime.now();
+        List<String> criticalOutOfTolerance = new ArrayList<>();
         for (ProductionStageMeasurement m : stage.getMeasurements()) {
             StageMeasurementInputDTO in = byId.get(m.getId());
-            if (in == null) continue;
+            if (in == null) {
+                if (m.isCritical() && outputClaimed) {
+                    throw new IllegalArgumentException("Critical characteristic '" + m.getParamName()
+                            + "' must be measured before this stage can be completed.");
+                }
+                continue;
+            }
             BigDecimal actual = in.getActualValue();
             BigDecimal min = m.getNominalValue().subtract(m.getToleranceMinus());
             BigDecimal max = m.getNominalValue().add(m.getTolerancePlus());
             boolean pass = actual.compareTo(min) >= 0 && actual.compareTo(max) <= 0;
+            // A gauge named on a row must pass the same calibration lockout as the stage tag (AS9100 §7.1.5).
+            String rowTag = in.getGaugeAssetTag() != null && !in.getGaugeAssetTag().isBlank()
+                    ? verifiedCalibratedToolTag(in.getGaugeAssetTag())
+                    : defaultToolTag;
             m.setActualValue(actual);
             m.setInTolerance(pass);
-            m.setGaugeAssetTag(in.getGaugeAssetTag() != null && !in.getGaugeAssetTag().isBlank()
-                    ? in.getGaugeAssetTag().trim() : defaultToolTag);
+            m.setGaugeAssetTag(rowTag);
             m.setMeasuredBy(actor);
             m.setMeasuredAt(now);
+            if (!pass && m.isCritical()) {
+                criticalOutOfTolerance.add(m.getParamName() + " = " + actual.stripTrailingZeros().toPlainString()
+                        + " (allowed " + min.stripTrailingZeros().toPlainString() + " to "
+                        + max.stripTrailingZeros().toPlainString() + ")");
+            }
         }
+        return criticalOutOfTolerance;
     }
 
     // A tag goes into the eDHR only once qa-service confirms the gauge is usable right

@@ -38,6 +38,7 @@ public class EcnResponseDTO {
     private String implementedBy;
     private LocalDateTime implementedAt;
     private String triggeredFaiNumber;
+    private String cutoverNotes;
     private String rejectionReason;
     private String createdBy;
     private LocalDateTime createdAt;

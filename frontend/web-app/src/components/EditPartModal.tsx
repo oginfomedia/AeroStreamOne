@@ -5,6 +5,7 @@ import { X, Edit3, ShieldAlert, Star, Trash2, FileText, Upload, Download, Lock }
 import { Part, ApprovedSupplier, PartAlternate, AlternateType, ControlledDocument, ControlledDocType, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
+import { apiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PROCUREMENT, CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
 import { numVal, parseNum } from '../utils/numberInput';
@@ -65,6 +66,9 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
   const [docTitle, setDocTitle] = useState('');
   const [docFile, setDocFile] = useState<File | null>(null);
   const [uploadingDoc, setUploadingDoc] = useState(false);
+  // Changing the key remounts the <input type="file">, which is the only way to clear its
+  // displayed filename after an upload (a file input's value can't be set from React).
+  const [fileInputKey, setFileInputKey] = useState(0);
 
   const canViewSuppliers = hasAnyRole(user?.roles, CAN_VIEW_SUPPLIERS);
   useEffect(() => {
@@ -119,9 +123,10 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       toast.success('Controlled document uploaded.');
       setDocTitle('');
       setDocFile(null);
+      setFileInputKey(k => k + 1);
       fetchDocuments();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.response?.data || 'Upload failed.');
+      toast.error(apiErrorMessage(err, 'Upload failed.'));
     } finally {
       setUploadingDoc(false);
     }
@@ -133,7 +138,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       toast.success('Document released & locked.');
       fetchDocuments();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.response?.data || 'Release failed.');
+      toast.error(apiErrorMessage(err, 'Release failed.'));
     }
   };
 
@@ -164,17 +169,19 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       toast.success('Alternate part linked.');
       fetchAlternates();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || err.response?.data || 'Failed to add alternate.');
+      toast.error(apiErrorMessage(err, 'Failed to add alternate.'));
     }
   };
 
-  const handleRemoveAlternate = async (alternatePartId: number) => {
+  const handleRemoveAlternate = async (alt: PartAlternate) => {
     if (!part) return;
+    if (!window.confirm(`Remove ${alt.alternateSkuCode || 'this part'} (${alt.alternateType}) as an approved alternate?`)) return;
     try {
-      await api.delete(`/inventory/parts/${part.id}/alternates/${alternatePartId}`);
+      await api.delete(`/inventory/parts/${part.id}/alternates/${alt.alternatePartId}`);
+      toast.success('Alternate removed.');
       fetchAlternates();
-    } catch {
-      toast.error('Failed to remove alternate.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to remove alternate.'));
     }
   };
 
@@ -185,7 +192,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       setAddSupplierId('');
       fetchApprovedSuppliers();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to add approved supplier.');
+      toast.error(apiErrorMessage(err, 'Failed to add approved supplier.'));
     }
   };
 
@@ -195,7 +202,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       await api.delete(`/inventory/parts/${part.id}/suppliers/${supplierId}`);
       fetchApprovedSuppliers();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to remove approved supplier.');
+      toast.error(apiErrorMessage(err, 'Failed to remove approved supplier.'));
     }
   };
 
@@ -205,7 +212,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       await api.post(`/inventory/parts/${part.id}/suppliers`, { supplierId, preferred: true });
       fetchApprovedSuppliers();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to mark preferred supplier.');
+      toast.error(apiErrorMessage(err, 'Failed to mark preferred supplier.'));
     }
   };
 
@@ -289,12 +296,14 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       taxRatePercent: formData.taxRatePercent || undefined,
       hsnCode: formData.hsnCode || undefined,
       description: formData.description || undefined,
-      revision: formData.revision?.trim() || 'A',
-      drawingNumber: formData.drawingNumber || undefined,
-      specification: formData.specification || undefined,
+      // Revision is not sent: it only changes through an ECN/ECO cut-over.
+      // Engineering text fields are always sent: '' tells the server to clear the value.
+      drawingNumber: formData.drawingNumber.trim(),
+      specification: formData.specification.trim(),
       effectivityFromDate: formData.effectivityFromDate || undefined,
-      effectivitySerialFrom: formData.effectivitySerialFrom || undefined,
-      effectivitySerialTo: formData.effectivitySerialTo || undefined,
+      clearEffectivityFromDate: !formData.effectivityFromDate && !!part?.effectivityFromDate,
+      effectivitySerialFrom: formData.effectivitySerialFrom.trim(),
+      effectivitySerialTo: formData.effectivitySerialTo.trim(),
     };
 
     try {
@@ -303,7 +312,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
         {
           loading: 'Updating material master...',
           success: 'Master record updated successfully.',
-          error: (err) => err.response?.data?.message || 'Update failed.',
+          error: (err) => apiErrorMessage(err, 'Update failed.'),
         }
       );
       onSuccess();
@@ -364,11 +373,11 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
               <input
                 type="text"
                 value={formData.revision}
-                maxLength={20}
-                placeholder="A"
-                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-mono uppercase"
-                onChange={e => setFormData({ ...formData, revision: e.target.value.toUpperCase() })}
+                readOnly
+                title="The revision changes only through an ECN / ECO cut-over"
+                className="w-full px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-xl outline-none font-mono uppercase text-slate-500 cursor-not-allowed"
               />
+              <p className="text-[10px] text-slate-400 mt-1">Changed only via ECN / ECO</p>
             </div>
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Drawing Number</label>
@@ -644,7 +653,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
                         {a.alternateType}{a.approvalRef ? ` · Ref: ${a.approvalRef}` : ''}
                       </div>
                     </div>
-                    <button type="button" onClick={() => handleRemoveAlternate(a.alternatePartId)}
+                    <button type="button" onClick={() => handleRemoveAlternate(a)}
                       className="text-slate-300 hover:text-red-600 shrink-0">
                       <Trash2 size={15} />
                     </button>
@@ -730,7 +739,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
                 placeholder="Document title" className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
             </div>
             <div className="flex gap-2 items-center">
-              <input type="file" onChange={e => setDocFile(e.target.files?.[0] || null)}
+              <input key={fileInputKey} type="file" onChange={e => setDocFile(e.target.files?.[0] || null)}
                 className="flex-1 text-xs text-slate-600" />
               <button type="button" onClick={handleUploadDocument} disabled={!docFile || uploadingDoc}
                 className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50">

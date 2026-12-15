@@ -24,6 +24,7 @@ import { Machine, Employee } from '../types/productionResource';
 import { hasAnyRole, CAN_DISPOSITION_NCR } from '../utils/permissions';
 import { personLabel } from '../utils/personLabel';
 import toast from 'react-hot-toast';
+import { apiErrorMessage } from '../utils/apiError';
 
 interface Props {
   order: ProductionOrder | null;
@@ -374,9 +375,22 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
     </div>
   );
 
+  // Opens the controlled document linked on the routing operation (inventory document vault).
+  const openControlledDocument = async (docId: number) => {
+    try {
+      const res = await api.get(`/inventory/documents/${docId}/download`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not open the controlled document.'));
+    }
+  };
+
   const renderDigitalWorkInstructions = (stage: ProductionStageLog) => {
     const f = getForm(stage.id);
-    const hasSpecs = stage.instructionsSnapshot || stage.drawingNumber || stage.cadFileRef || stage.cncProgramRef;
+    const hasSpecs = stage.instructionsSnapshot || stage.drawingNumber || stage.cadFileRef || stage.cncProgramRef
+      || stage.controlledDocumentId;
     const meas = stage.measurements || [];
     if (!hasSpecs && meas.length === 0) return null;
     return (
@@ -386,7 +400,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
             <div className="flex flex-wrap gap-2 text-[10px] font-mono text-indigo-700">
               {stage.drawingNumber && <span>DWG: <b>{stage.drawingNumber}</b></span>}
               {stage.cadFileRef && <span>CAD: <b>{stage.cadFileRef}</b></span>}
-              {stage.cncProgramRef && <span>CNC: <b>{stage.cncProgramRef}</b></span>}
+              {stage.cncProgramRef && (
+                <span>CNC: <b>{stage.cncProgramRef}</b>{stage.cncProgramRevision ? <> rev <b>{stage.cncProgramRevision}</b></> : null}</span>
+              )}
+              {stage.controlledDocumentId && (
+                <button type="button" onClick={() => openControlledDocument(stage.controlledDocumentId!)}
+                  className="underline font-bold hover:text-indigo-900">Open controlled document</button>
+              )}
             </div>
             {stage.instructionsSnapshot && (
               <p className="whitespace-pre-wrap bg-white p-2 rounded-lg border border-indigo-100 text-[11px]">
@@ -409,6 +429,10 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
               return (
                 <div key={m.id} className="flex items-center gap-2 bg-white px-2 py-1.5 rounded-lg border text-[11px]">
                   <span className="flex-1 font-semibold text-slate-700">
+                    {m.critical && (
+                      <span className="mr-1 px-1 py-0.5 rounded bg-rose-600 text-white text-[8px] font-black align-middle"
+                        title="Critical: must be measured; out of tolerance blocks acceptance">CRITICAL</span>
+                    )}
                     {m.paramName}: <span className="font-mono">{m.nominalValue} (+{m.tolerancePlus}/-{m.toleranceMinus}) {m.unit || ''}</span>
                   </span>
                   <input type="number" step="0.0001" placeholder="Actual" value={raw}

@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -162,15 +163,33 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
                     .build();
 
             if (d.getParameters() != null) {
-                int idx = 1;
+                String opLabel = "Operation " + d.getSequenceNumber()
+                        + (d.getOperationName() != null ? " (" + d.getOperationName() + ")" : "");
+                int position = 0;
                 for (RoutingOperationParameterDTO p : d.getParameters()) {
+                    position++;
+                    if (p.getParamName() == null || p.getParamName().isBlank()) {
+                        throw new IllegalArgumentException(opLabel + ": parameter #" + position + " needs a name.");
+                    }
+                    if (p.getNominalValue() == null) {
+                        throw new IllegalArgumentException(opLabel + ": parameter '" + p.getParamName().trim()
+                                + "' needs a nominal value.");
+                    }
+                    BigDecimal plus = p.getTolerancePlus() != null ? p.getTolerancePlus() : BigDecimal.ZERO;
+                    BigDecimal minus = p.getToleranceMinus() != null ? p.getToleranceMinus() : BigDecimal.ZERO;
+                    // Tolerances are magnitudes: "-Tol 0.05" means nominal - 0.05. A negative entry
+                    // would silently invert the band, so it is rejected instead of being guessed at.
+                    if (plus.signum() < 0 || minus.signum() < 0) {
+                        throw new IllegalArgumentException(opLabel + ": parameter '" + p.getParamName().trim()
+                                + "' tolerances must be entered as positive numbers (e.g. -Tol 0.05, not -0.05).");
+                    }
                     op.getParameters().add(RoutingOperationParameter.builder()
                             .routingOperation(op)
-                            .sequenceNo(p.getSequenceNo() != null ? p.getSequenceNo() : idx++)
-                            .paramName(p.getParamName())
+                            .sequenceNo(position) // list order is the source of truth; avoids duplicate numbers
+                            .paramName(p.getParamName().trim())
                             .nominalValue(p.getNominalValue())
-                            .tolerancePlus(p.getTolerancePlus() != null ? p.getTolerancePlus() : java.math.BigDecimal.ZERO)
-                            .toleranceMinus(p.getToleranceMinus() != null ? p.getToleranceMinus() : java.math.BigDecimal.ZERO)
+                            .tolerancePlus(plus)
+                            .toleranceMinus(minus)
                             .unit(p.getUnit())
                             .critical(p.isCritical())
                             .build());

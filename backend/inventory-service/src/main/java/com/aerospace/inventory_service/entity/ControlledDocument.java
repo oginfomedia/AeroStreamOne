@@ -47,9 +47,11 @@ public class ControlledDocument {
     @Column(name = "sha256_checksum", nullable = false, length = 64)
     private String sha256Checksum;
 
-    @Lob
-    @Basic(fetch = FetchType.LAZY)
-    @Column(name = "file_data", nullable = false)
+    // Plain byte[] maps to PostgreSQL BYTEA (V10). @Lob must NOT be used here: with Hibernate 6
+    // it maps to an OID large object, which fails ddl-auto=validate against the BYTEA column.
+    // The bytes are never loaded for listings — see ControlledDocumentRepository.findSummariesByPartId.
+    @Column(name = "file_data", nullable = false, columnDefinition = "bytea")
+    @ToString.Exclude
     private byte[] fileData;
 
     @Column(name = "doc_revision", nullable = false, length = 20)

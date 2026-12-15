@@ -7,7 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.*;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.util.*;
 
@@ -38,11 +40,12 @@ public class EcnCrossServiceClient {
         return headers;
     }
 
-    @SuppressWarnings("unchecked")
+    // Open production orders (any status but COMPLETED / CANCELLED) using this part on any BOM line,
+    // Work-Order-linked or not, issued or not. Response: ApiResponse<List<{poNumber, status, woNumber}>>.
     public List<String> findActiveProductionOrders(Long partId, List<String> warnings) {
         try {
             ResponseEntity<Map<String, Object>> res = restTemplate.exchange(
-                    productionBaseUrl + "/production/needing-part/" + partId,
+                    productionBaseUrl + "/production/active-using-part/" + partId,
                     HttpMethod.GET,
                     new HttpEntity<>(authHeaders()),
                     new ParameterizedTypeReference<>() {}
@@ -52,10 +55,9 @@ public class EcnCrossServiceClient {
             List<String> out = new ArrayList<>();
             for (Object item : list) {
                 if (item instanceof Map<?, ?> m) {
-                    String status = String.valueOf(m.get("status"));
-                    if (!"COMPLETED".equals(status) && !"CANCELLED".equals(status)) {
-                        out.add(m.get("poNumber") + " (" + status + ")");
-                    }
+                    Object wo = m.get("woNumber");
+                    out.add(m.get("poNumber") + " (" + m.get("status") + ")"
+                            + (wo != null ? " — WO " + wo : ""));
                 }
             }
             return out;
@@ -65,11 +67,11 @@ public class EcnCrossServiceClient {
         }
     }
 
-    @SuppressWarnings("unchecked")
     public List<String> findAffectedRoutings(String skuCode, List<String> warnings) {
         try {
             ResponseEntity<Map<String, Object>> res = restTemplate.exchange(
-                    productionBaseUrl + "/production/routing-templates?partNumber=" + skuCode,
+                    UriComponentsBuilder.fromUriString(productionBaseUrl + "/production/routing-templates")
+                            .queryParam("partNumber", skuCode).encode().toUriString(),
                     HttpMethod.GET,
                     new HttpEntity<>(authHeaders()),
                     new ParameterizedTypeReference<>() {}
@@ -89,30 +91,22 @@ public class EcnCrossServiceClient {
         }
     }
 
-    @SuppressWarnings("unchecked")
+    // Uses procurement's narrow lookup (number + status only), which engineering and QA may call.
+    // The full PO list is restricted to procurement roles and its lines are under "items".
     public List<String> findOpenPurchaseOrders(String skuCode, List<String> warnings) {
         try {
             ResponseEntity<List<Map<String, Object>>> res = restTemplate.exchange(
-                    procurementBaseUrl + "/purchase-orders",
+                    UriComponentsBuilder.fromUriString(procurementBaseUrl + "/purchase-orders/open-containing-sku")
+                            .queryParam("skuCode", skuCode).encode().toUriString(),
                     HttpMethod.GET,
                     new HttpEntity<>(authHeaders()),
                     new ParameterizedTypeReference<>() {}
             );
             List<Map<String, Object>> pos = res.getBody();
             if (pos == null) return List.of();
-            Set<String> closed = Set.of("RECEIVED", "CANCELLED", "CLOSED", "REJECTED");
             List<String> out = new ArrayList<>();
             for (Map<String, Object> po : pos) {
-                String status = String.valueOf(po.get("status"));
-                if (closed.contains(status)) continue;
-                Object linesObj = po.get("lineItems");
-                if (linesObj instanceof List<?> lines) {
-                    boolean matches = lines.stream().anyMatch(l ->
-                            l instanceof Map<?, ?> lm && skuCode.equalsIgnoreCase(String.valueOf(lm.get("skuCode"))));
-                    if (matches) {
-                        out.add(po.get("poNumber") + " (" + status + ")");
-                    }
-                }
+                out.add(po.get("poNumber") + " (" + po.get("status") + ")");
             }
             return out;
         } catch (Exception ex) {
@@ -121,7 +115,6 @@ public class EcnCrossServiceClient {
         }
     }
 
-    @SuppressWarnings("unchecked")
     public String triggerDeltaFai(Long partId, String partName, String skuCode,
                                   String newRevision, String drawingNumber, List<String> warnings) {
         try {
@@ -145,9 +138,14 @@ public class EcnCrossServiceClient {
                 return String.valueOf(m.get("faiNumber"));
             }
             return null;
+        } catch (HttpClientErrorException.Conflict ex) {
+            // qa-service allows one FAI per part revision; an existing one is not an error here.
+            warnings.add("Delta FAI not opened: an FAI already exists for this part at revision " + newRevision + ".");
+            return null;
         } catch (Exception ex) {
-            log.warn("[ECO] Auto Delta FAI trigger skipped/failed for partId={} rev={}: {}", partId, newRevision, ex.getMessage());
-            warnings.add("Delta FAI auto-open note: " + ex.getMessage());
+            log.warn("[ECO] Auto Delta FAI trigger failed for partId={} rev={}: {}", partId, newRevision, ex.getMessage());
+            warnings.add("Delta FAI could not be opened automatically (" + ex.getMessage()
+                    + "). Open it manually on the First Article page for revision " + newRevision + ".");
             return null;
         }
     }

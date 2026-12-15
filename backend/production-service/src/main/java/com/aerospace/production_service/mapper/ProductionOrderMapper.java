@@ -127,6 +127,7 @@ public class ProductionOrderMapper {
                 .drawingNumber(log.getDrawingNumber())
                 .cadFileRef(log.getCadFileRef())
                 .cncProgramRef(log.getCncProgramRef())
+                .cncProgramRevision(log.getCncProgramRevision())
                 .measurements(mapMeasurements(log.getMeasurements()))
                 .startedAt(log.getStartedAt())
                 .completedAt(log.getCompletedAt())

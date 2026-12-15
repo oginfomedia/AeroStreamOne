@@ -32,6 +32,11 @@ public class EcnServiceImpl implements EcnService {
     private final EcnCrossServiceClient crossServiceClient;
     private final ObjectMapper objectMapper;
 
+    // An ECO in any of these states still intends to change the part.
+    private static final List<EcnStatus> OPEN_STATUSES = List.of(
+            EcnStatus.DRAFT, EcnStatus.IMPACT_ANALYZED, EcnStatus.PENDING_APPROVAL,
+            EcnStatus.APPROVED, EcnStatus.REJECTED);
+
     @Override
     @Transactional
     public EcnResponseDTO createEco(EcnCreateRequestDTO req, Signer creator) {
@@ -41,9 +46,26 @@ public class EcnServiceImpl implements EcnService {
         String proposedRev = req.getProposedRevision().trim().toUpperCase();
         String currentRev = part.getRevision() != null ? part.getRevision() : "A";
 
+        // Cut-over always moves the part to the proposed revision and opens a Delta FAI for it,
+        // so an ECO that "changes" A to A would do nothing (and its FAI would be refused as a duplicate).
+        if (proposedRev.equalsIgnoreCase(currentRev)) {
+            throw new IllegalArgumentException("Proposed revision " + proposedRev
+                    + " is the part's current revision. An ECO must move the part to a new revision.");
+        }
+        // One open change per part: two parallel ECOs would both be based on the same current
+        // revision, and the second cut-over would overwrite the first.
+        if (ecoRepository.existsByPartIdAndStatusIn(part.getId(), OPEN_STATUSES)) {
+            throw new IllegalStateException("Part " + part.getSkuCode() + " already has an open ECO. "
+                    + "Implement or cancel it before raising another.");
+        }
+
         EcnChangeType changeType = EcnChangeType.REVISION_UPGRADE;
         if (req.getChangeType() != null && !req.getChangeType().isBlank()) {
-            changeType = EcnChangeType.valueOf(req.getChangeType().trim().toUpperCase());
+            try {
+                changeType = EcnChangeType.valueOf(req.getChangeType().trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new IllegalArgumentException("Unknown change type: " + req.getChangeType());
+            }
         }
 
         EngineeringChangeOrder eco = EngineeringChangeOrder.builder()
@@ -88,17 +110,23 @@ public class EcnServiceImpl implements EcnService {
         if (eco.getStatus() == EcnStatus.IMPLEMENTED || eco.getStatus() == EcnStatus.CANCELLED) {
             throw new IllegalStateException("Cannot re-analyze a closed ECO.");
         }
+        // Approvers signed against the recorded impact; changing it under them would invalidate that.
+        if (eco.getStatus() == EcnStatus.PENDING_APPROVAL || eco.getStatus() == EcnStatus.APPROVED) {
+            throw new IllegalStateException("Impact cannot be re-analyzed while the ECO is " + eco.getStatus()
+                    + ". Reject it first, then re-analyze and resubmit.");
+        }
 
-        // १. Local Stock Impact
+        // 1. Local stock impact
         List<StockBalance> balances = stockBalanceRepository.findAllBalancesByPart(eco.getPartId());
         int approved = sumByStatus(balances, StockStatus.APPROVED);
         int pendingQa = sumByStatus(balances, StockStatus.PENDING_QA);
         int reserved = sumByStatus(balances, StockStatus.RESERVED);
 
-        // २. Local Where-Used BOM Impact
+        // 2. Local where-used BOM impact (BOMs still in use or being prepared)
         List<String> whereUsed = bomLineRepository.findByComponentPartId(eco.getPartId()).stream()
                 .map(line -> line.getBomHeader())
                 .filter(Objects::nonNull)
+                .filter(bh -> bh.getStatus() != BomStatus.OBSOLETE)
                 .map(bh -> {
                     Part p = partRepository.findById(bh.getParentPartId()).orElse(null);
                     String sku = p != null ? p.getSkuCode() : ("Part#" + bh.getParentPartId());
@@ -107,7 +135,7 @@ public class EcnServiceImpl implements EcnService {
                 .distinct()
                 .toList();
 
-        // ३. Cross-service WIP, Routings & Open POs
+        // 3. Cross-service impact: WIP orders, routings and open POs
         List<String> warnings = new ArrayList<>();
         List<String> wipOrders = crossServiceClient.findActiveProductionOrders(eco.getPartId(), warnings);
         List<String> routings = crossServiceClient.findAffectedRoutings(eco.getPartSkuCode(), warnings);
@@ -159,9 +187,7 @@ public class EcnServiceImpl implements EcnService {
     @Override
     @Transactional
     public EcnResponseDTO approveEngineering(Long ecoId, EcnApprovalRequestDTO req, Signer signer) {
-        if (!signer.isEngineering()) {
-            throw new IllegalArgumentException("Engineering approval requires PRODUCTION_ENGINEER, MANAGER, or ADMIN role.");
-        }
+        // Role is enforced by @PreAuthorize on the controller (PRODUCTION_ENGINEER / MANAGER / ADMIN).
         EngineeringChangeOrder eco = requirePending(ecoId);
         assertNotCreator(eco, signer);
         if (eco.getEngApprovedBy() != null) {
@@ -177,9 +203,7 @@ public class EcnServiceImpl implements EcnService {
     @Override
     @Transactional
     public EcnResponseDTO approveQa(Long ecoId, EcnApprovalRequestDTO req, Signer signer) {
-        if (!signer.isQa() && !signer.roles().contains("MANAGER") && !signer.roles().contains("ADMIN")) {
-            throw new IllegalArgumentException("QA approval requires QA_INSPECTOR, MANAGER, or ADMIN role.");
-        }
+        // Role is enforced by @PreAuthorize on the controller (QA_INSPECTOR / MANAGER / ADMIN).
         EngineeringChangeOrder eco = requirePending(ecoId);
         assertNotCreator(eco, signer);
         if (signer.username().equalsIgnoreCase(eco.getEngApprovedBy())) {
@@ -198,9 +222,7 @@ public class EcnServiceImpl implements EcnService {
     @Override
     @Transactional
     public EcnResponseDTO approveCustomerMrb(Long ecoId, EcnApprovalRequestDTO req, Signer signer) {
-        if (!signer.roles().contains("MANAGER") && !signer.roles().contains("ADMIN")) {
-            throw new IllegalArgumentException("Customer/MRB sign-off requires MANAGER or ADMIN role.");
-        }
+        // Role is enforced by @PreAuthorize on the controller (MANAGER / ADMIN).
         EngineeringChangeOrder eco = requirePending(ecoId);
         assertNotCreator(eco, signer);
         String ref = req != null && req.getCustomerConcessionRef() != null && !req.getCustomerConcessionRef().isBlank()
@@ -235,9 +257,15 @@ public class EcnServiceImpl implements EcnService {
             throw new IllegalStateException("Cut-over requires ECO status APPROVED (all required sign-offs complete).");
         }
 
-        // १. Part Master ची Revision / Drawing / Specification अपडेट करा
+        // 1. Update the part master's revision / drawing / specification
         Part part = partRepository.findById(eco.getPartId())
                 .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + eco.getPartId()));
+        String liveRev = part.getRevision() != null ? part.getRevision() : "A";
+        if (!liveRev.equalsIgnoreCase(eco.getCurrentRevision())) {
+            throw new IllegalStateException("ECO " + eco.getEcoNumber() + " was raised against revision "
+                    + eco.getCurrentRevision() + ", but the part is now at revision " + liveRev
+                    + ". Cancel this ECO and raise a new one from the current revision.");
+        }
         part.setRevision(eco.getProposedRevision());
         if (eco.getProposedDrawingNumber() != null && !eco.getProposedDrawingNumber().isBlank()) {
             part.setDrawingNumber(eco.getProposedDrawingNumber());
@@ -248,7 +276,7 @@ public class EcnServiceImpl implements EcnService {
         part.setEffectivityFromDate(eco.getCutoverDate() != null ? eco.getCutoverDate() : LocalDate.now());
         partRepository.save(part);
 
-        // २. जर नवीन revision चा DRAFT BOM असेल तर त्याला ACTIVE करा आणि जुन्या revision ला OBSOLETE करा
+        // 2. Activate the new revision's DRAFT BOM, and retire the old revision's ACTIVE BOM
         List<BomHeader> boms = bomHeaderRepository.findByParentPartIdOrderByBomTypeAscBomRevisionDesc(part.getId());
         for (BomHeader bh : boms) {
             if (bh.getBomRevision().equalsIgnoreCase(eco.getProposedRevision()) && bh.getStatus() == BomStatus.DRAFT) {
@@ -256,7 +284,7 @@ public class EcnServiceImpl implements EcnService {
                 bh.setEffectiveFrom(LocalDate.now());
                 bomHeaderRepository.save(bh);
             } else if (!bh.getBomRevision().equalsIgnoreCase(eco.getProposedRevision()) && bh.getStatus() == BomStatus.ACTIVE) {
-                // फक्त तेव्हाच obsolete करा जेव्हा त्याच type चा नवीन active BOM उपलब्ध असेल
+                // ...but only when a BOM of the same type exists for the new revision to replace it
                 boolean hasNewOfSameType = boms.stream().anyMatch(x ->
                         x.getBomType() == bh.getBomType()
                                 && x.getBomRevision().equalsIgnoreCase(eco.getProposedRevision()));
@@ -267,22 +295,49 @@ public class EcnServiceImpl implements EcnService {
             }
         }
 
-        // ३. AS9102 §4.4 नुसार qa-service मध्ये Automatic Delta FAI उघडा
+        eco.setImplementedBy(actor.username());
+        eco.setImplementedAt(LocalDateTime.now());
+        if (eco.getCutoverDate() == null) eco.setCutoverDate(LocalDate.now());
+        eco.setStatus(EcnStatus.IMPLEMENTED);
+        // Write all local changes to the database BEFORE calling qa-service: if a constraint fails
+        // it fails here, before an FAI exists in qa-service that this ECO would not record.
+        ecoRepository.saveAndFlush(eco);
+
+        // 3. Open the Delta FAI in qa-service (AS9102 §4.4). Last step, so a failure leaves only a note.
         List<String> warnings = new ArrayList<>();
         String faiNumber = crossServiceClient.triggerDeltaFai(
                 part.getId(), part.getName(), part.getSkuCode(),
                 part.getRevision(), part.getDrawingNumber(), warnings);
         eco.setTriggeredFaiNumber(faiNumber);
-
-        eco.setImplementedBy(actor.username());
-        eco.setImplementedAt(LocalDateTime.now());
-        if (eco.getCutoverDate() == null) eco.setCutoverDate(LocalDate.now());
-        eco.setStatus(EcnStatus.IMPLEMENTED);
+        // Keep the notes (they used to be discarded, hiding why no FAI was opened).
+        if (!warnings.isEmpty()) {
+            String notes = String.join(" | ", warnings);
+            eco.setCutoverNotes(notes.length() > 1000 ? notes.substring(0, 1000) : notes);
+        }
 
         log.info("[ECO] {} cut over by {}: part={} {}->{}, triggeredFAI={}",
                 eco.getEcoNumber(), actor.username(), part.getSkuCode(),
                 eco.getCurrentRevision(), eco.getProposedRevision(), faiNumber);
 
+        return toDTO(ecoRepository.save(eco));
+    }
+
+    @Override
+    @Transactional
+    public EcnResponseDTO cancel(Long ecoId, EcnApprovalRequestDTO req, Signer actor) {
+        EngineeringChangeOrder eco = findOrThrow(ecoId);
+        if (eco.getStatus() == EcnStatus.IMPLEMENTED || eco.getStatus() == EcnStatus.CANCELLED) {
+            throw new IllegalStateException("ECO " + eco.getEcoNumber() + " is already " + eco.getStatus() + ".");
+        }
+        boolean isCreator = eco.getCreatedBy() != null && eco.getCreatedBy().equalsIgnoreCase(actor.username());
+        boolean isManager = actor.roles().contains("MANAGER") || actor.roles().contains("ADMIN");
+        if (!isCreator && !isManager) {
+            throw new IllegalStateException("Only the ECO's originator or a MANAGER / ADMIN can cancel it.");
+        }
+        String remarks = req != null && req.getRemarks() != null && !req.getRemarks().isBlank()
+                ? req.getRemarks().trim() : null;
+        eco.setStatus(EcnStatus.CANCELLED);
+        eco.setRejectionReason("Cancelled by " + actor.username() + (remarks != null ? ": " + remarks : ""));
         return toDTO(ecoRepository.save(eco));
     }
 
@@ -357,6 +412,7 @@ public class EcnServiceImpl implements EcnService {
                 .implementedBy(e.getImplementedBy())
                 .implementedAt(e.getImplementedAt())
                 .triggeredFaiNumber(e.getTriggeredFaiNumber())
+                .cutoverNotes(e.getCutoverNotes())
                 .rejectionReason(e.getRejectionReason())
                 .createdBy(e.getCreatedBy())
                 .createdAt(e.getCreatedAt())

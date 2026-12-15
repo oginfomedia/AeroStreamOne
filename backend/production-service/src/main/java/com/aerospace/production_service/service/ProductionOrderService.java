@@ -24,6 +24,7 @@ public interface ProductionOrderService {
     // WorkOrder (see WorkOrderConsumer) — usually 0 or 1, but not enforced unique.
     List<ProductionOrderResponseDTO> getByWorkOrderId(Long workOrderId);
     List<ProductionOrderNeedingPartResponse> findProductionOrdersNeedingPart(Long partId);
+    List<com.aerospace.production_service.dto.ActiveOrderUsingPartResponse> findActiveOrdersUsingPart(Long partId);
     Page<ProductionOrderResponseDTO> getAllPaged(Pageable pageable);
     ProductionOrderResponseDTO updateOrder(Long id, ProductionOrderRequestDTO dto);
     void deleteOrder(Long id);

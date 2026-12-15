@@ -38,6 +38,15 @@ public class PurchaseOrderController {
         return ResponseEntity.ok(poService.getAllPurchaseOrders());
     }
 
+    // Read-only, number + status only — used by inventory's ECN impact analysis, which is run
+    // by engineering and QA users who otherwise have no access to purchase orders.
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/open-containing-sku")
+    public ResponseEntity<List<com.aerospace.procurement_service.dto.OpenPoForSkuDTO>> openContainingSku(
+            @RequestParam String skuCode) {
+        return ResponseEntity.ok(poService.findOpenPurchaseOrdersContainingSku(skuCode));
+    }
+
     // Only works while status == DRAFT — this is how a PO with a bad SKU/supplier gets fixed
     @Audited(action = "UPDATE", entityType = "PurchaseOrder")
     @PutMapping("/{id}")

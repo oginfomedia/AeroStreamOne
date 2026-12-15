@@ -9,5 +9,5 @@ public class EcnApprovalRequestDTO {
     private String remarks;
 
     @Size(max = 120)
-    private String customerConcessionRef; // Customer / MRB approval वेळी
+    private String customerConcessionRef; // required when signing the Customer / MRB approval
 }

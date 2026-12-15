@@ -62,6 +62,7 @@ public class PartServiceImpl implements PartService {
                 dto.getShelfLifeDays(),
                 dto.getMinStock(), dto.getReorderLevel(), dto.getMaxStock());
         Part part = mapper.toEntity(dto);
+        validateSerialEffectivity(part.getEffectivitySerialFrom(), part.getEffectivitySerialTo());
         Part saved = partRepository.save(part);
 
         try {
@@ -180,6 +181,7 @@ public class PartServiceImpl implements PartService {
                     .sourceType("GRN")
                     .unitPrice(part.getUnitPrice())
                     .uom(part.getUom())
+                    .partRevision(part.getRevision())
                     .build()
             );
         } catch (Exception ex) {
@@ -674,6 +676,30 @@ public class PartServiceImpl implements PartService {
         partRepository.save(part);
     }
 
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    // Serial effectivity "SN-001 -> SN-999": the range must not run backwards. Serials are compared
+    // naturally (same prefix -> numeric suffix compared as a number, so SN-9 < SN-10).
+    static void validateSerialEffectivity(String from, String to) {
+        if (from == null || to == null || from.isBlank() || to.isBlank()) return;
+        if (compareSerials(from.trim(), to.trim()) > 0) {
+            throw new IllegalArgumentException("Serial effectivity range is reversed: 'From' (" + from.trim()
+                    + ") must not come after 'To' (" + to.trim() + ").");
+        }
+    }
+
+    static int compareSerials(String a, String b) {
+        java.util.regex.Matcher ma = SERIAL.matcher(a), mb = SERIAL.matcher(b);
+        if (ma.matches() && mb.matches() && ma.group(1).equalsIgnoreCase(mb.group(1))) {
+            return new java.math.BigInteger(ma.group(2)).compareTo(new java.math.BigInteger(mb.group(2)));
+        }
+        return a.compareToIgnoreCase(b);
+    }
+
+    private static final java.util.regex.Pattern SERIAL = java.util.regex.Pattern.compile("^(.*?)(\\d+)$");
+
     @Override
     @Transactional
     @CacheEvict(value = "dashboardStats", allEntries = true)
@@ -717,14 +743,27 @@ public class PartServiceImpl implements PartService {
         if (dto.getTaxRatePercent() != null) part.setTaxRatePercent(dto.getTaxRatePercent());
         if (dto.getHsnCode() != null) part.setHsnCode(dto.getHsnCode());
         if (dto.getDescription() != null) part.setDescription(dto.getDescription());
+        // AS9100 §8.1.2 configuration control: the revision only changes through an ECN/ECO cut-over,
+        // which records approvals and opens the Delta FAI. Editing it here skipped both.
         if (dto.getRevision() != null && !dto.getRevision().isBlank()) {
-            part.setRevision(dto.getRevision().trim().toUpperCase());
+            String requested = dto.getRevision().trim().toUpperCase();
+            String current = part.getRevision() != null ? part.getRevision() : "A";
+            if (!requested.equalsIgnoreCase(current)) {
+                throw new IllegalArgumentException("Revision cannot be edited directly (current: " + current
+                        + "). Raise an ECN/ECO to move this part to revision " + requested + ".");
+            }
         }
-        if (dto.getDrawingNumber() != null) part.setDrawingNumber(dto.getDrawingNumber());
-        if (dto.getSpecification() != null) part.setSpecification(dto.getSpecification());
-        if (dto.getEffectivityFromDate() != null) part.setEffectivityFromDate(dto.getEffectivityFromDate());
-        if (dto.getEffectivitySerialFrom() != null) part.setEffectivitySerialFrom(dto.getEffectivitySerialFrom());
-        if (dto.getEffectivitySerialTo() != null) part.setEffectivitySerialTo(dto.getEffectivitySerialTo());
+        // Engineering fields: null = not sent (keep), blank = cleared by the user.
+        if (dto.getDrawingNumber() != null) part.setDrawingNumber(blankToNull(dto.getDrawingNumber()));
+        if (dto.getSpecification() != null) part.setSpecification(blankToNull(dto.getSpecification()));
+        if (Boolean.TRUE.equals(dto.getClearEffectivityFromDate())) {
+            part.setEffectivityFromDate(null);
+        } else if (dto.getEffectivityFromDate() != null) {
+            part.setEffectivityFromDate(dto.getEffectivityFromDate());
+        }
+        if (dto.getEffectivitySerialFrom() != null) part.setEffectivitySerialFrom(blankToNull(dto.getEffectivitySerialFrom()));
+        if (dto.getEffectivitySerialTo() != null) part.setEffectivitySerialTo(blankToNull(dto.getEffectivitySerialTo()));
+        validateSerialEffectivity(part.getEffectivitySerialFrom(), part.getEffectivitySerialTo());
 
         Part saved = partRepository.save(part);
         checkAndPublishLowStock(saved, totalApprovedStock(saved.getId()), null, null);

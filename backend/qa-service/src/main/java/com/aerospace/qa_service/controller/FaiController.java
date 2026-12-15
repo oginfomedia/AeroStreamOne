@@ -25,6 +25,9 @@ public class FaiController {
     private final FaiService faiService;
 
     @Audited(action = "CREATE", entityType = "Fai")
+    // Opening a PENDING FAI is not a sign-off (performFai stays QA-only). Production engineers
+    // need it because an ECO cut-over they execute opens the Delta FAI under their login.
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','PRODUCTION_ENGINEER','MANAGER','ADMIN')")
     @PostMapping
     public ResponseEntity<ApiResponse<FaiResponseDTO>> createManual(@Valid @RequestBody FaiCreateRequestDTO dto) {
         return ResponseEntity.status(HttpStatus.CREATED)

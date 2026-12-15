@@ -31,4 +31,6 @@ public class StockReceivedEvent {
     // Standard unit cost of the part at receipt — reporting-service values inventory with it.
     private java.math.BigDecimal unitPrice;
     private String uom;
+    // Engineering revision of the part at receipt — qa-service stamps it on the auto-queued FAI.
+    private String partRevision;
 }

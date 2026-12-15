@@ -33,7 +33,7 @@ public class QAConsumer {
         // actually received — idempotent; carries the real batch and PO for AS9102 traceability.
         try {
             faiService.autoQueueIfFirstArticle(event.getPartId(), event.getPartName(), event.getSkuCode(),
-                    event.getBatchNumber(), event.getPoNumber());
+                    event.getBatchNumber(), event.getPoNumber(), event.getPartRevision());
         } catch (Exception ex) {
             log.warn("[FAI] Failed to auto-queue first article for partId={}: {}", event.getPartId(), ex.getMessage());
         }

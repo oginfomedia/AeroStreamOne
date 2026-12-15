@@ -100,6 +100,7 @@ export interface ProductionStageLog {
   drawingNumber?: string | null;
   cadFileRef?: string | null;
   cncProgramRef?: string | null;
+  cncProgramRevision?: string | null;
   measurements?: StageMeasurement[];
   startedAt?: string | null;
   completedAt?: string | null;
@@ -351,6 +352,7 @@ export interface AsBuiltGenealogy {
     remarks?: string | null;
     drawingNumber?: string | null;
     cncProgramRef?: string | null;
+    cncProgramRevision?: string | null;
     measurements?: StageMeasurement[];
   }[];
 }

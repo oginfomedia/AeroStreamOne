@@ -2,6 +2,7 @@ package com.aerospace.inventory_service.service.impl;
 
 import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.inventory_service.dto.ControlledDocumentResponseDTO;
+import com.aerospace.inventory_service.dto.ControlledDocumentSummary;
 import com.aerospace.inventory_service.entity.*;
 import com.aerospace.inventory_service.exception.ResourceNotFoundException;
 import com.aerospace.inventory_service.repository.ControlledDocumentRepository;
@@ -35,6 +36,15 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded file cannot be empty.");
         }
+        if (docType == null || docType.isBlank()) {
+            throw new IllegalArgumentException("Document type is required.");
+        }
+        ControlledDocType type;
+        try {
+            type = ControlledDocType.valueOf(docType.trim().toUpperCase());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Unknown document type: " + docType);
+        }
 
         byte[] bytes;
         String checksum;
@@ -46,17 +56,17 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
             throw new IllegalStateException("Failed to read/hash uploaded document: " + e.getMessage(), e);
         }
 
-        ControlledDocType type = ControlledDocType.valueOf(docType.trim().toUpperCase());
         String partRev = (partRevision != null && !partRevision.isBlank())
                 ? partRevision.trim().toUpperCase() : (part.getRevision() != null ? part.getRevision() : "A");
+        String fileName = sanitizeFileName(file.getOriginalFilename());
 
         ControlledDocument saved = docRepository.save(ControlledDocument.builder()
                 .docNumber(sequenceService.generate("DOC"))
                 .partId(part.getId())
                 .partRevision(partRev)
                 .docType(type)
-                .title(title != null && !title.isBlank() ? title.trim() : file.getOriginalFilename())
-                .fileName(file.getOriginalFilename() != null ? file.getOriginalFilename() : "document.bin")
+                .title(title != null && !title.isBlank() ? title.trim() : fileName)
+                .fileName(fileName)
                 .contentType(file.getContentType())
                 .fileSizeBytes((long) bytes.length)
                 .sha256Checksum(checksum)
@@ -72,7 +82,7 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     @Override
     @Transactional(readOnly = true)
     public List<ControlledDocumentResponseDTO> listByPart(Long partId) {
-        return docRepository.findByPartIdOrderByCreatedAtDesc(partId).stream().map(this::toDTO).toList();
+        return docRepository.findSummariesByPartId(partId).stream().map(this::toDTO).toList();
     }
 
     @Override
@@ -89,7 +99,10 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
         doc.setStatus(ControlledDocStatus.RELEASED);
         doc.setApprovedBy(approver.username());
         doc.setApprovedAt(LocalDateTime.now());
-        return toDTO(docRepository.save(doc));
+        ControlledDocument saved = docRepository.saveAndFlush(doc);
+        ControlledDocumentResponseDTO dto = toDTO(saved);
+        docRepository.obsoletePreviousReleases(saved.getPartId(), saved.getDocType(), saved.getTitle(), saved.getId());
+        return dto;
     }
 
     @Override
@@ -110,6 +123,15 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
         docRepository.delete(doc);
     }
 
+    // Keep only the base name (browsers may send a full client path) and cap it at the column size.
+    private static String sanitizeFileName(String original) {
+        if (original == null || original.isBlank()) return "document.bin";
+        String name = original.replace('\\', '/');
+        name = name.substring(name.lastIndexOf('/') + 1).trim();
+        if (name.isEmpty()) return "document.bin";
+        return name.length() > 255 ? name.substring(name.length() - 255) : name;
+    }
+
     private ControlledDocumentResponseDTO toDTO(ControlledDocument d) {
         return ControlledDocumentResponseDTO.builder()
                 .id(d.getId())
@@ -128,6 +150,27 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
                 .approvedBy(d.getApprovedBy())
                 .approvedAt(d.getApprovedAt())
                 .createdAt(d.getCreatedAt())
+                .build();
+    }
+
+    private ControlledDocumentResponseDTO toDTO(ControlledDocumentSummary d) {
+        return ControlledDocumentResponseDTO.builder()
+                .id(d.id())
+                .docNumber(d.docNumber())
+                .partId(d.partId())
+                .partRevision(d.partRevision())
+                .docType(d.docType().name())
+                .title(d.title())
+                .fileName(d.fileName())
+                .contentType(d.contentType())
+                .fileSizeBytes(d.fileSizeBytes())
+                .sha256Checksum(d.sha256Checksum())
+                .docRevision(d.docRevision())
+                .status(d.status().name())
+                .uploadedBy(d.uploadedBy())
+                .approvedBy(d.approvedBy())
+                .approvedAt(d.approvedAt())
+                .createdAt(d.createdAt())
                 .build();
     }
 }

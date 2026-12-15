@@ -289,6 +289,8 @@ const InventoryList = () => {
           </div>
           <div className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">
             SKU: {part.serialNumber}{part.drawingNumber ? ` · DWG: ${part.drawingNumber}` : ''}
+            {(part.effectivitySerialFrom || part.effectivitySerialTo)
+              ? ` · EFF S/N: ${part.effectivitySerialFrom || '…'} → ${part.effectivitySerialTo || '…'}` : ''}
           </div>
           {part.balances && part.balances.filter(b => b.status === 'APPROVED' && b.quantity > 0 && (!locationFilter || b.location === locationFilter)).length > 0 ? (
             <div className="mt-1.5 flex flex-wrap gap-1">

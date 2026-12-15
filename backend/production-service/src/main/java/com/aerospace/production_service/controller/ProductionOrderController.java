@@ -118,6 +118,15 @@ public class ProductionOrderController {
                 productionOrderService.findProductionOrdersNeedingPart(partId)));
     }
 
+    // Open orders (any status but COMPLETED / CANCELLED) that use this part on any BOM line —
+    // read by inventory-service's ECN impact analysis, which QA may also run.
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/active-using-part/{partId}")
+    public ResponseEntity<ApiResponse<List<com.aerospace.production_service.dto.ActiveOrderUsingPartResponse>>> activeUsingPart(
+            @PathVariable Long partId) {
+        return ResponseEntity.ok(ApiResponse.success(productionOrderService.findActiveOrdersUsingPart(partId)));
+    }
+
     // ── LIFECYCLE TRANSITIONS ─────────────────────────────────────────────────
 
     @Audited(action = "RELEASE", entityType = "ProductionOrder")

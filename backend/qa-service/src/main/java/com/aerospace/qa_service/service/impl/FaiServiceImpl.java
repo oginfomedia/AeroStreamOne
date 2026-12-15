@@ -42,7 +42,7 @@ public class FaiServiceImpl implements FaiService {
     @Override
     @Transactional
     public void autoQueueIfFirstArticle(Long partId, String partName, String skuCode,
-                                        String batchNumber, String poNumber) {
+                                        String batchNumber, String poNumber, String partRevision) {
         if (faiRecordRepository.existsByPartId(partId)) {
             return; // already has an FAI (pending or complete) — nothing to do
         }
@@ -53,6 +53,11 @@ public class FaiServiceImpl implements FaiService {
                 .skuCode(skuCode)
                 .batchNumber(batchNumber)
                 .poNumber(poNumber)
+                // Stamp the revision so the per-revision duplicate check in createManual sees this
+                // FAI (a null revision let a second FAI be opened for the same part and revision).
+                .partRevision(normalizeRevision(partRevision))
+                .faiType("FULL")
+                .faiReason(FaiReason.NEW_PART)
                 .status(FaiStatus.PENDING)
                 .build();
         faiRecordRepository.save(record);
@@ -60,15 +65,19 @@ public class FaiServiceImpl implements FaiService {
                 record.getFaiNumber(), partId, partName);
     }
 
+    // Part revisions default to "A" (inventory V7 migration), so a missing revision means "A".
+    private static String normalizeRevision(String raw) {
+        return raw != null && !raw.isBlank() ? raw.trim().toUpperCase() : "A";
+    }
+
     @Override
     @Transactional
     public FaiResponseDTO createManual(FaiCreateRequestDTO dto) {
-        String rev = (dto.getPartRevision() != null && !dto.getPartRevision().isBlank())
-                ? dto.getPartRevision().trim().toUpperCase()
-                : "A";
+        String rev = normalizeRevision(dto.getPartRevision());
 
         // Allow revision-based Delta/Re-FAI (AS9102 §4.4), blocking duplicate FAI only within the same revision
-        if (faiRecordRepository.existsByPartIdAndPartRevisionIgnoreCase(dto.getPartId(), rev)) {
+        if (faiRecordRepository.existsByPartIdAndPartRevisionIgnoreCase(dto.getPartId(), rev)
+                || ("A".equals(rev) && faiRecordRepository.existsByPartIdWithoutRevision(dto.getPartId()))) {
             throw new IllegalStateException(
                     "An FAI already exists for this part at revision " + rev + ".");
         }
@@ -77,6 +86,9 @@ public class FaiServiceImpl implements FaiService {
         String faiType = (dto.getFaiType() != null && !dto.getFaiType().isBlank())
                 ? dto.getFaiType().trim().toUpperCase()
                 : (isDelta ? "PARTIAL" : "FULL");
+        if (!"FULL".equals(faiType) && !"PARTIAL".equals(faiType)) {
+            throw new IllegalArgumentException("FAI type must be FULL or PARTIAL.");
+        }
 
         FaiRecord record = FaiRecord.builder()
                 .faiNumber(documentSequenceService.generate("FAI"))
@@ -122,7 +134,22 @@ public class FaiServiceImpl implements FaiService {
         }
 
         record.setBatchNumber(dto.getBatchNumber());
-        record.setPartRevision(dto.getPartRevision());
+        // The revision an FAI was opened for is fixed: overwriting it with free text (or blank)
+        // broke the one-FAI-per-revision rule. Only a legacy FAI with no revision takes it from the form.
+        String submittedRev = dto.getPartRevision() != null && !dto.getPartRevision().isBlank()
+                ? dto.getPartRevision().trim().toUpperCase() : null;
+        if (record.getPartRevision() != null && !record.getPartRevision().isBlank()) {
+            if (submittedRev != null && !submittedRev.equalsIgnoreCase(record.getPartRevision().trim())) {
+                throw new IllegalArgumentException("FAI " + record.getFaiNumber() + " was opened for revision "
+                        + record.getPartRevision() + ". To inspect revision " + submittedRev
+                        + ", open a new FAI for that revision.");
+            }
+        } else {
+            if (submittedRev == null) {
+                throw new IllegalArgumentException("Part revision is required to sign this FAI.");
+            }
+            record.setPartRevision(submittedRev);
+        }
         record.setMaterialCertRef(dto.getMaterialCertRef());
         record.setInspectorName(dto.getInspectorName());
         record.setInspectorUsername(dto.getInspectorUsername());

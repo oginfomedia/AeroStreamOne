@@ -82,6 +82,7 @@ public class AsBuiltGenealogyDTO {
         private String remarks;
         private String drawingNumber;
         private String cncProgramRef;
+        private String cncProgramRevision;
         private List<StageMeasurementResponseDTO> measurements;
     }
 }

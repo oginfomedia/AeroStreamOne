@@ -5,7 +5,8 @@ import api from '../api/axios';
 import productionApi from '../api/productionAxios';
 import productionResourceApi from '../api/productionResourceAxios';
 import { ApiResponse, RoutingOperation, RoutingTemplate, RoutingTemplateRequest } from '../types/production';
-import { Part } from '../types/inventory';
+import { Part, ControlledDocument } from '../types/inventory';
+import { apiErrorMessage } from '../utils/apiError';
 import { Machine, Employee, Skill, Tooling } from '../types/productionResource';
 
 interface Props {
@@ -36,6 +37,8 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
   // Transient, per-row "narrow the employee list by this skill" filter — never sent
   // to the backend, only the finally-chosen preferredEmployeeId/Name are.
   const [skillFilterByRow, setSkillFilterByRow] = useState<Record<number, string>>({});
+  // RELEASED controlled documents of the routed part, for linking to operations.
+  const [releasedDocs, setReleasedDocs] = useState<ControlledDocument[]>([]);
 
   useEffect(() => {
     if (isOpen) {
@@ -61,6 +64,14 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
       }
     }
   }, [isOpen, template]);
+
+  useEffect(() => {
+    const part = parts.find(p => p.serialNumber === partNumber);
+    if (!isOpen || !part) { setReleasedDocs([]); return; }
+    api.get<ApiResponse<ControlledDocument[]>>(`/inventory/documents/part/${part.id}`)
+      .then(res => setReleasedDocs((res.data.data || []).filter(d => d.status === 'RELEASED')))
+      .catch(() => setReleasedDocs([]));
+  }, [isOpen, partNumber, parts]);
 
   // Picking a part fills in Name/Description for you — remembering exact part numbers
   // by hand is error-prone, and the routing template is naturally "about" that part.
@@ -104,6 +115,11 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
       toast.error('Every operation needs a name.');
       return;
     }
+    const unnamedParam = operations.find(op => (op.parameters || []).some(p => !p.paramName?.trim()));
+    if (unnamedParam) {
+      toast.error(`Operation ${unnamedParam.sequenceNumber}: every inspection parameter needs a name.`);
+      return;
+    }
     const lastOp = operations[operations.length - 1];
     if (lastOp.operationType !== 'QA_INSPECTION') {
       toast.error('The last operation must be a QA Inspection step — nothing can reach final assembly without a quality check after its last production step.');
@@ -122,7 +138,7 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
       onSuccess();
       onClose();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Failed to save routing template.');
+      toast.error(apiErrorMessage(err, 'Failed to save routing template.'));
     } finally {
       setSaving(false);
     }
@@ -269,7 +285,32 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                       </select>
                     </div>
                     <div className="pl-8 space-y-2 pt-1 border-t border-slate-200/70">
-                      <div className="grid grid-cols-3 gap-2">
+                      {/* Released controlled document from the part's vault (Inventory → Edit Part).
+                          Only RELEASED documents can be linked, so the shop floor never works from a draft. */}
+                      <select value={op.controlledDocumentId ?? ''}
+                        onChange={e => {
+                          const id = e.target.value ? Number(e.target.value) : null;
+                          const doc = releasedDocs.find(d => d.id === id);
+                          const patch: Partial<RoutingOperation> = { controlledDocumentId: id };
+                          if (doc?.docType === 'DRAWING' && !op.drawingNumber) patch.drawingNumber = doc.docNumber;
+                          if (doc?.docType === 'CAD_MODEL' && !op.cadFileRef) patch.cadFileRef = doc.fileName;
+                          if (doc?.docType === 'CNC_PROGRAM') {
+                            if (!op.cncProgramRef) patch.cncProgramRef = doc.fileName;
+                            if (!op.cncProgramRevision) patch.cncProgramRevision = doc.docRevision;
+                          }
+                          updateOp(idx, patch);
+                        }}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px]">
+                        <option value="">
+                          {releasedDocs.length ? 'Link a released controlled document (optional)...' : 'No released controlled documents for this part'}
+                        </option>
+                        {releasedDocs.map(d => (
+                          <option key={d.id} value={d.id}>
+                            {d.docNumber} · {d.docType} · {d.title} (part rev {d.partRevision}, doc rev {d.docRevision})
+                          </option>
+                        ))}
+                      </select>
+                      <div className="grid grid-cols-4 gap-2">
                         <input placeholder="Drawing # (e.g. DWG-100)" value={op.drawingNumber || ''}
                           onChange={e => updateOp(idx, { drawingNumber: e.target.value })}
                           className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
@@ -278,6 +319,9 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                           className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
                         <input placeholder="CNC Prog (e.g. O1042.nc)" value={op.cncProgramRef || ''}
                           onChange={e => updateOp(idx, { cncProgramRef: e.target.value })}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
+                        <input placeholder="CNC Prog Rev (e.g. 3)" value={op.cncProgramRevision || ''}
+                          onChange={e => updateOp(idx, { cncProgramRevision: e.target.value })}
                           className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
                       </div>
                       <textarea rows={2} placeholder="Digital Work Instructions (torque specs, setup steps, safety notes...)"
@@ -299,50 +343,47 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                             });
                           }} className="text-[10px] font-bold text-indigo-600 hover:underline">+ Add Parameter</button>
                         </div>
-                        {(op.parameters || []).map((pm, pIdx) => (
-                          <div key={pIdx} className="grid grid-cols-6 gap-1.5 items-center">
-                            <input placeholder="Param (OD)" value={pm.paramName}
-                              onChange={e => {
-                                const next = [...(op.parameters || [])];
-                                next[pIdx] = { ...pm, paramName: e.target.value };
-                                updateOp(idx, { parameters: next });
-                              }}
-                              className="col-span-2 px-2 py-1 bg-white border rounded text-[11px]" />
-                            <input type="number" step="0.0001" placeholder="Nominal" value={pm.nominalValue}
-                              onChange={e => {
-                                const next = [...(op.parameters || [])];
-                                next[pIdx] = { ...pm, nominalValue: Number(e.target.value) };
-                                updateOp(idx, { parameters: next });
-                              }}
-                              className="px-2 py-1 bg-white border rounded text-[11px]" />
-                            <input type="number" step="0.0001" placeholder="+Tol" value={pm.tolerancePlus}
-                              onChange={e => {
-                                const next = [...(op.parameters || [])];
-                                next[pIdx] = { ...pm, tolerancePlus: Number(e.target.value) };
-                                updateOp(idx, { parameters: next });
-                              }}
-                              className="px-2 py-1 bg-white border rounded text-[11px]" />
-                            <input type="number" step="0.0001" placeholder="-Tol" value={pm.toleranceMinus}
-                              onChange={e => {
-                                const next = [...(op.parameters || [])];
-                                next[pIdx] = { ...pm, toleranceMinus: Number(e.target.value) };
-                                updateOp(idx, { parameters: next });
-                              }}
-                              className="px-2 py-1 bg-white border rounded text-[11px]" />
-                            <div className="flex items-center gap-1">
+                        {(op.parameters || []).length > 0 && (
+                          <div className="grid grid-cols-8 gap-1.5 text-[9px] font-black text-slate-400 uppercase px-0.5">
+                            <span className="col-span-2">Name</span><span>Nominal</span><span>+ Tol</span><span>− Tol</span>
+                            <span>Unit</span><span className="text-center">Critical</span><span />
+                          </div>
+                        )}
+                        {(op.parameters || []).map((pm, pIdx) => {
+                          const setParam = (patch: Partial<typeof pm>) => {
+                            const next = [...(op.parameters || [])];
+                            next[pIdx] = { ...pm, ...patch };
+                            updateOp(idx, { parameters: next });
+                          };
+                          return (
+                            <div key={pIdx} className="grid grid-cols-8 gap-1.5 items-center">
+                              <input placeholder="Param (OD)" value={pm.paramName}
+                                onChange={e => setParam({ paramName: e.target.value })}
+                                className="col-span-2 px-2 py-1 bg-white border rounded text-[11px]" />
+                              <input type="number" step="0.0001" placeholder="Nominal" value={pm.nominalValue}
+                                onChange={e => setParam({ nominalValue: Number(e.target.value) })}
+                                className="px-2 py-1 bg-white border rounded text-[11px]" />
+                              {/* Tolerances are magnitudes: "-Tol 0.05" means nominal − 0.05. Math.abs stops a typed
+                                  minus sign from silently inverting the band. */}
+                              <input type="number" step="0.0001" min="0" placeholder="0.05" value={pm.tolerancePlus}
+                                onChange={e => setParam({ tolerancePlus: Math.abs(Number(e.target.value)) })}
+                                className="px-2 py-1 bg-white border rounded text-[11px]" />
+                              <input type="number" step="0.0001" min="0" placeholder="0.05" value={pm.toleranceMinus}
+                                onChange={e => setParam({ toleranceMinus: Math.abs(Number(e.target.value)) })}
+                                className="px-2 py-1 bg-white border rounded text-[11px]" />
                               <input placeholder="mm" value={pm.unit || ''}
-                                onChange={e => {
-                                  const next = [...(op.parameters || [])];
-                                  next[pIdx] = { ...pm, unit: e.target.value };
-                                  updateOp(idx, { parameters: next });
-                                }}
-                                className="w-12 px-1.5 py-1 bg-white border rounded text-[11px]" />
+                                onChange={e => setParam({ unit: e.target.value })}
+                                className="px-1.5 py-1 bg-white border rounded text-[11px]" />
+                              <label className="flex justify-center" title="Critical: must be measured, and an out-of-tolerance value blocks acceptance">
+                                <input type="checkbox" checked={!!pm.critical}
+                                  onChange={e => setParam({ critical: e.target.checked })} />
+                              </label>
                               <button type="button" onClick={() => {
                                 updateOp(idx, { parameters: (op.parameters || []).filter((_, i) => i !== pIdx) });
-                              }} className="text-slate-300 hover:text-red-500"><Trash2 size={12} /></button>
+                              }} className="text-slate-300 hover:text-red-500 justify-self-center"><Trash2 size={12} /></button>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

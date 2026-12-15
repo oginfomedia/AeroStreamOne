@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { GitBranch, Plus, Trash2, Copy, Layers, Save, RefreshCw } from 'lucide-react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import { hasAnyRole } from '../utils/permissions';
+import { apiErrorMessage } from '../utils/apiError';
 import {
   ApiResponse, Part, BomType, BomStatus, BomLine, BomHeader, BomExplodedNode,
 } from '../types/inventory';
@@ -47,12 +50,19 @@ const ExplodedTreeRows: React.FC<{ nodes: BomExplodedNode[] }> = ({ nodes }) => 
   </>
 );
 
+// Mirrors BomController's @PreAuthorize on save / clone / delete.
+const CAN_EDIT_BOM = ['PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN'];
+
 const BomManagementPage: React.FC = () => {
+  const { user } = useAuth();
+  const canEdit = hasAnyRole(user?.roles, CAN_EDIT_BOM);
   const [parts, setParts] = useState<Part[]>([]);
   const [parentPartId, setParentPartId] = useState<number | ''>('');
   const [bomType, setBomType] = useState<BomType>('EBOM');
   const [bomRevision, setBomRevision] = useState('A');
-  const [status, setStatus] = useState<BomStatus>('ACTIVE');
+  // New BOMs start as DRAFT (as on the server): going live is a deliberate choice.
+  const [status, setStatus] = useState<BomStatus>('DRAFT');
+  const [effectiveFrom, setEffectiveFrom] = useState('');
   const [lines, setLines] = useState<BomLine[]>([emptyLine(10)]);
   const [savedBoms, setSavedBoms] = useState<BomHeader[]>([]);
   const [exploded, setExploded] = useState<BomExplodedNode[]>([]);
@@ -73,8 +83,11 @@ const BomManagementPage: React.FC = () => {
         setBomType(match.bomType);
         setBomRevision(match.bomRevision);
         setStatus(match.status);
+        setEffectiveFrom(match.effectiveFrom || '');
         setLines(match.lines.length > 0 ? match.lines : [emptyLine(10)]);
       } else {
+        setStatus('DRAFT');
+        setEffectiveFrom('');
         setLines([emptyLine(10)]);
       }
     } catch {
@@ -104,6 +117,7 @@ const BomManagementPage: React.FC = () => {
           bomType,
           bomRevision,
           status,
+          effectiveFrom: effectiveFrom || undefined,
           lines: lines.map(l => ({
             lineNumber: l.lineNumber,
             componentPartId: l.componentPartId,
@@ -114,7 +128,7 @@ const BomManagementPage: React.FC = () => {
             referenceDesignator: l.referenceDesignator || undefined,
           })),
         }),
-        { loading: 'Saving BOM...', success: `${bomType} Rev ${bomRevision} saved`, error: (err) => err.response?.data || 'Save failed' }
+        { loading: 'Saving BOM...', success: `${bomType} Rev ${bomRevision} saved`, error: (err) => apiErrorMessage(err, 'Save failed') }
       );
       loadBoms(Number(parentPartId));
     } catch {}
@@ -128,7 +142,7 @@ const BomManagementPage: React.FC = () => {
       });
       setExploded(res.data.data || []);
     } catch (err: any) {
-      toast.error(err.response?.data || 'No active BOM found to explode.');
+      toast.error(apiErrorMessage(err, 'No active BOM found to explode.'));
       setExploded([]);
     }
   };
@@ -137,7 +151,18 @@ const BomManagementPage: React.FC = () => {
     try {
       await toast.promise(
         api.post(`/inventory/bom/${ebomId}/clone-to-mbom`),
-        { loading: 'Cloning EBOM -> MBOM...', success: 'MBOM draft created', error: (err) => err.response?.data || 'Clone failed' }
+        { loading: 'Cloning EBOM -> MBOM...', success: 'MBOM draft created', error: (err) => apiErrorMessage(err, 'Clone failed') }
+      );
+      if (parentPartId) loadBoms(Number(parentPartId));
+    } catch {}
+  };
+
+  const handleDeleteBom = async (b: BomHeader) => {
+    if (!window.confirm(`Delete ${b.bomType} Rev ${b.bomRevision} (${b.status})? This cannot be undone.`)) return;
+    try {
+      await toast.promise(
+        api.delete(`/inventory/bom/${b.id}`),
+        { loading: 'Deleting BOM...', success: 'BOM deleted', error: (err) => apiErrorMessage(err, 'Delete failed') }
       );
       if (parentPartId) loadBoms(Number(parentPartId));
     } catch {}
@@ -170,14 +195,20 @@ const BomManagementPage: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               {savedBoms.map(b => (
                 <div key={b.id} className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">
-                  <button type="button" onClick={() => { setBomType(b.bomType); setBomRevision(b.bomRevision); setStatus(b.status); setLines(b.lines); }}
+                  <button type="button" onClick={() => { setBomType(b.bomType); setBomRevision(b.bomRevision); setStatus(b.status); setEffectiveFrom(b.effectiveFrom || ''); setLines(b.lines); }}
                     className="text-indigo-700 hover:underline">
                     {b.bomType} · Rev {b.bomRevision} ({b.status})
                   </button>
-                  {b.bomType === 'EBOM' && (
+                  {canEdit && b.bomType === 'EBOM' && (
                     <button type="button" onClick={() => handleCloneToMbom(b.id)}
                       className="flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-200">
                       <Copy size={12} /> Clone to mBOM
+                    </button>
+                  )}
+                  {canEdit && b.status !== 'ACTIVE' && (
+                    <button type="button" onClick={() => handleDeleteBom(b)} title="Delete this (non-active) BOM"
+                      className="flex items-center gap-1 px-2 py-0.5 bg-rose-50 text-rose-700 rounded border border-rose-200">
+                      <Trash2 size={12} /> Delete
                     </button>
                   )}
                 </div>
@@ -186,7 +217,7 @@ const BomManagementPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSave} className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">BOM Type</label>
                 <select value={bomType} onChange={e => setBomType(e.target.value as BomType)}
@@ -209,6 +240,12 @@ const BomManagementPage: React.FC = () => {
                   <option value="OBSOLETE">OBSOLETE</option>
                 </select>
               </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1 block">Effective From</label>
+                <input type="date" value={effectiveFrom} onChange={e => setEffectiveFrom(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+              </div>
+              {canEdit ? (
               <div className="flex items-end gap-2">
                 <button type="button" onClick={() => setLines([...lines, emptyLine((lines[lines.length - 1]?.lineNumber || 0) + 10)])}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1">
@@ -219,6 +256,9 @@ const BomManagementPage: React.FC = () => {
                   <Save size={14} /> Save BOM
                 </button>
               </div>
+              ) : (
+                <div className="flex items-end text-[11px] font-bold text-slate-400">Read-only: your role can view BOMs only.</div>
+              )}
             </div>
 
             <div className="overflow-x-auto">

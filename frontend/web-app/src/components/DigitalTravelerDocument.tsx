@@ -149,14 +149,14 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
                   {(op.drawingNumber || op.cncProgramRef) && (
                     <div className="text-[9px] font-mono text-slate-700">
                       {op.drawingNumber ? `DWG: ${op.drawingNumber} ` : ''}
-                      {op.cncProgramRef ? `CNC: ${op.cncProgramRef}` : ''}
+                      {op.cncProgramRef ? `CNC: ${op.cncProgramRef}${op.cncProgramRevision ? ` rev ${op.cncProgramRevision}` : ''}` : ''}
                     </div>
                   )}
                   {op.measurements && op.measurements.length > 0 && (
                     <div className="mt-1 space-y-0.5 border-t border-slate-300 pt-0.5">
                       {op.measurements.map(m => (
                         <div key={m.id} className="text-[9px] font-mono">
-                          {m.paramName}: {m.nominalValue} (+{m.tolerancePlus}/-{m.toleranceMinus}) {m.unit || ''} →{' '}
+                          {m.critical ? '[C] ' : ''}{m.paramName}: {m.nominalValue} (+{m.tolerancePlus}/-{m.toleranceMinus}) {m.unit || ''} →{' '}
                           <b>{m.actualValue ?? '—'}</b>{' '}
                           {m.inTolerance != null && (
                             <span>[{m.inTolerance ? 'PASS' : 'FAIL'}]</span>

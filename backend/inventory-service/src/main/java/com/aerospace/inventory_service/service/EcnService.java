@@ -16,4 +16,5 @@ public interface EcnService {
     EcnResponseDTO approveCustomerMrb(Long ecoId, EcnApprovalRequestDTO req, Signer signer);
     EcnResponseDTO reject(Long ecoId, EcnApprovalRequestDTO req, Signer signer);
     EcnResponseDTO cutOver(Long ecoId, Signer actor);
+    EcnResponseDTO cancel(Long ecoId, EcnApprovalRequestDTO req, Signer actor);
 }

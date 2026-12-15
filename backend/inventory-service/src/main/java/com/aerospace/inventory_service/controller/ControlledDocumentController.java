@@ -63,7 +63,9 @@ public class ControlledDocumentController {
         }
         return ResponseEntity.ok()
                 .contentType(mt)
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + doc.getFileName() + "\"")
+                // RFC 6266 encoding: quotes / non-ASCII in the stored name can't break or inject into the header.
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(doc.getFileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
                 .header("X-Document-SHA256", doc.getSha256Checksum())
                 .body(doc.getFileData());
     }
