@@ -6,7 +6,7 @@ import {
   Wrench, Factory, ShoppingCart, Users, Truck, ShieldAlert, MapPin, Building2, Receipt, Route, Send, Gauge,
   FileCheck2, ClipboardList, Database, UserCog, History, Clock, Archive, Cog, HardHat, Hammer, CalendarClock,
   UserCheck, FileText, ShoppingBag, RotateCcw, BookOpen, ListTree, Workflow,
-  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle
+  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle, GitBranch, FileDiff
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useGlobalNotificationToasts } from '../hooks/useGlobalNotificationToasts';
@@ -93,6 +93,20 @@ const navItems = [
     icon: <Package size={18} />,
     description: 'Parts & stock ledger',
     roles: ['STORE_KEEPER', 'PROCUREMENT_OFFICER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/bom',
+    label: 'BOM (eBOM / mBOM)',
+    icon: <GitBranch size={18} />,
+    description: 'Indented BOM & alternates',
+    roles: ['STORE_KEEPER', 'PROCUREMENT_OFFICER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/ecn',
+    label: 'ECN / ECO',
+    icon: <FileDiff size={18} />,
+    description: 'Revision change control',
+    roles: ['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']
   },
   {
     path: '/qa',
@@ -508,6 +522,8 @@ useEffect(() => {
             <span className="font-black text-slate-900 capitalize">
               {location.pathname === '/dashboard' && 'Dashboard'}
               {location.pathname === '/inventory' && 'Inventory'}
+              {location.pathname === '/bom' && 'BOM Management (eBOM / mBOM)'}
+              {location.pathname === '/ecn' && 'ECN / ECO Configuration Control'}
               {location.pathname === '/qa' && 'QA Inspection'}
               {location.pathname === '/fai' && 'First Article Inspection'}
               {location.pathname === '/notifications' && 'Notifications'}

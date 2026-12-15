@@ -1,6 +1,7 @@
 package com.aerospace.inventory_service.dto;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -72,6 +73,14 @@ public class PartResponseDTO {
     private BigDecimal taxRatePercent;
     private String hsnCode;
     private String description;
+
+    // Module 1 (PLM): Engineering Revision & Effectivity
+    private String revision;
+    private String drawingNumber;
+    private String specification;
+    private LocalDate effectivityFromDate;
+    private String effectivitySerialFrom;
+    private String effectivitySerialTo;
 
     private Long version;
     private LocalDateTime createdAt;

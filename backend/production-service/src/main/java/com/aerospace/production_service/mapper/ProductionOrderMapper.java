@@ -122,6 +122,12 @@ public class ProductionOrderMapper {
                 .operatorUsername(log.getOperatorUsername())
                 .calibratedToolTag(log.getCalibratedToolTag())
                 .remarks(log.getRemarks())
+                .instructionsSnapshot(log.getInstructionsSnapshot())
+                .controlledDocumentId(log.getControlledDocumentId())
+                .drawingNumber(log.getDrawingNumber())
+                .cadFileRef(log.getCadFileRef())
+                .cncProgramRef(log.getCncProgramRef())
+                .measurements(mapMeasurements(log.getMeasurements()))
                 .startedAt(log.getStartedAt())
                 .completedAt(log.getCompletedAt())
                 .loggedAt(log.getLoggedAt())
@@ -154,5 +160,24 @@ public class ProductionOrderMapper {
     private List<StageLogResponseDTO> mapStageLogs(List<ProductionStageLog> logs) {
         if (logs == null) return Collections.emptyList();
         return logs.stream().map(this::toStageLogDTO).toList();
+    }
+
+    public List<StageMeasurementResponseDTO> mapMeasurements(List<ProductionStageMeasurement> list) {
+        if (list == null) return Collections.emptyList();
+        return list.stream().map(m -> StageMeasurementResponseDTO.builder()
+                .id(m.getId())
+                .sequenceNo(m.getSequenceNo())
+                .paramName(m.getParamName())
+                .nominalValue(m.getNominalValue())
+                .tolerancePlus(m.getTolerancePlus())
+                .toleranceMinus(m.getToleranceMinus())
+                .unit(m.getUnit())
+                .critical(m.isCritical())
+                .actualValue(m.getActualValue())
+                .inTolerance(m.getInTolerance())
+                .gaugeAssetTag(m.getGaugeAssetTag())
+                .measuredBy(m.getMeasuredBy())
+                .measuredAt(m.getMeasuredAt())
+                .build()).toList();
     }
 }

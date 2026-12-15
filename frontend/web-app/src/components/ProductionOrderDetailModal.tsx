@@ -65,6 +65,7 @@ interface StageForm {
   inspectedBy: string;
   calibratedToolTag: string;
   remarks: string;
+  measurements?: Record<number, string>;
 }
 
 // Roles qa-service lets read the calibration register (CalibrationController.listEquipment).
@@ -307,6 +308,9 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/complete-production`, {
           quantityProduced: produced, operatorName: f.operatorName, remarks: f.remarks,
           calibratedToolTag: f.calibratedToolTag.trim() || null,
+          measurements: (stage.measurements || [])
+            .filter(m => f.measurements?.[m.id] != null && f.measurements[m.id] !== '')
+            .map(m => ({ measurementId: m.id, actualValue: Number(f.measurements![m.id]) })),
         }),
         {
           loading: `Completing ${stage.stageName}...`,
@@ -340,6 +344,9 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
           quantityGood: good, quantityRework: rework, quantityScrap: scrap,
           inspectedBy: user?.fullName?.trim() || user?.username || currentInspectorLabel, remarks: f.remarks,
           calibratedToolTag: f.calibratedToolTag.trim() || null,
+          measurements: (stage.measurements || [])
+            .filter(m => f.measurements?.[m.id] != null && f.measurements[m.id] !== '')
+            .map(m => ({ measurementId: m.id, actualValue: Number(f.measurements![m.id]) })),
         }),
         {
           loading: `Completing ${stage.stageName}...`,
@@ -366,6 +373,62 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         onChange={e => setForm(stageId, { calibratedToolTag: e.target.value })} />
     </div>
   );
+
+  const renderDigitalWorkInstructions = (stage: ProductionStageLog) => {
+    const f = getForm(stage.id);
+    const hasSpecs = stage.instructionsSnapshot || stage.drawingNumber || stage.cadFileRef || stage.cncProgramRef;
+    const meas = stage.measurements || [];
+    if (!hasSpecs && meas.length === 0) return null;
+    return (
+      <div className="p-2.5 bg-indigo-50/50 border border-indigo-100 rounded-xl space-y-2">
+        {hasSpecs && (
+          <div className="text-[11px] text-slate-700 space-y-1">
+            <div className="flex flex-wrap gap-2 text-[10px] font-mono text-indigo-700">
+              {stage.drawingNumber && <span>DWG: <b>{stage.drawingNumber}</b></span>}
+              {stage.cadFileRef && <span>CAD: <b>{stage.cadFileRef}</b></span>}
+              {stage.cncProgramRef && <span>CNC: <b>{stage.cncProgramRef}</b></span>}
+            </div>
+            {stage.instructionsSnapshot && (
+              <p className="whitespace-pre-wrap bg-white p-2 rounded-lg border border-indigo-100 text-[11px]">
+                {stage.instructionsSnapshot}
+              </p>
+            )}
+          </div>
+        )}
+        {meas.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-black text-indigo-700 uppercase">
+              Measured Values (Nominal ± Tol vs Actual)
+            </div>
+            {meas.map(m => {
+              const raw = f.measurements?.[m.id] ?? (m.actualValue != null ? String(m.actualValue) : '');
+              const val = raw !== '' ? Number(raw) : null;
+              const min = m.nominalValue - m.toleranceMinus;
+              const max = m.nominalValue + m.tolerancePlus;
+              const ok = val != null && !Number.isNaN(val) ? (val >= min && val <= max) : null;
+              return (
+                <div key={m.id} className="flex items-center gap-2 bg-white px-2 py-1.5 rounded-lg border text-[11px]">
+                  <span className="flex-1 font-semibold text-slate-700">
+                    {m.paramName}: <span className="font-mono">{m.nominalValue} (+{m.tolerancePlus}/-{m.toleranceMinus}) {m.unit || ''}</span>
+                  </span>
+                  <input type="number" step="0.0001" placeholder="Actual" value={raw}
+                    onChange={e => setForm(stage.id, {
+                      measurements: { ...(f.measurements || {}), [m.id]: e.target.value },
+                    })}
+                    className="w-24 px-2 py-1 bg-slate-50 border rounded text-xs font-mono" />
+                  {ok !== null && (
+                    <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                      {ok ? 'PASS' : 'OUT OF TOL'}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // eDHR line under a stage: who signed it off (login) and which calibrated tool was used.
   const renderEdhr = (log: ProductionStageLog) => (log.operatorUsername || log.calibratedToolTag) ? (
@@ -926,6 +989,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                     className="w-full px-2 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-600 cursor-not-allowed"
                                     value={currentInspectorLabel} />
                                 </div>
+                                {renderDigitalWorkInstructions(actionable)}
                                 {renderToolTagInput(actionable.id)}
                                 <input placeholder="Remarks (reason for rework/scrap, if any)" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}
@@ -956,6 +1020,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                     value={getForm(actionable.id).quantityProduced}
                                     onChange={e => setForm(actionable!.id, { quantityProduced: e.target.value })} />
                                 </div>
+                                {renderDigitalWorkInstructions(actionable)}
                                 {renderToolTagInput(actionable.id)}
                                 <input placeholder="Remarks" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}

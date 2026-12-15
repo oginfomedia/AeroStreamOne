@@ -38,6 +38,14 @@ export interface Part {
   hsnCode: string | null;
   description: string | null;
 
+  // Module 1 (PLM): Engineering Revision & Effectivity
+  revision?: string | null;
+  drawingNumber?: string | null;
+  specification?: string | null;
+  effectivityFromDate?: string | null;
+  effectivitySerialFrom?: string | null;
+  effectivitySerialTo?: string | null;
+
   // Planning levels (ITM-BR-006: minStock <= reorderLevel <= maxStock)
   minStock: number | null;
   maxStock: number | null;
@@ -118,6 +126,14 @@ export interface PartRequest {
   taxRatePercent?: number;
   hsnCode?: string;
   description?: string;
+
+  // Module 1 (PLM): Engineering Revision & Effectivity
+  revision?: string;
+  drawingNumber?: string;
+  specification?: string;
+  effectivityFromDate?: string;
+  effectivitySerialFrom?: string;
+  effectivitySerialTo?: string;
 }
 
 // ============================================================
@@ -433,4 +449,148 @@ export interface PartBasic {
   name: string;
   skuCode: string;
   preferred: boolean;
+}
+
+// ============================================================
+// Module 1 (Step 1B): Alternate/Substitute Parts & Multi-Level BOM
+// ============================================================
+export type AlternateType = 'SUBSTITUTE' | 'ALTERNATE' | 'PMA' | 'TSO';
+export type BomType = 'EBOM' | 'MBOM';
+export type BomStatus = 'DRAFT' | 'ACTIVE' | 'OBSOLETE';
+
+export interface PartAlternate {
+  id: number;
+  partId: number;
+  alternatePartId: number;
+  alternateSkuCode: string | null;
+  alternatePartName: string | null;
+  alternateRevision: string | null;
+  alternateType: AlternateType;
+  priority: number;
+  approvalRef: string | null;
+  notes: string | null;
+  active: boolean;
+}
+
+export interface BomLine {
+  id?: number;
+  lineNumber: number;
+  componentPartId: number;
+  componentSkuCode?: string | null;
+  componentName?: string | null;
+  componentRevision?: string | null;
+  procurementType?: ProcurementType | null;
+  quantityPer: number;
+  uom?: string | null;
+  scrapFactorPercent: number;
+  yieldPercent: number;
+  phantom: boolean;
+  referenceDesignator?: string | null;
+  notes?: string | null;
+}
+
+export interface BomHeader {
+  id: number;
+  parentPartId: number;
+  parentSkuCode: string | null;
+  parentPartName: string | null;
+  bomType: BomType;
+  bomRevision: string;
+  status: BomStatus;
+  effectiveFrom: string | null;
+  notes: string | null;
+  lines: BomLine[];
+}
+
+export interface BomExplodedNode {
+  level: number;
+  partId: number;
+  skuCode: string | null;
+  partName: string | null;
+  revision: string | null;
+  procurementType: ProcurementType | null;
+  uom: string | null;
+  quantityPer: number;
+  scrapFactorPercent: number;
+  yieldPercent: number;
+  extendedQuantity: number;
+  phantom: boolean;
+  referenceDesignator: string | null;
+  alternates: PartAlternate[];
+  children: BomExplodedNode[];
+}
+
+// ============================================================
+// Module 1 (Step 1C): ECN / ECO Configuration Control
+// ============================================================
+export type EcnChangeType = 'REVISION_UPGRADE' | 'BOM_CHANGE' | 'ROUTING_CHANGE' | 'SPEC_CHANGE' | 'ALTERNATE_CHANGE';
+export type EcnStatus = 'DRAFT' | 'IMPACT_ANALYZED' | 'PENDING_APPROVAL' | 'APPROVED' | 'IMPLEMENTED' | 'REJECTED' | 'CANCELLED';
+
+export interface EcnImpactSummary {
+  partId: number;
+  skuCode: string;
+  approvedStockQty: number;
+  pendingQaStockQty: number;
+  reservedStockQty: number;
+  whereUsedParentParts: string[];
+  activeProductionOrders: string[];
+  affectedRoutingTemplates: string[];
+  openPurchaseOrders: string[];
+  warnings: string[];
+}
+
+export interface EngineeringChangeOrder {
+  id: number;
+  ecoNumber: string;
+  partId: number;
+  partSkuCode: string;
+  partName: string;
+  currentRevision: string;
+  proposedRevision: string;
+  proposedDrawingNumber: string | null;
+  proposedSpecification: string | null;
+  changeType: EcnChangeType;
+  changeReason: string;
+  impactSummary: EcnImpactSummary | null;
+  status: EcnStatus;
+  engApprovedBy: string | null;
+  engApprovedAt: string | null;
+  qaApprovedBy: string | null;
+  qaApprovedAt: string | null;
+  customerMrbRequired: boolean;
+  customerConcessionRef: string | null;
+  mrbApprovedBy: string | null;
+  mrbApprovedAt: string | null;
+  cutoverDate: string | null;
+  implementedBy: string | null;
+  implementedAt: string | null;
+  triggeredFaiNumber: string | null;
+  rejectionReason: string | null;
+  createdBy: string | null;
+  createdAt: string;
+}
+
+// ============================================================
+// Module 1 (Step 1D): Controlled Drawings, CAD & CNC Programs
+// ============================================================
+export type ControlledDocType = 'DRAWING' | 'CAD_MODEL' | 'CNC_PROGRAM' | 'WORK_INSTRUCTION' | 'SPECIFICATION';
+export type ControlledDocStatus = 'DRAFT' | 'RELEASED' | 'OBSOLETE';
+
+export interface ControlledDocument {
+  id: number;
+  docNumber: string;
+  partId: number;
+  partRevision: string;
+  docType: ControlledDocType;
+  title: string;
+  fileName: string;
+  contentType: string | null;
+  fileSizeBytes: number;
+  sha256Checksum: string;
+  docRevision: string;
+  status: ControlledDocStatus;
+  uploadedBy: string | null;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  createdAt: string;
 }

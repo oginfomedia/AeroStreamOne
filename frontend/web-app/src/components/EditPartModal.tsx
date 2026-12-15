@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
 import procurementApi from '../api/procurementAxios';
-import { X, Edit3, ShieldAlert, Star, Trash2 } from 'lucide-react';
-import { Part, ApprovedSupplier, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
+import { X, Edit3, ShieldAlert, Star, Trash2, FileText, Upload, Download, Lock } from 'lucide-react';
+import { Part, ApprovedSupplier, PartAlternate, AlternateType, ControlledDocument, ControlledDocType, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -44,11 +44,27 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     taxRatePercent: '' as number | '',
     hsnCode: '',
     description: '',
+    revision: 'A',
+    drawingNumber: '',
+    specification: '',
+    effectivityFromDate: '',
+    effectivitySerialFrom: '',
+    effectivitySerialTo: '',
   });
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [approvedSuppliers, setApprovedSuppliers] = useState<ApprovedSupplier[]>([]);
   const [addSupplierId, setAddSupplierId] = useState<number | ''>('');
+  const [allParts, setAllParts] = useState<Part[]>([]);
+  const [alternates, setAlternates] = useState<PartAlternate[]>([]);
+  const [newAltPartId, setNewAltPartId] = useState<number | ''>('');
+  const [newAltType, setNewAltType] = useState<AlternateType>('SUBSTITUTE');
+  const [newAltRef, setNewAltRef] = useState('');
+  const [documents, setDocuments] = useState<ControlledDocument[]>([]);
+  const [docType, setDocType] = useState<ControlledDocType>('DRAWING');
+  const [docTitle, setDocTitle] = useState('');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
 
   const canViewSuppliers = hasAnyRole(user?.roles, CAN_VIEW_SUPPLIERS);
   useEffect(() => {
@@ -64,10 +80,103 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       .then(res => setApprovedSuppliers(res.data.data)).catch(() => setApprovedSuppliers([]));
   };
 
+  const fetchAlternates = () => {
+    if (!part) return;
+    api.get(`/inventory/parts/${part.id}/alternates`)
+      .then(res => setAlternates(res.data.data || [])).catch(() => setAlternates([]));
+  };
+
+  const fetchDocuments = () => {
+    if (!part) return;
+    api.get(`/inventory/documents/part/${part.id}`)
+      .then(res => setDocuments(res.data.data || [])).catch(() => setDocuments([]));
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      api.get('/inventory').then(res => setAllParts(res.data.data || [])).catch(() => {});
+    }
+  }, [isOpen]);
+
   useEffect(() => {
     fetchApprovedSuppliers();
+    fetchAlternates();
+    fetchDocuments();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [part]);
+
+  const handleUploadDocument = async () => {
+    if (!part || !docFile) return;
+    const fd = new FormData();
+    fd.append('partId', String(part.id));
+    fd.append('partRevision', part.revision || 'A');
+    fd.append('docType', docType);
+    if (docTitle.trim()) fd.append('title', docTitle.trim());
+    fd.append('file', docFile);
+    setUploadingDoc(true);
+    try {
+      await api.post('/inventory/documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      toast.success('Controlled document uploaded.');
+      setDocTitle('');
+      setDocFile(null);
+      fetchDocuments();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.response?.data || 'Upload failed.');
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleReleaseDoc = async (docId: number) => {
+    try {
+      await api.post(`/inventory/documents/${docId}/release`);
+      toast.success('Document released & locked.');
+      fetchDocuments();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.response?.data || 'Release failed.');
+    }
+  };
+
+  const handleDownloadDoc = async (doc: ControlledDocument) => {
+    try {
+      const res = await api.get(`/inventory/documents/${doc.id}/download`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.fileName;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download file.');
+    }
+  };
+
+  const handleAddAlternate = async () => {
+    if (!part || !newAltPartId) return;
+    try {
+      await api.post(`/inventory/parts/${part.id}/alternates`, {
+        alternatePartId: Number(newAltPartId),
+        alternateType: newAltType,
+        approvalRef: newAltRef || undefined,
+      });
+      setNewAltPartId('');
+      setNewAltRef('');
+      toast.success('Alternate part linked.');
+      fetchAlternates();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || err.response?.data || 'Failed to add alternate.');
+    }
+  };
+
+  const handleRemoveAlternate = async (alternatePartId: number) => {
+    if (!part) return;
+    try {
+      await api.delete(`/inventory/parts/${part.id}/alternates/${alternatePartId}`);
+      fetchAlternates();
+    } catch {
+      toast.error('Failed to remove alternate.');
+    }
+  };
 
   const handleAddApprovedSupplier = async () => {
     if (!part || !addSupplierId) return;
@@ -123,6 +232,12 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
         taxRatePercent: part.taxRatePercent || '',
         hsnCode: part.hsnCode || '',
         description: part.description || '',
+        revision: part.revision || 'A',
+        drawingNumber: part.drawingNumber || '',
+        specification: part.specification || '',
+        effectivityFromDate: part.effectivityFromDate || '',
+        effectivitySerialFrom: part.effectivitySerialFrom || '',
+        effectivitySerialTo: part.effectivitySerialTo || '',
       });
     }
   }, [part]);
@@ -174,6 +289,12 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       taxRatePercent: formData.taxRatePercent || undefined,
       hsnCode: formData.hsnCode || undefined,
       description: formData.description || undefined,
+      revision: formData.revision?.trim() || 'A',
+      drawingNumber: formData.drawingNumber || undefined,
+      specification: formData.specification || undefined,
+      effectivityFromDate: formData.effectivityFromDate || undefined,
+      effectivitySerialFrom: formData.effectivitySerialFrom || undefined,
+      effectivitySerialTo: formData.effectivitySerialTo || undefined,
     };
 
     try {
@@ -235,6 +356,73 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
               className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 outline-none transition-all"
               onChange={e => setFormData({ ...formData, partType: e.target.value })}
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Revision</label>
+              <input
+                type="text"
+                value={formData.revision}
+                maxLength={20}
+                placeholder="A"
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-mono uppercase"
+                onChange={e => setFormData({ ...formData, revision: e.target.value.toUpperCase() })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Drawing Number</label>
+              <input
+                type="text"
+                value={formData.drawingNumber}
+                placeholder="DWG-737-4410"
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-mono"
+                onChange={e => setFormData({ ...formData, drawingNumber: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Specification / Standard</label>
+            <input
+              type="text"
+              value={formData.specification}
+              placeholder="AMS 4027 / MIL-PRF-85285"
+              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
+              onChange={e => setFormData({ ...formData, specification: e.target.value })}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Effectivity Date</label>
+              <input
+                type="date"
+                value={formData.effectivityFromDate}
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 text-xs"
+                onChange={e => setFormData({ ...formData, effectivityFromDate: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Serial From</label>
+              <input
+                type="text"
+                value={formData.effectivitySerialFrom}
+                placeholder="SN-001"
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 text-xs font-mono"
+                onChange={e => setFormData({ ...formData, effectivitySerialFrom: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">Serial To</label>
+              <input
+                type="text"
+                value={formData.effectivitySerialTo}
+                placeholder="SN-999"
+                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-indigo-500 text-xs font-mono"
+                onChange={e => setFormData({ ...formData, effectivitySerialTo: e.target.value })}
+              />
+            </div>
           </div>
 
           <div>
@@ -436,6 +624,119 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
                 </button>
               </div>
             )}
+          </div>
+
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 space-y-3">
+            <label className="text-xs font-bold text-slate-500 uppercase block tracking-wider">
+              Alternate / Substitute Parts (PMA / TSO)
+            </label>
+            {alternates.length === 0 ? (
+              <p className="text-xs text-slate-400">No alternates configured.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {alternates.map(a => (
+                  <div key={a.id} className="flex items-center justify-between gap-2 bg-white px-3 py-2 rounded-lg border border-slate-200">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 truncate">
+                        {a.alternateSkuCode} · {a.alternatePartName} (Rev {a.alternateRevision || 'A'})
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {a.alternateType}{a.approvalRef ? ` · Ref: ${a.approvalRef}` : ''}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => handleRemoveAlternate(a.alternatePartId)}
+                      className="text-slate-300 hover:text-red-600 shrink-0">
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-2">
+              <div className="flex gap-2">
+                <select value={newAltPartId}
+                  className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-indigo-500"
+                  onChange={e => setNewAltPartId(e.target.value ? Number(e.target.value) : '')}>
+                  <option value="">Select alternate part...</option>
+                  {allParts.filter(p => p.id !== part.id && !alternates.some(a => a.alternatePartId === p.id)).map(p => (
+                    <option key={p.id} value={p.id}>{p.serialNumber} · {p.name} (Rev {p.revision || 'A'})</option>
+                  ))}
+                </select>
+                <select value={newAltType}
+                  className="px-2 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold outline-none"
+                  onChange={e => setNewAltType(e.target.value as AlternateType)}>
+                  <option value="SUBSTITUTE">SUBSTITUTE</option>
+                  <option value="ALTERNATE">ALTERNATE</option>
+                  <option value="PMA">PMA</option>
+                  <option value="TSO">TSO</option>
+                </select>
+              </div>
+              <div className="flex gap-2">
+                <input type="text" value={newAltRef} placeholder="Approval ref (e.g. FAA-PMA-123 / DER)"
+                  className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-indigo-500"
+                  onChange={e => setNewAltRef(e.target.value)} />
+                <button type="button" onClick={handleAddAlternate} disabled={!newAltPartId}
+                  className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg disabled:opacity-50">
+                  Link
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 space-y-3">
+            <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-1.5 tracking-wider">
+              <FileText size={13} /> Controlled Drawings, CAD & CNC Programs
+            </label>
+            {documents.length === 0 ? (
+              <p className="text-xs text-slate-400">No controlled documents attached yet.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {documents.map(d => (
+                  <div key={d.id} className="bg-white px-3 py-2 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-800 truncate">
+                        {d.docNumber} · {d.title} <span className="font-mono text-[10px] text-indigo-600">(Rev {d.partRevision})</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {d.docType} · {d.status} · SHA256: {d.sha256Checksum.slice(0, 12)}...
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {d.status === 'DRAFT' && (
+                        <button type="button" onClick={() => handleReleaseDoc(d.id)} title="Release & Lock"
+                          className="px-2 py-1 bg-emerald-50 text-emerald-700 rounded text-[10px] font-bold flex items-center gap-1">
+                          <Lock size={11} /> Release
+                        </button>
+                      )}
+                      <button type="button" onClick={() => handleDownloadDoc(d)} title="Download"
+                        className="p-1.5 text-slate-500 hover:text-indigo-600">
+                        <Download size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <select value={docType} onChange={e => setDocType(e.target.value as ControlledDocType)}
+                className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+                <option value="DRAWING">DRAWING (.pdf)</option>
+                <option value="CAD_MODEL">CAD_MODEL (.step/.igs)</option>
+                <option value="CNC_PROGRAM">CNC_PROGRAM (.nc/.gcode)</option>
+                <option value="WORK_INSTRUCTION">WORK_INSTRUCTION</option>
+                <option value="SPECIFICATION">SPECIFICATION</option>
+              </select>
+              <input type="text" value={docTitle} onChange={e => setDocTitle(e.target.value)}
+                placeholder="Document title" className="px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs" />
+            </div>
+            <div className="flex gap-2 items-center">
+              <input type="file" onChange={e => setDocFile(e.target.files?.[0] || null)}
+                className="flex-1 text-xs text-slate-600" />
+              <button type="button" onClick={handleUploadDocument} disabled={!docFile || uploadingDoc}
+                className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50">
+                <Upload size={13} /> {uploadingDoc ? 'Uploading...' : 'Upload'}
+              </button>
+            </div>
           </div>
 
           {/* ERP notice — explain why stock fields are not here */}

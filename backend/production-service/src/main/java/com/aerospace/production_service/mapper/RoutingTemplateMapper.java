@@ -1,6 +1,7 @@
 package com.aerospace.production_service.mapper;
 
 import com.aerospace.production_service.dto.RoutingOperationDTO;
+import com.aerospace.production_service.dto.RoutingOperationParameterDTO;
 import com.aerospace.production_service.dto.RoutingTemplateResponseDTO;
 import com.aerospace.production_service.entity.RoutingOperation;
 import com.aerospace.production_service.entity.RoutingTemplate;
@@ -45,6 +46,23 @@ public class RoutingTemplateMapper {
                 .expectedDurationMinutes(op.getExpectedDurationMinutes())
                 .workstation(op.getWorkstation())
                 .instructions(op.getInstructions())
+                .controlledDocumentId(op.getControlledDocumentId())
+                .drawingNumber(op.getDrawingNumber())
+                .cadFileRef(op.getCadFileRef())
+                .cncProgramRef(op.getCncProgramRef())
+                .cncProgramRevision(op.getCncProgramRevision())
+                .parameters(op.getParameters() == null ? List.of() : op.getParameters().stream()
+                        .map(p -> RoutingOperationParameterDTO.builder()
+                                .id(p.getId())
+                                .sequenceNo(p.getSequenceNo())
+                                .paramName(p.getParamName())
+                                .nominalValue(p.getNominalValue())
+                                .tolerancePlus(p.getTolerancePlus())
+                                .toleranceMinus(p.getToleranceMinus())
+                                .unit(p.getUnit())
+                                .critical(p.isCritical())
+                                .build())
+                        .toList())
                 .preferredMachineId(op.getPreferredMachineId())
                 .preferredMachineCode(op.getPreferredMachineCode())
                 .preferredEmployeeId(op.getPreferredEmployeeId())

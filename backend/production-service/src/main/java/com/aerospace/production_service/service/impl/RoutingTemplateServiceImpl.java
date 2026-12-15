@@ -1,10 +1,12 @@
 package com.aerospace.production_service.service.impl;
 
 import com.aerospace.production_service.dto.RoutingOperationDTO;
+import com.aerospace.production_service.dto.RoutingOperationParameterDTO;
 import com.aerospace.production_service.dto.RoutingTemplateRequestDTO;
 import com.aerospace.production_service.dto.RoutingTemplateResponseDTO;
 import com.aerospace.production_service.entity.OperationType;
 import com.aerospace.production_service.entity.RoutingOperation;
+import com.aerospace.production_service.entity.RoutingOperationParameter;
 import com.aerospace.production_service.entity.RoutingTemplate;
 import com.aerospace.production_service.exception.ResourceNotFoundException;
 import com.aerospace.production_service.mapper.RoutingTemplateMapper;
@@ -134,7 +136,7 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
         List<RoutingOperation> ops = new ArrayList<>();
         if (dtos == null) return ops;
         for (RoutingOperationDTO d : dtos) {
-            ops.add(RoutingOperation.builder()
+            RoutingOperation op = RoutingOperation.builder()
                     .routingTemplate(template)
                     .sequenceNumber(d.getSequenceNumber())
                     .operationName(d.getOperationName())
@@ -143,6 +145,11 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
                     .expectedDurationMinutes(d.getExpectedDurationMinutes())
                     .workstation(d.getWorkstation())
                     .instructions(d.getInstructions())
+                    .controlledDocumentId(d.getControlledDocumentId())
+                    .drawingNumber(d.getDrawingNumber())
+                    .cadFileRef(d.getCadFileRef())
+                    .cncProgramRef(d.getCncProgramRef())
+                    .cncProgramRevision(d.getCncProgramRevision())
                     .preferredMachineId(d.getPreferredMachineId())
                     .preferredMachineCode(d.getPreferredMachineCode())
                     .preferredEmployeeId(d.getPreferredEmployeeId())
@@ -152,7 +159,24 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
                     .minimumSkillLevel(d.getMinimumSkillLevel())
                     .requiredToolingId(d.getRequiredToolingId())
                     .requiredToolingName(d.getRequiredToolingName())
-                    .build());
+                    .build();
+
+            if (d.getParameters() != null) {
+                int idx = 1;
+                for (RoutingOperationParameterDTO p : d.getParameters()) {
+                    op.getParameters().add(RoutingOperationParameter.builder()
+                            .routingOperation(op)
+                            .sequenceNo(p.getSequenceNo() != null ? p.getSequenceNo() : idx++)
+                            .paramName(p.getParamName())
+                            .nominalValue(p.getNominalValue())
+                            .tolerancePlus(p.getTolerancePlus() != null ? p.getTolerancePlus() : java.math.BigDecimal.ZERO)
+                            .toleranceMinus(p.getToleranceMinus() != null ? p.getToleranceMinus() : java.math.BigDecimal.ZERO)
+                            .unit(p.getUnit())
+                            .critical(p.isCritical())
+                            .build());
+                }
+            }
+            ops.add(op);
         }
         return ops;
     }

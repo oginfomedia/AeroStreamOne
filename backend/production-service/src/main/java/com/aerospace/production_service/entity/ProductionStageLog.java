@@ -2,8 +2,10 @@ package com.aerospace.production_service.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.util.*;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 
 @Entity
 @Table(name = "production_stage_logs")
@@ -77,6 +79,17 @@ public class ProductionStageLog {
     private String calibratedToolTag;
 
     private String remarks;
+    @Column(name = "instructions_snapshot", columnDefinition = "TEXT")
+    private String instructionsSnapshot;
+    private Long controlledDocumentId;
+    private String drawingNumber;
+    private String cadFileRef;
+    private String cncProgramRef;
+
+    @OneToMany(mappedBy = "stageLog", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sequenceNo ASC")
+    @Builder.Default
+    private List<ProductionStageMeasurement> measurements = new ArrayList<>();
 
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;

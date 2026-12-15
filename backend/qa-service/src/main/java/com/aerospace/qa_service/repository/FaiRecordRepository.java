@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface FaiRecordRepository extends JpaRepository<FaiRecord, Long> {
     boolean existsByPartId(Long partId);
+    boolean existsByPartIdAndPartRevisionIgnoreCase(Long partId, String partRevision);
     List<FaiRecord> findByPartIdOrderByCreatedAtDesc(Long partId);
     List<FaiRecord> findByStatusOrderByCreatedAtDesc(FaiStatus status);
         @Query("SELECT DISTINCT f FROM FaiRecord f LEFT JOIN f.characteristics c " +

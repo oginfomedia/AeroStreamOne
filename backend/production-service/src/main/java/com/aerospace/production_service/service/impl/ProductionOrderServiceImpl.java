@@ -28,10 +28,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -348,7 +351,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     .sorted(Comparator.comparing(RoutingOperation::getSequenceNumber))
                     .toList();
             for (RoutingOperation op : ops) {
-                stageLogRepository.save(ProductionStageLog.builder()
+                ProductionStageLog stage = ProductionStageLog.builder()
                         .productionOrder(order)
                         .productionMaterial(material)
                         .sequenceNumber(op.getSequenceNumber())
@@ -358,7 +361,28 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .stageName(op.getOperationName())
                         .stageCode(op.getOperationCode())
                         .status(StageStatus.PENDING)
-                        .build());
+                        .instructionsSnapshot(op.getInstructions())
+                        .controlledDocumentId(op.getControlledDocumentId())
+                        .drawingNumber(op.getDrawingNumber())
+                        .cadFileRef(op.getCadFileRef())
+                        .cncProgramRef(op.getCncProgramRef())
+                        .build();
+                if (op.getParameters() != null) {
+                    for (RoutingOperationParameter p : op.getParameters()) {
+                        stage.getMeasurements().add(ProductionStageMeasurement.builder()
+                                .stageLog(stage)
+                                .parameterId(p.getId())
+                                .sequenceNo(p.getSequenceNo())
+                                .paramName(p.getParamName())
+                                .nominalValue(p.getNominalValue())
+                                .tolerancePlus(p.getTolerancePlus())
+                                .toleranceMinus(p.getToleranceMinus())
+                                .unit(p.getUnit())
+                                .critical(p.isCritical())
+                                .build());
+                    }
+                }
+                stageLogRepository.save(stage);
             }
         }
 
@@ -807,6 +831,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             stage.setCalibratedToolTag(completionToolTag);
         }
 
+        recordStageMeasurements(stage, dto.getMeasurements(), stage.getCalibratedToolTag());
         StageLogResponseDTO result = mapper.toStageLogDTO(stageLogRepository.save(stage));
         releaseResources(stage);
         autoResolveReworkNcr(stage.getId());
@@ -898,6 +923,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             throw new IllegalArgumentException("A calibrated gauge asset tag is required to accept parts at a "
                     + "QA_INSPECTION stage. Enter the asset tag of the instrument used.");
         }
+        recordStageMeasurements(stage, dto.getMeasurements(), stage.getCalibratedToolTag());
         ProductionStageLog savedStage = stageLogRepository.save(stage);
         releaseResources(savedStage); // release on both COMPLETED and FAILED — not just success
         if (savedStage.getStatus() == StageStatus.COMPLETED) {
@@ -935,47 +961,18 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
             ProductionStageLog reworkAttempt;
             if (priorLatestAttempt != null) {
-                reworkAttempt = stageLogRepository.save(ProductionStageLog.builder()
-                        .productionOrder(order)
-                        .productionMaterial(material)
-                        .sequenceNumber(priorLatestAttempt.getSequenceNumber())
-                        .attemptNumber(priorLatestAttempt.getAttemptNumber() + 1)
-                        .routingOperationId(priorLatestAttempt.getRoutingOperationId())
-                        .operationType(priorLatestAttempt.getOperationType())
-                        .stageName(priorLatestAttempt.getStageName())
-                        .stageCode(priorLatestAttempt.getStageCode())
-                        .status(StageStatus.PENDING)
-                        .quantityIn(rework)
-                        .build());
+                reworkAttempt = cloneStageWithSpecs(order, material, priorLatestAttempt,
+                        priorLatestAttempt.getSequenceNumber(), priorLatestAttempt.getAttemptNumber() + 1, rework);
 
                 // Queue the next attempt of THIS inspection stage — PENDING until the
                 // redo above completes and starts it (quantityIn filled in then).
-                stageLogRepository.save(ProductionStageLog.builder()
-                        .productionOrder(order)
-                        .productionMaterial(material)
-                        .sequenceNumber(savedStage.getSequenceNumber())
-                        .attemptNumber(savedStage.getAttemptNumber() + 1)
-                        .routingOperationId(savedStage.getRoutingOperationId())
-                        .operationType(savedStage.getOperationType())
-                        .stageName(savedStage.getStageName())
-                        .stageCode(savedStage.getStageCode())
-                        .status(StageStatus.PENDING)
-                        .build());
+                cloneStageWithSpecs(order, material, savedStage,
+                        savedStage.getSequenceNumber(), savedStage.getAttemptNumber() + 1, null);
             } else {
                 // No preceding production stage (this QA_INSPECTION is sequence 1) —
                 // fall back to retrying the inspection stage itself from scratch.
-                reworkAttempt = stageLogRepository.save(ProductionStageLog.builder()
-                        .productionOrder(order)
-                        .productionMaterial(material)
-                        .sequenceNumber(savedStage.getSequenceNumber())
-                        .attemptNumber(savedStage.getAttemptNumber() + 1)
-                        .routingOperationId(savedStage.getRoutingOperationId())
-                        .operationType(savedStage.getOperationType())
-                        .stageName(savedStage.getStageName())
-                        .stageCode(savedStage.getStageCode())
-                        .status(StageStatus.PENDING)
-                        .quantityIn(rework)
-                        .build());
+                reworkAttempt = cloneStageWithSpecs(order, material, savedStage,
+                        savedStage.getSequenceNumber(), savedStage.getAttemptNumber() + 1, rework);
             }
 
             shopFloorNcrRepository.save(ShopFloorNcr.builder()
@@ -1201,6 +1198,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .startedAt(s.getStartedAt())
                         .completedAt(s.getCompletedAt())
                         .remarks(s.getRemarks())
+                        .drawingNumber(s.getDrawingNumber())
+                        .cncProgramRef(s.getCncProgramRef())
+                        .measurements(mapper.mapMeasurements(s.getMeasurements()))
                         .build()).toList())
                 .build();
     }
@@ -1255,6 +1255,66 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             return null;
         }
         return auth.getName();
+    }
+
+    private ProductionStageLog cloneStageWithSpecs(ProductionOrder order, ProductionMaterial material,
+                                                   ProductionStageLog source, Integer seq, int attempt, Integer qtyIn) {
+        ProductionStageLog copy = ProductionStageLog.builder()
+                .productionOrder(order)
+                .productionMaterial(material)
+                .sequenceNumber(seq)
+                .attemptNumber(attempt)
+                .routingOperationId(source.getRoutingOperationId())
+                .operationType(source.getOperationType())
+                .stageName(source.getStageName())
+                .stageCode(source.getStageCode())
+                .status(StageStatus.PENDING)
+                .quantityIn(qtyIn)
+                .instructionsSnapshot(source.getInstructionsSnapshot())
+                .controlledDocumentId(source.getControlledDocumentId())
+                .drawingNumber(source.getDrawingNumber())
+                .cadFileRef(source.getCadFileRef())
+                .cncProgramRef(source.getCncProgramRef())
+                .build();
+        if (source.getMeasurements() != null) {
+            for (ProductionStageMeasurement m : source.getMeasurements()) {
+                copy.getMeasurements().add(ProductionStageMeasurement.builder()
+                        .stageLog(copy)
+                        .parameterId(m.getParameterId())
+                        .sequenceNo(m.getSequenceNo())
+                        .paramName(m.getParamName())
+                        .nominalValue(m.getNominalValue())
+                        .tolerancePlus(m.getTolerancePlus())
+                        .toleranceMinus(m.getToleranceMinus())
+                        .unit(m.getUnit())
+                        .critical(m.isCritical())
+                        .build());
+            }
+        }
+        return stageLogRepository.save(copy);
+    }
+
+    private void recordStageMeasurements(ProductionStageLog stage, List<StageMeasurementInputDTO> inputs, String defaultToolTag) {
+        if (inputs == null || inputs.isEmpty() || stage.getMeasurements() == null) return;
+        Map<Long, StageMeasurementInputDTO> byId = inputs.stream()
+                .filter(i -> i.getMeasurementId() != null && i.getActualValue() != null)
+                .collect(Collectors.toMap(StageMeasurementInputDTO::getMeasurementId, i -> i, (a, b) -> b));
+        String actor = currentUsername();
+        LocalDateTime now = LocalDateTime.now();
+        for (ProductionStageMeasurement m : stage.getMeasurements()) {
+            StageMeasurementInputDTO in = byId.get(m.getId());
+            if (in == null) continue;
+            BigDecimal actual = in.getActualValue();
+            BigDecimal min = m.getNominalValue().subtract(m.getToleranceMinus());
+            BigDecimal max = m.getNominalValue().add(m.getTolerancePlus());
+            boolean pass = actual.compareTo(min) >= 0 && actual.compareTo(max) <= 0;
+            m.setActualValue(actual);
+            m.setInTolerance(pass);
+            m.setGaugeAssetTag(in.getGaugeAssetTag() != null && !in.getGaugeAssetTag().isBlank()
+                    ? in.getGaugeAssetTag().trim() : defaultToolTag);
+            m.setMeasuredBy(actor);
+            m.setMeasuredAt(now);
+        }
     }
 
     // A tag goes into the eDHR only once qa-service confirms the gauge is usable right

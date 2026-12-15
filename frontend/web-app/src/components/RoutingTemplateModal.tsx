@@ -18,7 +18,7 @@ interface Props {
 
 const emptyOperation = (sequenceNumber: number): RoutingOperation => ({
   sequenceNumber, operationName: '', operationType: 'PRODUCTION', operationCode: '',
-  expectedDurationMinutes: undefined, workstation: '', instructions: '',
+  expectedDurationMinutes: undefined, workstation: '', instructions: '', parameters: [],
 });
 
 export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSuccess, template, readOnly = false }) => {
@@ -267,6 +267,83 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                         <option value="">— None / Not Required —</option>
                         {toolingList.map(t => <option key={t.id} value={t.id}>{t.toolCode} — {t.name}</option>)}
                       </select>
+                    </div>
+                    <div className="pl-8 space-y-2 pt-1 border-t border-slate-200/70">
+                      <div className="grid grid-cols-3 gap-2">
+                        <input placeholder="Drawing # (e.g. DWG-100)" value={op.drawingNumber || ''}
+                          onChange={e => updateOp(idx, { drawingNumber: e.target.value })}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
+                        <input placeholder="CAD Ref (e.g. BRKT.step)" value={op.cadFileRef || ''}
+                          onChange={e => updateOp(idx, { cadFileRef: e.target.value })}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
+                        <input placeholder="CNC Prog (e.g. O1042.nc)" value={op.cncProgramRef || ''}
+                          onChange={e => updateOp(idx, { cncProgramRef: e.target.value })}
+                          className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono" />
+                      </div>
+                      <textarea rows={2} placeholder="Digital Work Instructions (torque specs, setup steps, safety notes...)"
+                        value={op.instructions || ''}
+                        onChange={e => updateOp(idx, { instructions: e.target.value })}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px]" />
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-black text-slate-500 uppercase">
+                            Inspection / Process Parameters (Nominal ± Tolerance)
+                          </span>
+                          <button type="button" onClick={() => {
+                            const list = op.parameters || [];
+                            updateOp(idx, {
+                              parameters: [...list, {
+                                sequenceNo: list.length + 1, paramName: '', nominalValue: 0,
+                                tolerancePlus: 0, toleranceMinus: 0, unit: 'mm', critical: false,
+                              }],
+                            });
+                          }} className="text-[10px] font-bold text-indigo-600 hover:underline">+ Add Parameter</button>
+                        </div>
+                        {(op.parameters || []).map((pm, pIdx) => (
+                          <div key={pIdx} className="grid grid-cols-6 gap-1.5 items-center">
+                            <input placeholder="Param (OD)" value={pm.paramName}
+                              onChange={e => {
+                                const next = [...(op.parameters || [])];
+                                next[pIdx] = { ...pm, paramName: e.target.value };
+                                updateOp(idx, { parameters: next });
+                              }}
+                              className="col-span-2 px-2 py-1 bg-white border rounded text-[11px]" />
+                            <input type="number" step="0.0001" placeholder="Nominal" value={pm.nominalValue}
+                              onChange={e => {
+                                const next = [...(op.parameters || [])];
+                                next[pIdx] = { ...pm, nominalValue: Number(e.target.value) };
+                                updateOp(idx, { parameters: next });
+                              }}
+                              className="px-2 py-1 bg-white border rounded text-[11px]" />
+                            <input type="number" step="0.0001" placeholder="+Tol" value={pm.tolerancePlus}
+                              onChange={e => {
+                                const next = [...(op.parameters || [])];
+                                next[pIdx] = { ...pm, tolerancePlus: Number(e.target.value) };
+                                updateOp(idx, { parameters: next });
+                              }}
+                              className="px-2 py-1 bg-white border rounded text-[11px]" />
+                            <input type="number" step="0.0001" placeholder="-Tol" value={pm.toleranceMinus}
+                              onChange={e => {
+                                const next = [...(op.parameters || [])];
+                                next[pIdx] = { ...pm, toleranceMinus: Number(e.target.value) };
+                                updateOp(idx, { parameters: next });
+                              }}
+                              className="px-2 py-1 bg-white border rounded text-[11px]" />
+                            <div className="flex items-center gap-1">
+                              <input placeholder="mm" value={pm.unit || ''}
+                                onChange={e => {
+                                  const next = [...(op.parameters || [])];
+                                  next[pIdx] = { ...pm, unit: e.target.value };
+                                  updateOp(idx, { parameters: next });
+                                }}
+                                className="w-12 px-1.5 py-1 bg-white border rounded text-[11px]" />
+                              <button type="button" onClick={() => {
+                                updateOp(idx, { parameters: (op.parameters || []).filter((_, i) => i !== pIdx) });
+                              }} className="text-slate-300 hover:text-red-500"><Trash2 size={12} /></button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 );

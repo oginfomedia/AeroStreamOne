@@ -281,9 +281,14 @@ const InventoryList = () => {
 
         {/* Material Details */}
         <td className="p-6">
-          <div className="font-black text-slate-900">{part.name}</div>
+          <div className="font-black text-slate-900 flex items-center gap-2 flex-wrap">
+            <span>{part.name}</span>
+            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-mono font-bold">
+              REV {part.revision || 'A'}
+            </span>
+          </div>
           <div className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">
-            SKU: {part.serialNumber}
+            SKU: {part.serialNumber}{part.drawingNumber ? ` · DWG: ${part.drawingNumber}` : ''}
           </div>
           {part.balances && part.balances.filter(b => b.status === 'APPROVED' && b.quantity > 0 && (!locationFilter || b.location === locationFilter)).length > 0 ? (
             <div className="mt-1.5 flex flex-wrap gap-1">

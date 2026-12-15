@@ -3,6 +3,7 @@ package com.aerospace.production_service.dto;
 import com.aerospace.production_service.entity.OperationType;
 import com.aerospace.production_service.entity.ProductionStageLog.StageStatus;
 import lombok.*;
+import java.util.*;
 
 import java.time.LocalDateTime;
 
@@ -31,6 +32,12 @@ public class StageLogResponseDTO {
     private String operatorUsername;   // authenticated login (JWT subject) — eDHR sign-off
     private String calibratedToolTag;
     private String remarks;
+    private String instructionsSnapshot;
+    private Long controlledDocumentId;
+    private String drawingNumber;
+    private String cadFileRef;
+    private String cncProgramRef;
+    private List<StageMeasurementResponseDTO> measurements;
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
     private LocalDateTime loggedAt;

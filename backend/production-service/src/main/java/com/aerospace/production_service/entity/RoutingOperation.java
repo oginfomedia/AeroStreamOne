@@ -1,6 +1,7 @@
 package com.aerospace.production_service.entity;
 
 import jakarta.persistence.*;
+import java.util.*;
 import lombok.*;
 
 @Entity
@@ -32,7 +33,15 @@ public class RoutingOperation {
     private String operationCode;
     private Integer expectedDurationMinutes;
     private String workstation;
+    
+    @Column(columnDefinition = "TEXT")
     private String instructions;
+
+    private Long controlledDocumentId;
+    private String drawingNumber;
+    private String cadFileRef;
+    private String cncProgramRef;
+    private String cncProgramRevision;
 
     // Loose cross-service references into production-resource-service — no FK, no
     // validation call. The denormalized code/name is populated by the frontend
@@ -56,4 +65,9 @@ public class RoutingOperation {
     // and blocks if it isn't ACTIVE and FREE. Null means no tool is required.
     private Long requiredToolingId;
     private String requiredToolingName;
+        
+    @OneToMany(mappedBy = "routingOperation", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sequenceNo ASC")
+    @Builder.Default
+    private List<RoutingOperationParameter> parameters = new ArrayList<>();
 }

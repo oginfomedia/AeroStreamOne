@@ -63,14 +63,31 @@ public class FaiServiceImpl implements FaiService {
     @Override
     @Transactional
     public FaiResponseDTO createManual(FaiCreateRequestDTO dto) {
-        if (faiRecordRepository.existsByPartId(dto.getPartId())) {
-            throw new IllegalStateException("An FAI already exists for this part.");
+        String rev = (dto.getPartRevision() != null && !dto.getPartRevision().isBlank())
+                ? dto.getPartRevision().trim().toUpperCase()
+                : "A";
+
+        // Allow revision-based Delta/Re-FAI (AS9102 §4.4), blocking duplicate FAI only within the same revision
+        if (faiRecordRepository.existsByPartIdAndPartRevisionIgnoreCase(dto.getPartId(), rev)) {
+            throw new IllegalStateException(
+                    "An FAI already exists for this part at revision " + rev + ".");
         }
+
+        boolean isDelta = faiRecordRepository.existsByPartId(dto.getPartId());
+        String faiType = (dto.getFaiType() != null && !dto.getFaiType().isBlank())
+                ? dto.getFaiType().trim().toUpperCase()
+                : (isDelta ? "PARTIAL" : "FULL");
+
         FaiRecord record = FaiRecord.builder()
                 .faiNumber(documentSequenceService.generate("FAI"))
                 .partId(dto.getPartId())
                 .partName(dto.getPartName())
                 .skuCode(dto.getSkuCode())
+                .partRevision(rev)
+                .drawingNumber(dto.getDrawingNumber())
+                .faiType(faiType)
+                .faiReason(dto.getFaiReason() != null ? dto.getFaiReason()
+                        : (isDelta ? FaiReason.DESIGN_CHANGE : FaiReason.NEW_PART))
                 .status(FaiStatus.PENDING)
                 .build();
         return toDTO(faiRecordRepository.save(record));

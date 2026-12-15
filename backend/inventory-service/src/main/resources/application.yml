@@ -4,6 +4,10 @@ server:
 spring:
   application:
     name: inventory-service
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
 
   datasource:
     url: jdbc:postgresql://localhost:5432/inventory_db
@@ -52,6 +56,14 @@ spring:
       # No deserializer config here — handled by KafkaConfig beans above
 
     type: simple   # ADD THIS — use of  @Cacheable/@CacheEvict but never declared a cache manager
+
+services:
+  procurement:
+    base-url: http://${PROCUREMENT_HOST:localhost}:8086/api
+  production:
+    base-url: http://${PRODUCTION_HOST:localhost}:8085/api/v1
+  qa:
+    base-url: http://${QA_HOST:localhost}:8082/api/v1
 
 app:
   jwt:

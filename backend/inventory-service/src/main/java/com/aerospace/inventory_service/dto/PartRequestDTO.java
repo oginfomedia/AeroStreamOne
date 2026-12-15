@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Data
 public class PartRequestDTO {
@@ -33,6 +34,19 @@ public class PartRequestDTO {
     private String hsnCode;
     @Size(max = 2000)
     private String description;
+
+    // Module 1 (PLM): Engineering Revision & Effectivity
+    @Size(max = 20)
+    private String revision;
+    @Size(max = 100)
+    private String drawingNumber;
+    @Size(max = 255)
+    private String specification;
+    private LocalDate effectivityFromDate;
+    @Size(max = 100)
+    private String effectivitySerialFrom;
+    @Size(max = 100)
+    private String effectivitySerialTo;
 
     // Planning levels (ITM-BR-006)
     @PositiveOrZero

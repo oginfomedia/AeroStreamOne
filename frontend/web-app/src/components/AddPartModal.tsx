@@ -42,6 +42,12 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     taxRatePercent: '' as number | '',
     hsnCode: '',
     description: '',
+    revision: 'A',
+    drawingNumber: '',
+    specification: '',
+    effectivityFromDate: '',
+    effectivitySerialFrom: '',
+    effectivitySerialTo: '',
   });
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -80,6 +86,8 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       batchRequired: true, serialRequired: false, expiryTracking: false, qcRequired: true,
       shelfLifeDays: 0, preferredSupplierId: '',
       unitPrice: '', taxRatePercent: '', hsnCode: '', description: '',
+      revision: 'A', drawingNumber: '', specification: '',
+      effectivityFromDate: '', effectivitySerialFrom: '', effectivitySerialTo: '',
     });
     setStockData({ quantity: 0, location: '', expiryDate: '' });
   };
@@ -127,6 +135,12 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       taxRatePercent: masterData.taxRatePercent || undefined,
       hsnCode: masterData.hsnCode || undefined,
       description: masterData.description || undefined,
+      revision: masterData.revision?.trim() || 'A',
+      drawingNumber: masterData.drawingNumber || undefined,
+      specification: masterData.specification || undefined,
+      effectivityFromDate: masterData.effectivityFromDate || undefined,
+      effectivitySerialFrom: masterData.effectivitySerialFrom || undefined,
+      effectivitySerialTo: masterData.effectivitySerialTo || undefined,
     };
 
     try {
@@ -255,6 +269,41 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                 <input type="text" placeholder="RAW_MATERIAL, CONSUMABLE..." value={masterData.partType}
                   className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
                   onChange={e => setMasterData({ ...masterData, partType: e.target.value })} />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Revision</label>
+                <input type="text" placeholder="e.g. A, B, C" value={masterData.revision} maxLength={20}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all font-mono uppercase"
+                  onChange={e => setMasterData({ ...masterData, revision: e.target.value.toUpperCase() })} />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Drawing Number</label>
+                <input type="text" placeholder="e.g. DWG-737-4410" value={masterData.drawingNumber}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all font-mono"
+                  onChange={e => setMasterData({ ...masterData, drawingNumber: e.target.value })} />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Specification / Standard</label>
+                <input type="text" placeholder="e.g. AMS 4027 / MIL-PRF-85285" value={masterData.specification}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
+                  onChange={e => setMasterData({ ...masterData, specification: e.target.value })} />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Effectivity Date</label>
+                <input type="date" value={masterData.effectivityFromDate}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all"
+                  onChange={e => setMasterData({ ...masterData, effectivityFromDate: e.target.value })} />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Serial Effectivity (From → To)</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="text" placeholder="From S/N" value={masterData.effectivitySerialFrom}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-blue-500 text-sm font-mono"
+                    onChange={e => setMasterData({ ...masterData, effectivitySerialFrom: e.target.value })} />
+                  <input type="text" placeholder="To S/N" value={masterData.effectivitySerialTo}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-blue-500 text-sm font-mono"
+                    onChange={e => setMasterData({ ...masterData, effectivitySerialTo: e.target.value })} />
+                </div>
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Procurement Type</label>

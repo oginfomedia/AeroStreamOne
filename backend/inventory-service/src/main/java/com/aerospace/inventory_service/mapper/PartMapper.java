@@ -27,10 +27,18 @@ public class PartMapper {
                 .unitPrice(dto.getUnitPrice())
                 .taxRatePercent(dto.getTaxRatePercent())
                 .hsnCode(dto.getHsnCode())
-                .description(dto.getDescription());
+                .description(dto.getDescription())
+                .drawingNumber(dto.getDrawingNumber())
+                .specification(dto.getSpecification())
+                .effectivityFromDate(dto.getEffectivityFromDate())
+                .effectivitySerialFrom(dto.getEffectivitySerialFrom())
+                .effectivitySerialTo(dto.getEffectivitySerialTo());
                 // Removed quantity, batch, and status as they are now Ledger-based
 
         builder.procurementType(ProcurementType.parse(dto.getProcurementType()));
+        if (dto.getRevision() != null && !dto.getRevision().isBlank()) {
+            builder.revision(dto.getRevision().trim().toUpperCase());
+        }
         if (dto.getItemStatus() != null) builder.status(dto.getItemStatus());
         if (dto.getBatchRequired() != null) builder.batchRequired(dto.getBatchRequired());
         if (dto.getSerialRequired() != null) builder.serialRequired(dto.getSerialRequired());
@@ -66,6 +74,12 @@ public class PartMapper {
                 .taxRatePercent(part.getTaxRatePercent())
                 .hsnCode(part.getHsnCode())
                 .description(part.getDescription())
+                .revision(part.getRevision() != null ? part.getRevision() : "A")
+                .drawingNumber(part.getDrawingNumber())
+                .specification(part.getSpecification())
+                .effectivityFromDate(part.getEffectivityFromDate())
+                .effectivitySerialFrom(part.getEffectivitySerialFrom())
+                .effectivitySerialTo(part.getEffectivitySerialTo())
                 .version(part.getVersion())
                 .createdAt(part.getCreatedAt())
                 .updatedAt(part.getUpdatedAt())

@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import java.util.*;
 
 // Used both as request (create/update) and response shape for a routing operation line.
 @Data
@@ -20,6 +21,12 @@ public class RoutingOperationDTO {
     private Integer expectedDurationMinutes;
     private String workstation;
     private String instructions;
+    private Long controlledDocumentId;
+    private String drawingNumber;
+    private String cadFileRef;
+    private String cncProgramRef;
+    private String cncProgramRevision;
+    private List<RoutingOperationParameterDTO> parameters;
 
     private Long preferredMachineId;
     private String preferredMachineCode;

@@ -8,6 +8,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -92,6 +93,27 @@ public class Part {
 
     @Column(length = 2000)
     private String description;
+
+    // Module 1 (PLM): Engineering Revision & Configuration Control (AS9100 §8.1.2)
+    @Builder.Default
+    @ColumnDefault("'A'")
+    @Column(nullable = false, length = 20)
+    private String revision = "A";
+
+    @Column(name = "drawing_number", length = 100)
+    private String drawingNumber;
+
+    @Column(length = 255)
+    private String specification;
+
+    @Column(name = "effectivity_from_date")
+    private LocalDate effectivityFromDate;
+
+    @Column(name = "effectivity_serial_from", length = 100)
+    private String effectivitySerialFrom;
+
+    @Column(name = "effectivity_serial_to", length = 100)
+    private String effectivitySerialTo;
 
     @Version
     @Builder.Default

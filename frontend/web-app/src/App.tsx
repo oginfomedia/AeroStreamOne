@@ -60,6 +60,8 @@ import CurrencyPage from './pages/CurrencyPage';
 import TaxPage from './pages/TaxPage';
 import ApArPage from './pages/ApArPage';
 import FinanceReportsPage from './pages/FinanceReportsPage';
+import BomManagementPage from './pages/BomManagementPage';
+import EcnManagementPage from './pages/EcnManagementPage';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -103,6 +105,12 @@ function App() {
               <Route path="/inventory/:id/transactions" element={<TransactionHistory />} />
               <Route path="/material-receipts" element={<MaterialReceipts />} />
               <Route path="/locations" element={<Locations />} />
+              <Route path="/bom" element={<BomManagementPage />} />
+            </Route>
+
+            {/* ECN / ECO Configuration Control — Engineering, QA & Management */}
+            <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/ecn" element={<EcnManagementPage />} />
             </Route>
 
             {/* QA / FAI / Calibration */}

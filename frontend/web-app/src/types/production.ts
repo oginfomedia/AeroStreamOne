@@ -42,6 +42,39 @@ export interface ProductionMaterial {
 // none of which exist on the actual DTO).
 export type OperationType = 'PRODUCTION' | 'QA_INSPECTION';
 
+export interface RoutingOperationParameter {
+  id?: number;
+  sequenceNo: number;
+  paramName: string;
+  nominalValue: number;
+  tolerancePlus: number;
+  toleranceMinus: number;
+  unit?: string;
+  critical: boolean;
+}
+
+export interface StageMeasurement {
+  id: number;
+  sequenceNo: number;
+  paramName: string;
+  nominalValue: number;
+  tolerancePlus: number;
+  toleranceMinus: number;
+  unit?: string | null;
+  critical: boolean;
+  actualValue?: number | null;
+  inTolerance?: boolean | null;
+  gaugeAssetTag?: string | null;
+  measuredBy?: string | null;
+  measuredAt?: string | null;
+}
+
+export interface StageMeasurementInput {
+  measurementId: number;
+  actualValue: number;
+  gaugeAssetTag?: string;
+}
+
 export interface ProductionStageLog {
   id: number;
   productionMaterialId: number | null; // null only for the order-level Final Assembly stage
@@ -62,6 +95,12 @@ export interface ProductionStageLog {
   operatorUsername?: string | null;  // eDHR sign-off — login from the JWT
   calibratedToolTag?: string | null; // qa-service Equipment.assetTag, verified at entry
   remarks?: string | null;
+  instructionsSnapshot?: string | null;
+  controlledDocumentId?: number | null;
+  drawingNumber?: string | null;
+  cadFileRef?: string | null;
+  cncProgramRef?: string | null;
+  measurements?: StageMeasurement[];
   startedAt?: string | null;
   completedAt?: string | null;
   loggedAt: string;
@@ -119,6 +158,7 @@ export interface CompleteProductionStageRequest {
   operatorName?: string;
   remarks?: string;
   calibratedToolTag?: string | null;
+  measurements?: StageMeasurementInput[];
 }
 
 // A QA_INSPECTION-type stage — the good/rework/scrap decision.
@@ -129,6 +169,7 @@ export interface CompleteStageRequest {
   inspectedBy?: string;
   remarks?: string;
   calibratedToolTag?: string | null;
+  measurements?: StageMeasurementInput[];
 }
 
 // ============================================================
@@ -169,6 +210,12 @@ export interface RoutingOperation {
   expectedDurationMinutes?: number | null;
   workstation?: string | null;
   instructions?: string | null;
+  controlledDocumentId?: number | null;
+  drawingNumber?: string | null;
+  cadFileRef?: string | null;
+  cncProgramRef?: string | null;
+  cncProgramRevision?: string | null;
+  parameters?: RoutingOperationParameter[];
   // Loose cross-service references into production-resource-service — see Machine/Employee.
   preferredMachineId?: number | null;
   preferredMachineCode?: string | null;
@@ -302,5 +349,8 @@ export interface AsBuiltGenealogy {
     startedAt?: string | null;
     completedAt?: string | null;
     remarks?: string | null;
+    drawingNumber?: string | null;
+    cncProgramRef?: string | null;
+    measurements?: StageMeasurement[];
   }[];
 }

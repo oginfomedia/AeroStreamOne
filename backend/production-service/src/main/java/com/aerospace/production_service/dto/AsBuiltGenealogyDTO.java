@@ -80,5 +80,8 @@ public class AsBuiltGenealogyDTO {
         private LocalDateTime startedAt;
         private LocalDateTime completedAt;
         private String remarks;
+        private String drawingNumber;
+        private String cncProgramRef;
+        private List<StageMeasurementResponseDTO> measurements;
     }
 }

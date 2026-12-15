@@ -79,7 +79,13 @@ const FaiRecords = () => {
     const part = parts.find(p => p.id === newPartId);
     try {
       await toast.promise(
-        qaApi.post('/qa/fai', { partId: newPartId, partName: part?.name, skuCode: part?.serialNumber }),
+        qaApi.post('/qa/fai', {
+          partId: newPartId,
+          partName: part?.name,
+          skuCode: part?.serialNumber,
+          partRevision: part?.revision || 'A',
+          drawingNumber: part?.drawingNumber || undefined,
+        }),
         { loading: 'Opening FAI...', success: 'FAI opened', error: (err) => err.response?.data?.message || 'Failed to open FAI' }
       );
       setShowNewModal(false);
@@ -103,10 +109,10 @@ const FaiRecords = () => {
   const handleSelect = async (record: FaiRecord) => {
     setSelected(record);
     setFaiCompleted(false);
-    setBatchNumber(''); setPartRevision(''); setMaterialCertRef('');
+    setBatchNumber(record.batchNumber || ''); setPartRevision(record.partRevision || ''); setMaterialCertRef('');
     setEquipmentAssetTag(''); setRemarks(''); setOverallResult('CONFORMING');
-    setDrawingNumber(''); setParentAssemblyPartNo(''); setFaiType('FULL');
-    setPoNumber(''); setFaiReason('NEW_PART');
+    setDrawingNumber(record.drawingNumber || ''); setParentAssemblyPartNo(''); setFaiType((record.faiType as any) || 'FULL');
+    setPoNumber(record.poNumber || ''); setFaiReason((record.faiReason as any) || 'NEW_PART');
     setRawMaterialSpec(''); setSpecialProcessRef(''); setSpecialProcessCertRef(''); setFunctionalTestRef('');
     setCharacteristics([{ ...emptyCharacteristic }]);
     await fetchHistory(record.partId);
