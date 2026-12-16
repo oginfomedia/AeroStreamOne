@@ -12,7 +12,11 @@ COPY ${SERVICE} ./${SERVICE}
 # Newer pg_dump adds psql-only restrict/unrestrict meta-commands that Flyway cannot run.
 # Stripped here (image only) so the git-tracked migration and its checksum stay untouched.
 RUN find ${SERVICE}/src -name 'V*.sql' -exec sed -i -E '/^[\\](un)?restrict /d' {} +
-RUN --mount=type=cache,target=/root/.m2 mvn -q -B -f ${SERVICE}/pom.xml package -DskipTests \
+# common-lib is installed again in this same step: the layer above can be served from the
+# layer cache while the /root/.m2 cache mount has been emptied (builder prune / cache GC),
+# which would leave common-lib missing here ("Could not find artifact common-lib").
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B -f common-lib/pom.xml install -DskipTests \
+    && mvn -q -B -f ${SERVICE}/pom.xml package -DskipTests \
     && cp ${SERVICE}/target/*.jar /app.jar
 
 FROM eclipse-temurin:17-jre-alpine
