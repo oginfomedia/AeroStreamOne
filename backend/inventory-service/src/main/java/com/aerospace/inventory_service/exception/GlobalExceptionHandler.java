@@ -4,6 +4,7 @@ import com.aerospace.inventory_service.common.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -58,6 +59,13 @@ public class GlobalExceptionHandler {
     // raw exception message (which can carry internal details: SQL, stack internals, class
     // names) must never reach the client. Log it server-side with full detail and return
     // only a generic message in the standard response envelope.
+    // @PreAuthorize failures must be a 403 with a clear message, not fall into the 500 handler below.
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<String> handleAccessDenied(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body("You do not have permission to do this. Your role is not allowed to perform this action.");
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<ApiResponse<Object>> handleGeneric(RuntimeException ex) {
         log.error("Unhandled RuntimeException", ex);
