@@ -657,7 +657,9 @@ public class PartServiceImpl implements PartService {
 
     @Override
     public List<PartResponseDTO> searchByName(String name) {
-        return partRepository.findByNameContainingIgnoreCase(name).stream()
+        String q = name == null ? "" : name.trim();
+        if (q.isEmpty()) return getAllParts();
+        return partRepository.searchByText(q).stream()
                 .map(p -> mapWithLiveStock(p, null)).toList();
     }
 
