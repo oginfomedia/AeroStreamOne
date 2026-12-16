@@ -202,6 +202,12 @@ public class KafkaConfig {
     }
 
     @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, DocumentPendingReleaseEvent>
+    documentPendingReleaseListenerFactory() {
+        return factory(DocumentPendingReleaseEvent.class);
+    }
+
+    @Bean
     public ConcurrentKafkaListenerContainerFactory<String, SupplierRegisteredEvent>
     supplierRegisteredListenerFactory() {
         return factory(SupplierRegisteredEvent.class);

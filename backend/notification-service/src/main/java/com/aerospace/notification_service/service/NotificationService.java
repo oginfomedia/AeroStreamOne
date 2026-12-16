@@ -40,6 +40,7 @@ public interface NotificationService {
     void handlePurchaseOrderSentToVendor(PurchaseOrderCreatedEvent event);
 
     void handleSupplierRegistered(SupplierRegisteredEvent event);
+    void handleDocumentPendingRelease(DocumentPendingReleaseEvent event);
     void handleSupplierConfirmationDecided(SupplierConfirmationDecidedEvent event);
 
     void handleMaintenanceDue(MaintenanceDueEvent event);

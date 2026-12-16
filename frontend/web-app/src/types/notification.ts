@@ -14,6 +14,7 @@ export type NotificationType =
   | 'EXPIRY_WARNING'
   | 'MATERIAL_ISSUED'
   | 'PART_CREATED'
+  | 'DOCUMENT_PENDING_RELEASE'
   // ── Work order types ───────────────────────────────────────────────────────
   | 'WORK_ORDER_CREATED'
   | 'WORK_ORDER_UPDATED'

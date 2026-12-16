@@ -27,6 +27,8 @@ public class NotificationRoleMapping {
             Map.entry(NotificationType.EXPIRY_WARNING,  Set.of("STORE_KEEPER", "QA_INSPECTOR")),
             Map.entry(NotificationType.MATERIAL_ISSUED, Set.of("STORE_KEEPER", "PRODUCTION_ENGINEER")),
             Map.entry(NotificationType.PART_CREATED,    Set.of("STORE_KEEPER", "PROCUREMENT_OFFICER")),
+            // Only roles that can release a controlled document (plus MANAGER/ADMIN).
+            Map.entry(NotificationType.DOCUMENT_PENDING_RELEASE, Set.of("PRODUCTION_ENGINEER", "QA_INSPECTOR")),
 
             // Work Orders
             Map.entry(NotificationType.WORK_ORDER_CREATED,   Set.of("PRODUCTION_ENGINEER", "PRODUCTION_SUPERVISOR")),

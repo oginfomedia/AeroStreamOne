@@ -603,6 +603,31 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
+    public void handleDocumentPendingRelease(DocumentPendingReleaseEvent event) {
+        log.info("[NOTIFY] DOCUMENT_PENDING_RELEASE → docNumber={}", event.getDocNumber());
+
+        String message = String.format(
+                "📄 DOCUMENT AWAITING RELEASE: %s '%s' (%s) for part %s%s, Rev %s was uploaded by %s. "
+                        + "Someone other than the uploader must review and release it (Documents Awaiting Release).",
+                event.getDocNumber(), event.getTitle(), event.getDocType(),
+                event.getPartSkuCode() != null ? event.getPartSkuCode() : "#" + event.getPartId(),
+                event.getPartName() != null ? " (" + event.getPartName() + ")" : "",
+                event.getPartRevision() != null ? event.getPartRevision() : "-",
+                event.getUploadedBy() != null ? event.getUploadedBy() : "someone");
+
+        dispatch(NotificationLog.builder()
+                .type(NotificationType.DOCUMENT_PENDING_RELEASE)
+                .eventId(event.getDocNumber())
+                .partId(event.getPartId())
+                .partName(event.getPartName())
+                .batchNumber(event.getDocNumber())
+                .message(message)
+                .actorUsername(event.getUploadedBy())   // the uploader is not alerted about their own upload
+                .severity("INFO")
+                .build(), message);
+    }
+
+    @Override
     public void handleSupplierConfirmationDecided(SupplierConfirmationDecidedEvent event) {
         boolean confirmed = "CONFIRMED".equalsIgnoreCase(event.getStatus());
         log.info("[NOTIFY] SUPPLIER_{} → supplier={}, by={}", event.getStatus(), event.getSupplierName(), event.getDecidedBy());

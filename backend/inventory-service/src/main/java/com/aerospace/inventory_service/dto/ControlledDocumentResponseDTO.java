@@ -8,6 +8,9 @@ public class ControlledDocumentResponseDTO {
     private Long id;
     private String docNumber;
     private Long partId;
+    // Filled in by the awaiting-release list, which spans many parts.
+    private String partSkuCode;
+    private String partName;
     private String partRevision;
     private String docType;
     private String title;

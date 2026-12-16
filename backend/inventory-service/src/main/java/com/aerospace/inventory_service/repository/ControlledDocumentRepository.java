@@ -22,6 +22,16 @@ public interface ControlledDocumentRepository extends JpaRepository<ControlledDo
             + "FROM ControlledDocument d WHERE d.partId = :partId ORDER BY d.createdAt DESC")
     List<ControlledDocumentSummary> findSummariesByPartId(@Param("partId") Long partId);
 
+    // Documents awaiting release across all parts, oldest first (metadata only, no file bytes).
+    @Query("SELECT new com.aerospace.inventory_service.dto.ControlledDocumentSummary("
+            + "d.id, d.docNumber, d.partId, d.partRevision, d.docType, d.title, d.fileName, d.contentType, "
+            + "d.fileSizeBytes, d.sha256Checksum, d.docRevision, d.status, d.uploadedBy, d.approvedBy, "
+            + "d.approvedAt, d.createdAt) "
+            + "FROM ControlledDocument d WHERE d.status = :status ORDER BY d.createdAt ASC")
+    List<ControlledDocumentSummary> findSummariesByStatus(@Param("status") ControlledDocStatus status);
+
+    long countByStatus(ControlledDocStatus status);
+
     // Releasing a new version of a document (same part, type and title) supersedes the
     // previously released one, so only one RELEASED version is ever current on the shop floor.
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -6,11 +6,16 @@ import {
   Wrench, Factory, ShoppingCart, Users, Truck, ShieldAlert, MapPin, Building2, Receipt, Route, Send, Gauge,
   FileCheck2, ClipboardList, Database, UserCog, History, Clock, Archive, Cog, HardHat, Hammer, CalendarClock,
   UserCheck, FileText, ShoppingBag, RotateCcw, BookOpen, ListTree, Workflow,
-  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle, GitBranch, FileDiff
+  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle, GitBranch, FileDiff, FileClock
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useGlobalNotificationToasts } from '../hooks/useGlobalNotificationToasts';
 import { UserProfileModal } from './UserProfileModal';
+import api from '../api/axios';
+import { PENDING_DOCS_CHANGED } from '../pages/DocumentsAwaitingRelease';
+
+// Roles allowed to release controlled documents (matches the inventory-service endpoint).
+const DOC_RELEASER_ROLES = ['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN'];
 
 interface Props {
   children?: React.ReactNode;
@@ -107,6 +112,14 @@ const navItems = [
     icon: <FileDiff size={18} />,
     description: 'Revision change control',
     roles: ['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/documents/pending-release',
+    label: 'Docs Awaiting Release',
+    icon: <FileClock size={18} />,
+    description: 'Drawings & programs to review',
+    roles: DOC_RELEASER_ROLES,
+    badge: 'pendingDocs' as const
   },
   {
     path: '/qa',
@@ -366,6 +379,27 @@ const Layout = ({ children }: Props) => {
   const { user, hasRole, logout } = useAuth();
   useGlobalNotificationToasts();
 
+  // Count of controlled documents waiting for release, shown as a badge in the sidebar.
+  const canReleaseDocs = DOC_RELEASER_ROLES.some(r => hasRole(r));
+  const [pendingDocs, setPendingDocs] = useState(0);
+  useEffect(() => {
+    if (!canReleaseDocs) return;
+    let cancelled = false;
+    const refresh = () => {
+      api.get('/inventory/documents/pending-release/count')
+        .then(res => { if (!cancelled) setPendingDocs(Number(res.data.data) || 0); })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener(PENDING_DOCS_CHANGED, refresh);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener(PENDING_DOCS_CHANGED, refresh);
+    };
+  }, [canReleaseDocs, location.pathname]);
+
   const visibleNavItems = navItems.filter(item =>
     !item.roles.length ||
     !user?.roles ||
@@ -488,7 +522,15 @@ useEffect(() => {
               >
                 <span className="shrink-0">{item.icon}</span>
                 <div className="flex-1 min-w-0">
-                  <div className="font-bold text-sm">{item.label}</div>
+                  <div className="font-bold text-sm flex items-center gap-2">
+                    {item.label}
+                    {item.badge === 'pendingDocs' && pendingDocs > 0 && (
+                      <span className="min-w-[20px] px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black text-center"
+                        title={`${pendingDocs} document(s) awaiting release`}>
+                        {pendingDocs > 99 ? '99+' : pendingDocs}
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[10px] opacity-60 font-medium truncate">{item.description}</div>
                 </div>
                 <ChevronRight size={14} className="opacity-30 group-hover:opacity-60 transition-opacity" />

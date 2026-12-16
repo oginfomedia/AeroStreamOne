@@ -14,4 +14,6 @@ public interface ControlledDocumentService {
     ControlledDocumentResponseDTO release(Long docId, Signer approver);
     ControlledDocument getForDownload(Long docId);
     void deleteDraft(Long docId);
+    List<ControlledDocumentResponseDTO> listPendingRelease();
+    long countPendingRelease();
 }

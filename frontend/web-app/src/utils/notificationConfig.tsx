@@ -9,7 +9,7 @@ import {
   AlertTriangle, ShieldCheck, ShieldX, Clock, CalendarX2, ArrowDownToLine,
   AlertCircle, Package, PlusSquare, Wrench, PlayCircle, ClipboardCheck, Gauge,
   Undo2, FileCheck2, Activity, AlarmClock, ArrowUpCircle, Truck, Send,
-  Hourglass, UserCheck, UserX, Cog, KeyRound, PackageCheck,
+  Hourglass, UserCheck, UserX, Cog, KeyRound, PackageCheck, FileClock,
 } from 'lucide-react';
 import { NotificationType } from '../types/notification';
 
@@ -24,6 +24,7 @@ export const typeConfig: Record<NotificationType, { icon: React.ReactNode; iconB
   EXPIRY_WARNING: { icon: <AlertCircle     size={16} />, iconBg: 'bg-orange-100 text-orange-600',   label: 'Expiry Warning'  },
   MATERIAL_ISSUED:{ icon: <Package         size={16} />, iconBg: 'bg-violet-100 text-violet-600',   label: 'Material Issued' },
   PART_CREATED:   { icon: <PlusSquare      size={16} />, iconBg: 'bg-teal-100   text-teal-600',     label: 'Part Created'    },
+  DOCUMENT_PENDING_RELEASE: { icon: <FileClock size={16} />, iconBg: 'bg-amber-100  text-amber-600', label: 'Document Awaiting Release' },
   // Work Orders
   WORK_ORDER_CREATED:   { icon: <Wrench          size={16} />, iconBg: 'bg-blue-100    text-blue-600',    label: 'WO Created'   },
   WORK_ORDER_UPDATED:   { icon: <PlayCircle      size={16} />, iconBg: 'bg-amber-100   text-amber-600',   label: 'WO Updated'   },
@@ -54,7 +55,7 @@ export const TYPE_GROUPS: { label: string; types: NotificationType[] }[] = [
     label: 'Inventory',
     types: ['LOW_STOCK', 'QA_APPROVED', 'QA_REJECTED', 'QA_PENDING',
             'BATCH_EXPIRED', 'STOCK_RECEIVED', 'EXPIRY_WARNING',
-            'MATERIAL_ISSUED', 'PART_CREATED'],
+            'MATERIAL_ISSUED', 'PART_CREATED', 'DOCUMENT_PENDING_RELEASE'],
   },
   {
     label: 'Work Orders',

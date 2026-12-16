@@ -4,28 +4,38 @@ import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.inventory_service.dto.ControlledDocumentResponseDTO;
 import com.aerospace.inventory_service.dto.ControlledDocumentSummary;
 import com.aerospace.inventory_service.entity.*;
+import com.aerospace.inventory_service.event.DocumentPendingReleaseEvent;
+import com.aerospace.inventory_service.event.producer.InventoryProducer;
 import com.aerospace.inventory_service.exception.ResourceNotFoundException;
 import com.aerospace.inventory_service.repository.ControlledDocumentRepository;
 import com.aerospace.inventory_service.repository.PartRepository;
 import com.aerospace.inventory_service.security.Signer;
 import com.aerospace.inventory_service.service.ControlledDocumentService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ControlledDocumentServiceImpl implements ControlledDocumentService {
 
     private final ControlledDocumentRepository docRepository;
     private final PartRepository partRepository;
     private final DocumentSequenceService sequenceService;
+    private final InventoryProducer inventoryProducer;
 
     @Override
     @Transactional
@@ -76,6 +86,7 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
                 .uploadedBy(actor.username())
                 .build());
 
+        notifyPendingRelease(saved, part);
         return toDTO(saved);
     }
 
@@ -121,6 +132,62 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
             throw new IllegalStateException("Released or obsolete controlled documents cannot be deleted.");
         }
         docRepository.delete(doc);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ControlledDocumentResponseDTO> listPendingRelease() {
+        List<ControlledDocumentSummary> drafts = docRepository.findSummariesByStatus(ControlledDocStatus.DRAFT);
+        Map<Long, Part> parts = partRepository.findAllById(
+                        drafts.stream().map(ControlledDocumentSummary::partId).distinct().toList())
+                .stream().collect(Collectors.toMap(Part::getId, Function.identity()));
+        return drafts.stream().map(d -> {
+            ControlledDocumentResponseDTO dto = toDTO(d);
+            Part p = parts.get(d.partId());
+            if (p != null) {
+                dto.setPartSkuCode(p.getSkuCode());
+                dto.setPartName(p.getName());
+            }
+            return dto;
+        }).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countPendingRelease() {
+        return docRepository.countByStatus(ControlledDocStatus.DRAFT);
+    }
+
+    // Tell the people who can release it. Sent only after the upload commits, so nobody is
+    // alerted about a document that was rolled back; a Kafka failure never blocks the upload.
+    private void notifyPendingRelease(ControlledDocument doc, Part part) {
+        DocumentPendingReleaseEvent event = DocumentPendingReleaseEvent.builder()
+                .documentId(doc.getId())
+                .docNumber(doc.getDocNumber())
+                .partId(part.getId())
+                .partSkuCode(part.getSkuCode())
+                .partName(part.getName())
+                .partRevision(doc.getPartRevision())
+                .docType(doc.getDocType().name())
+                .title(doc.getTitle())
+                .uploadedBy(doc.getUploadedBy())
+                .uploadedAt(LocalDateTime.now())
+                .build();
+        Runnable send = () -> {
+            try {
+                inventoryProducer.sendDocumentPendingReleaseEvent(event);
+            } catch (Exception ex) {
+                log.warn("Could not publish pending-release notification for {}: {}", doc.getDocNumber(), ex.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() { send.run(); }
+            });
+        } else {
+            send.run();
+        }
     }
 
     // Keep only the base name (browsers may send a full client path) and cap it at the column size.

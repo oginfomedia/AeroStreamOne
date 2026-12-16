@@ -5,6 +5,7 @@ import { X, Edit3, ShieldAlert, Star, Trash2, FileText, Upload, Download, Lock }
 import { Part, ApprovedSupplier, PartAlternate, AlternateType, ControlledDocument, ControlledDocType, ProcurementType, PROCUREMENT_TYPE_OPTIONS } from '../types/inventory';
 import { Supplier } from '../types/procurement';
 import toast from 'react-hot-toast';
+import { notifyPendingDocsChanged } from '../pages/DocumentsAwaitingRelease';
 import { apiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PROCUREMENT, CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
@@ -120,7 +121,8 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     setUploadingDoc(true);
     try {
       await api.post('/inventory/documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
-      toast.success('Controlled document uploaded.');
+      toast.success('Controlled document uploaded. It is now listed under Docs Awaiting Release.');
+      notifyPendingDocsChanged();
       setDocTitle('');
       setDocFile(null);
       setFileInputKey(k => k + 1);
@@ -136,6 +138,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     try {
       await api.post(`/inventory/documents/${docId}/release`);
       toast.success('Document released & locked.');
+      notifyPendingDocsChanged();
       fetchDocuments();
     } catch (err: any) {
       toast.error(apiErrorMessage(err, 'Release failed.'));

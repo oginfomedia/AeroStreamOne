@@ -44,6 +44,19 @@ public class ControlledDocumentController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", documentService.listByPart(partId)));
     }
 
+    // Everything waiting for release, for the people allowed to release it.
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/pending-release")
+    public ResponseEntity<ApiResponse<List<ControlledDocumentResponseDTO>>> pendingRelease() {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", documentService.listPendingRelease()));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/pending-release/count")
+    public ResponseEntity<ApiResponse<Long>> pendingReleaseCount() {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", documentService.countPendingRelease()));
+    }
+
     @Audited(action = "RELEASE_DOC", entityType = "ControlledDocument")
     @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @PostMapping("/{docId}/release")

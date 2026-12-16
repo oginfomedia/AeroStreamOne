@@ -10,6 +10,7 @@ public enum NotificationType {
     STOCK_RECEIVED,     // new GRN received, batch pending QA
     EXPIRY_WARNING,     // batch expiring within 30 days
     MATERIAL_ISSUED,    // stock issued to production
+    DOCUMENT_PENDING_RELEASE, // controlled document uploaded, waiting for release
     PART_CREATED,       // new part registered in system
 
     // ── Work order events ─────────────────────────────────────────────────────

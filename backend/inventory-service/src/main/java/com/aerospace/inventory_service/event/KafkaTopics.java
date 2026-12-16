@@ -25,6 +25,10 @@ public class KafkaTopics {
     // Note against the supplier) and notification-service (alerts the team).
     public static final String VENDOR_RETURN = "vendor-return-events";
 
+    // Published by inventory-service when a controlled document is uploaded (DRAFT, awaiting
+    // release); consumed by notification-service to alert the people who can release it.
+    public static final String DOCUMENT_PENDING_RELEASE = "document-pending-release-events";
+
     // consumed from production-service - must watch production-service's own kafka topics constant
     public static final String PRODUCTION_ORDER_COMPLETED = "production-order-completed-events";
 

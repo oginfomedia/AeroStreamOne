@@ -582,6 +582,9 @@ export interface ControlledDocument {
   id: number;
   docNumber: string;
   partId: number;
+  // Only filled in by the Documents Awaiting Release list.
+  partSkuCode?: string | null;
+  partName?: string | null;
   partRevision: string;
   docType: ControlledDocType;
   title: string;

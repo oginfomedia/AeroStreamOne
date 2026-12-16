@@ -31,6 +31,14 @@ public class InventoryProducer {
         kafkaTemplate.send(KafkaTopics.STOCK_RECEIVED, String.valueOf(event.getPartId()), event);
     }
 
+    // ── DOCUMENT PENDING RELEASE ────────────────────────────────────────────
+    // Topic: document-pending-release-events
+
+    public void sendDocumentPendingReleaseEvent(DocumentPendingReleaseEvent event) {
+        log.info("[KAFKA] Publishing DOCUMENT_PENDING_RELEASE for docNumber={}", event.getDocNumber());
+        kafkaTemplate.send(KafkaTopics.DOCUMENT_PENDING_RELEASE, event.getDocNumber(), event);
+    }
+
     // ── STOCK LOW ─────────────────────────────────────────────────────────────
     // Topic: stock-low-events
 

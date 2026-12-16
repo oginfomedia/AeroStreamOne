@@ -62,6 +62,7 @@ import ApArPage from './pages/ApArPage';
 import FinanceReportsPage from './pages/FinanceReportsPage';
 import BomManagementPage from './pages/BomManagementPage';
 import EcnManagementPage from './pages/EcnManagementPage';
+import DocumentsAwaitingRelease from './pages/DocumentsAwaitingRelease';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -111,6 +112,7 @@ function App() {
             {/* ECN / ECO Configuration Control — Engineering, QA & Management */}
             <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
               <Route path="/ecn" element={<EcnManagementPage />} />
+              <Route path="/documents/pending-release" element={<DocumentsAwaitingRelease />} />
             </Route>
 
             {/* QA / FAI / Calibration */}

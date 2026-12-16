@@ -8,6 +8,7 @@ public class NotificationTopics {
     public static final String STOCK_RECEIVED    = "inventory.created";
     public static final String PART_CREATED        = "part-created-events";
     public static final String VENDOR_RETURN     = "vendor-return-events";
+    public static final String DOCUMENT_PENDING_RELEASE = "document-pending-release-events";
 
     // Published by qa-service
     public static final String CALIBRATION_DUE  = "qa.calibration.due";

@@ -307,4 +307,18 @@ public class NotificationConsumer {
             log.error("[CONSUMER] Failed SalesOrderDispatchedEvent orderNumber={}: {}", event.getOrderNumber(), ex.getMessage(), ex);
         }
     }
+
+    // ── Controlled document awaiting release ──────────────────────────────────
+    @KafkaListener(
+        topics           = NotificationTopics.DOCUMENT_PENDING_RELEASE,
+        groupId          = "notification-group",
+        containerFactory = "documentPendingReleaseListenerFactory"
+    )
+    public void onDocumentPendingRelease(DocumentPendingReleaseEvent event) {
+        log.info("[CONSUMER] document-pending-release-events -> docNumber={}", event.getDocNumber());
+        try { notificationService.handleDocumentPendingRelease(event); }
+        catch (Exception ex) {
+            log.error("[CONSUMER] Failed DocumentPendingReleaseEvent docNumber={}: {}", event.getDocNumber(), ex.getMessage(), ex);
+        }
+    }
 }
