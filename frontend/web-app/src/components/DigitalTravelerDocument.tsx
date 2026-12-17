@@ -95,6 +95,8 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
             <tr className="bg-slate-100">
               <th className="border border-black p-1.5 text-left">Part</th>
               <th className="border border-black p-1.5 text-left">Batch / Lot</th>
+              <th className="border border-black p-1.5 text-left">Child Serial(s)</th>
+              <th className="border border-black p-1.5 text-left">Heat / Lot No.</th>
               <th className="border border-black p-1.5 text-left">Material Issue No.</th>
               <th className="border border-black p-1.5 text-right">Req.</th>
               <th className="border border-black p-1.5 text-right">Consumed</th>
@@ -103,11 +105,13 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
           </thead>
           <tbody>
             {g.consumedMaterials.length === 0 ? (
-              <tr><td colSpan={6} className="border border-black p-1.5 text-center">No BOM materials on this order.</td></tr>
+              <tr><td colSpan={8} className="border border-black p-1.5 text-center">No BOM materials on this order.</td></tr>
             ) : g.consumedMaterials.map(m => (
               <tr key={m.materialId}>
                 <td className="border border-black p-1.5"><b>{m.partNumber || '—'}</b> — {m.partName || '—'}</td>
                 <td className="border border-black p-1.5 font-mono">{m.batchNumber || '—'}</td>
+                <td className="border border-black p-1.5 font-mono text-[9px]">{m.serialNumbers || '—'}</td>
+                <td className="border border-black p-1.5 font-mono text-[9px]">{m.heatLotNumber || '—'}</td>
                 <td className="border border-black p-1.5 font-mono">{m.materialIssueNumber || '—'}</td>
                 <td className="border border-black p-1.5 text-right">{m.quantityRequired ?? 0}</td>
                 <td className="border border-black p-1.5 text-right font-bold">{m.quantityConsumed ?? 0}</td>
@@ -117,6 +121,38 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
           </tbody>
         </table>
       </div>
+
+      {g.genealogyLinks && g.genealogyLinks.length > 0 && (
+        <div>
+          <h2 className="font-bold uppercase text-xs mb-1.5">2B. Parent → Child Serial / Lot Genealogy</h2>
+          <table className="w-full border-collapse border border-black text-[10px]">
+            <thead>
+              <tr className="bg-slate-100">
+                <th className="border border-black p-1.5 text-left">Parent Serial</th>
+                <th className="border border-black p-1.5 text-left">Child Part</th>
+                <th className="border border-black p-1.5 text-left">Child Serial</th>
+                <th className="border border-black p-1.5 text-left">Batch / Lot</th>
+                <th className="border border-black p-1.5 text-left">Heat / Lot</th>
+                <th className="border border-black p-1.5 text-left">Issue No.</th>
+                <th className="border border-black p-1.5 text-right">Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {g.genealogyLinks.map(l => (
+                <tr key={l.id}>
+                  <td className="border border-black p-1.5 font-mono font-bold">{l.parentSerialNumber}</td>
+                  <td className="border border-black p-1.5">{l.childPartNumber ? `${l.childPartNumber} — ` : ''}{l.childPartName || '—'}</td>
+                  <td className="border border-black p-1.5 font-mono">{l.childSerialNumber || '—'}</td>
+                  <td className="border border-black p-1.5 font-mono">{l.childBatchNumber || '—'}</td>
+                  <td className="border border-black p-1.5 font-mono">{l.heatLotNumber || '—'}</td>
+                  <td className="border border-black p-1.5 font-mono">{l.materialIssueNumber || '—'}</td>
+                  <td className="border border-black p-1.5 text-right">{l.quantityUsed ?? 1}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div>
         <h2 className="font-bold uppercase text-xs mb-1.5">3. Routing Operations Trace</h2>

@@ -34,4 +34,6 @@ public class MaterialIssuedEvent {
     private String issuedTo;
     private String issuedBy;
     private String location;
+    private String serialNumbersSummary;
+    private String heatLotSummary;
 }

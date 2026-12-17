@@ -76,6 +76,32 @@ public class Part {
     @Column(nullable = false)
     private boolean qcRequired = true;
 
+    // Module 2 (Step 2C): Life-Limited Part (LLP) thresholds
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "life_limited", nullable = false)
+    private boolean lifeLimited = false;
+
+    @Column(name = "life_limit_hours", precision = 12, scale = 2)
+    private BigDecimal lifeLimitHours;
+
+    @Column(name = "life_limit_cycles")
+    private Integer lifeLimitCycles;
+
+    @Column(name = "life_limit_days")
+    private Integer lifeLimitDays;
+    // Module 2 (Step 2D): Out-Time Tracking (Prepregs / Adhesives / Sealants)
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "out_time_tracked", nullable = false)
+    private boolean outTimeTracked = false;
+
+    @Column(name = "max_out_time_minutes")
+    private Integer maxOutTimeMinutes;
+
+    @Column(name = "storage_temp_range", length = 100)
+    private String storageTempRange;
+
     // Soft reference to procurement-service's Supplier (separate DB — no FK possible).
     // When set, an auto-raised shortage PO goes to this supplier; when null, the
     // shortage consumer falls back to the first CERTIFIED supplier (same fallback

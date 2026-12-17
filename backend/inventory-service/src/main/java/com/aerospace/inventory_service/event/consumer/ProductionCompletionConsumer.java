@@ -1,7 +1,9 @@
 package com.aerospace.inventory_service.event.consumer;
 
 import com.aerospace.inventory_service.entity.Part;
+import com.aerospace.inventory_service.entity.SerialStatus;
 import com.aerospace.inventory_service.entity.StockBalance;
+import com.aerospace.inventory_service.entity.StockSerial;
 import com.aerospace.inventory_service.entity.StockStatus;
 import com.aerospace.inventory_service.event.KafkaTopics;
 import com.aerospace.inventory_service.event.ProductionOrderCompletedEvent;
@@ -9,6 +11,7 @@ import com.aerospace.inventory_service.event.StockReceivedEvent;
 import com.aerospace.inventory_service.event.producer.InventoryProducer;
 import com.aerospace.inventory_service.repository.PartRepository;
 import com.aerospace.inventory_service.repository.StockBalanceRepository;
+import com.aerospace.inventory_service.repository.StockSerialRepository;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.inventory_service.service.LocationService;
 import com.aerospace.inventory_service.service.TransactionService;
@@ -34,6 +37,7 @@ public class ProductionCompletionConsumer {
     private final TransactionService transactionService;
     private final LocationService locationService;
     private final InventoryProducer inventoryProducer;
+    private final StockSerialRepository serialRepository;
 
     @KafkaListener(
         topics = KafkaTopics.PRODUCTION_ORDER_COMPLETED,
@@ -103,6 +107,30 @@ public class ProductionCompletionConsumer {
                 .lastUpdated(LocalDateTime.now())
                 .build();
         balanceRepository.save(balance);
+
+        if (part.isSerialRequired()) {
+            java.util.List<String> fgSerials = event.getSerialNumbers() != null && !event.getSerialNumbers().isEmpty()
+                    ? event.getSerialNumbers()
+                    : java.util.stream.IntStream.range(0, qty)
+                        .mapToObj(i -> documentSequenceService.generate("SN"))
+                        .toList();
+            SerialStatus snStatus = part.isQcRequired() ? SerialStatus.PENDING_QA : SerialStatus.APPROVED;
+            java.util.List<StockSerial> serialRows = new java.util.ArrayList<>();
+            for (String sn : fgSerials) {
+                if (!serialRepository.existsByPartIdAndSerialNumberIgnoreCase(part.getId(), sn)) {
+                    serialRows.add(StockSerial.builder()
+                            .partId(part.getId())
+                            .serialNumber(sn)
+                            .batchNumber(batch)
+                            .status(snStatus)
+                            .location(event.getOutputLocationCode())
+                            .poNumber(event.getPoNumber())
+                            .sourceProductionOrderRef(sourceRef)
+                            .build());
+                }
+            }
+            if (!serialRows.isEmpty()) serialRepository.saveAll(serialRows);
+        }
 
         transactionService.logTransaction(part.getId(), batch, "PRODUCTION_RECEIPT", qty,
                 event.getPoNumber(), "Credited from completed Production Order " + event.getPoNumber());

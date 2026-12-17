@@ -24,4 +24,6 @@ public class MaterialReceiptItemResponse {
     private LocalDateTime expiryDate;
     private LocalDateTime manufacturedAt;
     private Integer inspectionQty;
+    private String heatLotNumber;
+    private String serialNumbers;
 }

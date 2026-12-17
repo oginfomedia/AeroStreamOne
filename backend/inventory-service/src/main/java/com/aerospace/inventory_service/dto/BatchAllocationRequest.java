@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import java.util.List;
 
 @Data
 @Builder
@@ -12,4 +13,5 @@ import lombok.NoArgsConstructor;
 public class BatchAllocationRequest {
     private String batchNumber;
     private Integer quantity;
+    private List<String> serialNumbers; // optional, only needed if the batch is serialized
 }

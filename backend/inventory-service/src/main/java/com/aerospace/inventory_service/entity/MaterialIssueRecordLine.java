@@ -25,4 +25,8 @@ public class MaterialIssueRecordLine {
     private String location;
     private LocalDateTime expiryDate;
     private LocalDateTime manufacturedAt;
+    @Column(length = 2000)
+    private String serialNumbers;
+    @Column(length = 255)
+    private String heatLotNumber;
 }

@@ -44,6 +44,13 @@ public class PartMapper {
         if (dto.getSerialRequired() != null) builder.serialRequired(dto.getSerialRequired());
         if (dto.getExpiryTracking() != null) builder.expiryTracking(dto.getExpiryTracking());
         if (dto.getQcRequired() != null) builder.qcRequired(dto.getQcRequired());
+        if (dto.getLifeLimited() != null) builder.lifeLimited(dto.getLifeLimited());
+        builder.lifeLimitHours(dto.getLifeLimitHours());
+        builder.lifeLimitCycles(dto.getLifeLimitCycles());
+        builder.lifeLimitDays(dto.getLifeLimitDays());
+        if (dto.getOutTimeTracked() != null) builder.outTimeTracked(dto.getOutTimeTracked());
+        builder.maxOutTimeMinutes(dto.getMaxOutTimeMinutes());
+        builder.storageTempRange(dto.getStorageTempRange());
 
         return builder.build();
     }
@@ -68,6 +75,13 @@ public class PartMapper {
                 .expiryTracking(part.isExpiryTracking())
                 .shelfLifeDays(part.getShelfLifeDays())
                 .qcRequired(part.isQcRequired())
+                .lifeLimited(part.isLifeLimited())
+                .lifeLimitHours(part.getLifeLimitHours())
+                .lifeLimitCycles(part.getLifeLimitCycles())
+                .lifeLimitDays(part.getLifeLimitDays())
+                .outTimeTracked(part.isOutTimeTracked())
+                .maxOutTimeMinutes(part.getMaxOutTimeMinutes())
+                .storageTempRange(part.getStorageTempRange())
                 .procurementType(part.getProcurementType() != null ? part.getProcurementType().name() : ProcurementType.BUY.name())
                 .preferredSupplierId(part.getPreferredSupplierId())
                 .unitPrice(part.getUnitPrice())

@@ -5,10 +5,10 @@ import workOrderApi from '../api/workOrderAxios';
 import productionApi from '../api/productionAxios';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  Edit3, Search, Loader2, Clock, MinusCircle, PlusCircle,
-  Layers, MapPin, SlidersHorizontal, CalendarX2, Ban, RotateCcw, Printer, History, X, Wrench, Factory, Upload
+  Edit3, Search, Loader2, Clock, MinusCircle, PlusCircle, Hash,
+  Layers, MapPin, SlidersHorizontal, CalendarX2, Ban, RotateCcw, Printer, History, X, Wrench, Factory, Upload, Snowflake
 } from 'lucide-react';
-import { Part, ApiResponse, MaterialIssueRecord, Location } from '../types/inventory';
+import { Part, ApiResponse, MaterialIssueRecord, Location, StockSerial } from '../types/inventory';
 import { OrganizationProfile } from '../types/procurement';
 import { AddPartModal } from '../components/AddPartModal';
 import { EditPartModal } from '../components/EditPartModal';
@@ -17,6 +17,8 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { ItemRegisterDocument } from '../components/ItemRegisterDocument';
 import { MaterialIssueReceiptDocument } from '../components/MaterialIssueReceiptDocument';
 import { IssueMaterialPickerModal } from '../components/IssueMaterialPickerModal';
+import { ComponentHistoryCardModal } from '../components/ComponentHistoryCardModal';
+import { OutTimeTrackerModal } from '../components/OutTimeTrackerModal';
 import { useAuth } from '../context/AuthContext';
 import { CAN_MANAGE_PARTS, CAN_ISSUE_MATERIAL, hasAnyRole } from '../utils/permissions';
 import { ImportPartsModal } from '../components/ImportPartModal';
@@ -96,6 +98,11 @@ const InventoryList = () => {
   const [pastIssuesPart, setPastIssuesPart] = useState<Part | null>(null);
   const [pastIssues, setPastIssues] = useState<MaterialIssueRecord[]>([]);
   const [pastIssuesLoading, setPastIssuesLoading] = useState(false);
+  const [serialsPart, setSerialsPart] = useState<Part | null>(null);
+  const [partSerials, setPartSerials] = useState<StockSerial[]>([]);
+  const [serialsLoading, setSerialsLoading] = useState(false);
+  const [historyCardSerialId, setHistoryCardSerialId] = useState<number | null>(null);
+  const [outTimePart, setOutTimePart] = useState<Part | null>(null);
 
   // Location filter (A2)
   const [locations, setLocations] = useState<Location[]>([]);
@@ -217,6 +224,15 @@ const InventoryList = () => {
       .then(res => setPastIssues(res.data.data))
       .catch(() => setPastIssues([]))
       .finally(() => setPastIssuesLoading(false));
+  };
+
+  const handleViewSerials = (part: Part) => {
+    setSerialsPart(part);
+    setSerialsLoading(true);
+    api.get<ApiResponse<StockSerial[]>>(`/inventory/${part.id}/serials`)
+      .then(res => setPartSerials(res.data.data || []))
+      .catch(() => setPartSerials([]))
+      .finally(() => setSerialsLoading(false));
   };
 
   // Items are never hard-deleted — ledger/transaction history references them by ID, and a
@@ -402,6 +418,24 @@ const InventoryList = () => {
             >
               <History size={18} />
             </button>
+            {part.serialRequired && (
+              <button
+                onClick={() => handleViewSerials(part)}
+                className="p-2 text-slate-400 hover:text-sky-600 hover:bg-sky-50 rounded-xl transition"
+                title="View Serial Numbers"
+              >
+                <Hash size={18} />
+              </button>
+            )}
+            {part.outTimeTracked && (
+              <button
+                onClick={() => setOutTimePart(part)}
+                className="p-2 text-slate-400 hover:text-cyan-600 hover:bg-cyan-50 rounded-xl transition"
+                title="Freezer & Out-Time Clocks"
+              >
+                <Snowflake size={18} />
+              </button>
+            )}
             {canIssueMaterial && (
               <button
                 onClick={() => handleIssue(part)}
@@ -711,6 +745,88 @@ const InventoryList = () => {
           </div>
         </div>
       )}
+
+      {serialsPart && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl border border-slate-200 flex flex-col max-h-[85vh]">
+            <div className="bg-slate-50 px-6 py-4 border-b flex justify-between items-center shrink-0">
+              <div>
+                <h2 className="text-lg font-black text-slate-900">Serial Numbers</h2>
+                <p className="text-xs font-bold text-slate-400">{serialsPart.name} · SKU: {serialsPart.serialNumber}</p>
+              </div>
+              <button onClick={() => setSerialsPart(null)} className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto flex-1">
+              {serialsLoading ? (
+                <div className="py-10 flex justify-center"><Loader2 className="animate-spin text-sky-500" size={24} /></div>
+              ) : partSerials.length === 0 ? (
+                <p className="text-center py-10 text-xs font-bold uppercase tracking-widest text-slate-300">No serial numbers recorded yet</p>
+              ) : (
+                <table className="w-full text-xs border border-slate-200 rounded-xl overflow-hidden">
+                  <thead className="bg-slate-50 text-slate-500 uppercase font-bold">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Serial No.</th>
+                      <th className="px-3 py-2 text-left">Batch / Lot</th>
+                      <th className="px-3 py-2 text-left">Heat / Lot</th>
+                      <th className="px-3 py-2 text-left">Status</th>
+                      <th className="px-3 py-2 text-left">Location</th>
+                      <th className="px-3 py-2 text-left">PO / GRN</th>
+                      <th className="px-3 py-2 text-left">Issued To</th>
+                      <th className="px-3 py-2 text-left">Expiry</th>
+                      <th className="px-3 py-2 text-left">TSN / CSN</th>
+                      <th className="px-3 py-2 text-left">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {partSerials.map(s => (
+                      <tr key={s.id} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2 font-mono font-bold text-slate-800">{s.serialNumber}</td>
+                        <td className="px-3 py-2 font-mono text-slate-600">{s.batchNumber}</td>
+                        <td className="px-3 py-2 font-mono text-slate-500">{s.heatLotNumber || '—'}</td>
+                        <td className="px-3 py-2">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${statusStyle[s.status] || statusStyle['EMPTY']}`}>
+                            {s.status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{s.location || '—'}</td>
+                        <td className="px-3 py-2 font-mono text-slate-500">{s.poNumber || s.grnNumber || '—'}</td>
+                        <td className="px-3 py-2 text-slate-600">{s.issuedToOrderRef || '—'}</td>
+                        <td className="px-3 py-2 text-slate-500">{s.expiryDate ? new Date(s.expiryDate).toLocaleDateString() : '—'}</td>
+                        <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">
+                          {s.tsnHours ?? 0}h / {s.csnCycles ?? 0}c
+                          {s.lifeExpired && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[9px] font-black">LIFE EXPIRED</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <button type="button" onClick={() => setHistoryCardSerialId(s.id)}
+                            className="px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[10px] font-black whitespace-nowrap">
+                            History Card
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ComponentHistoryCardModal
+        serialId={historyCardSerialId}
+        onClose={() => setHistoryCardSerialId(null)}
+        onUpdated={() => serialsPart && handleViewSerials(serialsPart)}
+      />
+
+      <OutTimeTrackerModal
+        part={outTimePart}
+        onClose={() => setOutTimePart(null)}
+        onUpdated={() => fetchParts(searchTerm)}
+      />
     </div>
   );
 };

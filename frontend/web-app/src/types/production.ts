@@ -27,6 +27,8 @@ export interface ProductionMaterial {
   partNumber?: string | null;
   batchNumber?: string | null;
   materialIssueNumber?: string | null; // inventory Material Issue Record no(s), comma-separated
+  serialNumbers?: string | null;
+  heatLotNumber?: string | null;
   quantityRequired: number;
   quantityConsumed: number | null;
   quantityWasted: number | null;
@@ -325,9 +327,26 @@ export interface AsBuiltGenealogy {
     partNumber?: string | null;
     batchNumber?: string | null;
     materialIssueNumber?: string | null;
+    serialNumbers?: string | null;
+    heatLotNumber?: string | null;
     quantityRequired?: number | null;
     quantityConsumed?: number | null;
     quantityWasted?: number | null;
+  }[];
+  genealogyLinks?: {
+    id: number;
+    parentSerialNumber: string;
+    childMaterialId?: number | null;
+    childPartId?: number | null;
+    childPartNumber?: string | null;
+    childPartName?: string | null;
+    childSerialNumber?: string | null;
+    childBatchNumber?: string | null;
+    heatLotNumber?: string | null;
+    materialIssueNumber?: string | null;
+    quantityUsed?: number | null;
+    linkedBy?: string | null;
+    linkedAt?: string | null;
   }[];
   operations: {
     stageId: number;
@@ -355,4 +374,22 @@ export interface AsBuiltGenealogy {
     cncProgramRevision?: string | null;
     measurements?: StageMeasurement[];
   }[];
+}
+
+// Matches: GenealogyNodeDTO.java (production-service, Module 2 Step 2B)
+export interface GenealogyNode {
+  serialNumber?: string | null;
+  partId?: number | null;
+  partNumber?: string | null;
+  partName?: string | null;
+  batchNumber?: string | null;
+  heatLotNumber?: string | null;
+  materialIssueNumber?: string | null;
+  sourcePoNumber?: string | null;
+  builtBy?: string | null;
+  builtAt?: string | null;
+  quantityUsed?: number | null;
+  nodeType: 'ASSEMBLY' | 'SERIAL_COMPONENT' | 'RAW_MATERIAL_LOT';
+  operations?: AsBuiltGenealogy['operations'];
+  children?: GenealogyNode[];
 }
