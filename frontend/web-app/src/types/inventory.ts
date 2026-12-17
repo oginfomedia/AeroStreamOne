@@ -61,6 +61,13 @@ export interface Part {
   expiryTracking: boolean;
   shelfLifeDays: number | null;
   qcRequired: boolean;
+  lifeLimited?: boolean;
+  lifeLimitHours?: number | null;
+  lifeLimitCycles?: number | null;
+  lifeLimitDays?: number | null;
+  outTimeTracked?: boolean;
+  maxOutTimeMinutes?: number | null;
+  storageTempRange?: string | null;
 
   // Soft reference to procurement-service's Supplier — used to auto-raise a DRAFT PO
   // when a Work Order needs more of this part than is currently APPROVED in stock.
@@ -93,6 +100,44 @@ export interface StockBalance {
   expiryDate: string | null;
   manufacturedAt?: string | null;
   poNumber: string | null;
+  outTimeState?: string | null;
+  totalOutMinutes?: number | null;
+  effectiveLimitMinutes?: number | null;
+  remainingOutMinutes?: number | null;
+  outTimeExpired?: boolean;
+}
+
+// ============================================================
+// Matches: StockSerialDTO.java (inventory-service, Module 2 Step 2A)
+// ============================================================
+export interface StockSerial {
+  id: number;
+  partId: number;
+  serialNumber: string;
+  batchNumber: string;
+  heatLotNumber: string | null;
+  status: 'PENDING_QA' | 'APPROVED' | 'RESERVED' | 'ISSUED' | 'REJECTED' | 'SCRAPPED';
+  location: string | null;
+  poNumber: string | null;
+  grnNumber: string | null;
+  sourceProductionOrderRef: string | null;
+  manufacturedAt: string | null;
+  expiryDate: string | null;
+  issueRecordId: number | null;
+  issuedToOrderRef: string | null;
+  issuedAt: string | null;
+  createdAt: string;
+  tsnHours?: number | null;
+  csnCycles?: number | null;
+  tsoHours?: number | null;
+  csoCycles?: number | null;
+  lastOverhauledAt?: string | null;
+  backToBirthRef?: string | null;
+  installedOnRef?: string | null;
+  remainingHours?: number | null;
+  remainingCycles?: number | null;
+  remainingDays?: number | null;
+  lifeExpired?: boolean;
 }
 
 // ============================================================
@@ -121,6 +166,13 @@ export interface PartRequest {
   expiryTracking?: boolean;
   shelfLifeDays?: number;
   qcRequired?: boolean;
+  lifeLimited?: boolean;
+  lifeLimitHours?: number;
+  lifeLimitCycles?: number;
+  lifeLimitDays?: number;
+  outTimeTracked?: boolean;
+  maxOutTimeMinutes?: number;
+  storageTempRange?: string;
   preferredSupplierId?: number;
   unitPrice?: number;
   taxRatePercent?: number;
@@ -234,6 +286,8 @@ export interface MaterialReceiptItem {
   expiryDate?: string | null;
   manufacturedAt?: string | null;
   inspectionQty?: number | null;
+  heatLotNumber?: string | null;
+  serialNumbers?: string | null;
 }
 
 // ============================================================
@@ -277,6 +331,8 @@ export interface MaterialIssueRecordLine {
   location: string | null;
   expiryDate: string | null;
   manufacturedAt?: string | null;
+  serialNumbers?: string | null;
+  heatLotNumber?: string | null;
 }
 
 export interface MaterialIssueRecord {
@@ -302,6 +358,8 @@ export interface FormGrnRequest {
   expiryDate?: string;
   manufacturedAt?: string;
   inspectionQty?: number;
+  heatLotNumber?: string;
+  serialNumbersBySku?: Record<string, string[]>;
 }
 
 // ============================================================
@@ -598,4 +656,94 @@ export interface ControlledDocument {
   approvedBy: string | null;
   approvedAt: string | null;
   createdAt: string;
+}
+
+// ============================================================
+// Matches: ComponentHistoryCardDTO.java (LLP back-to-birth card)
+// ============================================================
+export interface LlpUsageLog {
+  id: number;
+  eventType: 'BIRTH' | 'USAGE' | 'OVERHAUL';
+  hoursDelta: number;
+  cyclesDelta: number;
+  tsnAfter: number;
+  csnAfter: number;
+  tsoAfter: number;
+  csoAfter: number;
+  referenceDoc: string | null;
+  remarks: string | null;
+  recordedBy: string | null;
+  recordedAt: string;
+}
+
+export interface ComponentHistoryCard {
+  serialId: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  partRevision: string;
+  serialNumber: string;
+  batchNumber: string;
+  heatLotNumber: string | null;
+  poNumber: string | null;
+  grnNumber: string | null;
+  sourceProductionOrderRef: string | null;
+  status: string;
+  location: string | null;
+  lifeLimited: boolean;
+  lifeLimitHours: number | null;
+  lifeLimitCycles: number | null;
+  lifeLimitDays: number | null;
+  tsnHours: number;
+  csnCycles: number;
+  tsoHours: number;
+  csoCycles: number;
+  remainingHours: number | null;
+  remainingCycles: number | null;
+  remainingDays: number | null;
+  lifeExpired: boolean;
+  manufacturedAt: string | null;
+  lastOverhauledAt: string | null;
+  backToBirthRef: string | null;
+  installedOnRef: string | null;
+  issuedToOrderRef: string | null;
+  issuedAt: string | null;
+  logs: LlpUsageLog[];
+}
+
+// ============================================================
+// Matches: BatchOutTimeDTO.java (freezer out-time clock per batch)
+// ============================================================
+export interface OutTimeLogItem {
+  id: number;
+  actionType: 'RECEIPT_FROZEN' | 'CHECK_OUT' | 'CHECK_IN' | 'RETEST_EXTENSION';
+  minutesDelta: number;
+  totalAfterMinutes: number;
+  remainingAfterMinutes: number;
+  purposeOrRef: string | null;
+  remarks: string | null;
+  actorUsername: string | null;
+  recordedAt: string;
+}
+
+export interface BatchOutTime {
+  id: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  batchNumber: string;
+  outTimeState: 'IN_FREEZER' | 'THAWED_OUT' | 'EXPIRED_OUT_TIME';
+  lastCheckedOutAt: string | null;
+  accumulatedOutMinutes: number;
+  currentSessionMinutes: number;
+  totalOutMinutes: number;
+  maxOutTimeMinutes: number | null;
+  extendedOutMinutes: number;
+  effectiveLimitMinutes: number;
+  remainingOutMinutes: number;
+  outTimeExpired: boolean;
+  storageTempRange: string | null;
+  retestedBy: string | null;
+  retestCertRef: string | null;
+  logs: OutTimeLogItem[];
 }

@@ -23,4 +23,10 @@ public class StockBalanceDTO {
     private LocalDateTime expiryDate;
     private LocalDateTime manufacturedAt;
     private String poNumber; // null if this batch wasn't received against a PO
+    // Step 2D: Live Out-Time summary for this batch
+    private String outTimeState;
+    private Integer totalOutMinutes;
+    private Integer effectiveLimitMinutes;
+    private Integer remainingOutMinutes;
+    private boolean outTimeExpired;
 }

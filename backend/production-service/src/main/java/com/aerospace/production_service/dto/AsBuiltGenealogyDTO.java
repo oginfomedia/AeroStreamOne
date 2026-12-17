@@ -31,6 +31,7 @@ public class AsBuiltGenealogyDTO {
     private LocalDateTime completedAt;
     private List<SerializedUnitItem> serializedUnits;
     private List<ConsumedMaterialItem> consumedMaterials;
+    private List<GenealogyLinkItem> genealogyLinks;
     private List<OperationTraceItem> operations;
 
     @Data
@@ -52,9 +53,29 @@ public class AsBuiltGenealogyDTO {
         private String partNumber;
         private String batchNumber;
         private String materialIssueNumber;
+        private String serialNumbers;
+        private String heatLotNumber;
         private Integer quantityRequired;
         private Integer quantityConsumed;
         private Integer quantityWasted;
+    }
+
+    @Data
+    @Builder
+    public static class GenealogyLinkItem {
+        private Long id;
+        private String parentSerialNumber;
+        private Long childMaterialId;
+        private Long childPartId;
+        private String childPartNumber;
+        private String childPartName;
+        private String childSerialNumber;
+        private String childBatchNumber;
+        private String heatLotNumber;
+        private String materialIssueNumber;
+        private Integer quantityUsed;
+        private String linkedBy;
+        private LocalDateTime linkedAt;
     }
 
     @Data

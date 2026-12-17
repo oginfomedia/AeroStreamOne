@@ -40,6 +40,13 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     serialRequired: false,
     expiryTracking: false,
     qcRequired: true,
+    lifeLimited: false,
+    lifeLimitHours: '' as number | '',
+    lifeLimitCycles: '' as number | '',
+    lifeLimitDays: '' as number | '',
+    outTimeTracked: false,
+    maxOutTimeMinutes: '' as number | '',
+    storageTempRange: '',
     shelfLifeDays: 0,
     preferredSupplierId: '' as number | '',
     unitPrice: '' as number | '',
@@ -236,6 +243,13 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
         serialRequired: part.serialRequired,
         expiryTracking: part.expiryTracking,
         qcRequired: part.qcRequired,
+        lifeLimited: !!part.lifeLimited,
+        lifeLimitHours: part.lifeLimitHours ?? '',
+        lifeLimitCycles: part.lifeLimitCycles ?? '',
+        lifeLimitDays: part.lifeLimitDays ?? '',
+        outTimeTracked: !!part.outTimeTracked,
+        maxOutTimeMinutes: part.maxOutTimeMinutes ?? '',
+        storageTempRange: part.storageTempRange || '',
         shelfLifeDays: part.shelfLifeDays || 0,
         preferredSupplierId: part.preferredSupplierId || '',
         unitPrice: part.unitPrice || '',
@@ -263,6 +277,15 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     }
     if (formData.expiryTracking && !formData.shelfLifeDays) {
       toast.error('ITM-BR-003: Shelf life (days) is required when expiry tracking is enabled.');
+      return;
+    }
+    if (formData.lifeLimited
+        && !Number(formData.lifeLimitHours) && !Number(formData.lifeLimitCycles) && !Number(formData.lifeLimitDays)) {
+      toast.error('ITM-BR-007: Life-Limited Parts require at least one limit (Hours, Cycles, or Days > 0).');
+      return;
+    }
+    if (formData.outTimeTracked && !Number(formData.maxOutTimeMinutes)) {
+      toast.error('ITM-BR-008: Max Out-Time (minutes) > 0 is required when Out-Time Tracking is on.');
       return;
     }
     const reorder = Number(formData.reorderLevel || 0);
@@ -294,6 +317,13 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       expiryTracking: formData.expiryTracking,
       qcRequired: formData.qcRequired,
       shelfLifeDays: formData.shelfLifeDays || undefined,
+      lifeLimited: formData.lifeLimited,
+      lifeLimitHours: formData.lifeLimitHours || undefined,
+      lifeLimitCycles: formData.lifeLimitCycles || undefined,
+      lifeLimitDays: formData.lifeLimitDays || undefined,
+      outTimeTracked: formData.outTimeTracked,
+      maxOutTimeMinutes: formData.maxOutTimeMinutes || undefined,
+      storageTempRange: formData.storageTempRange.trim() || undefined,
       preferredSupplierId: formData.preferredSupplierId || undefined,
       unitPrice: formData.unitPrice || undefined,
       taxRatePercent: formData.taxRatePercent || undefined,
@@ -511,12 +541,12 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
           <div className="grid grid-cols-2 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-100">
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
               <input type="checkbox" checked={formData.batchRequired}
-                onChange={e => setFormData({ ...formData, batchRequired: e.target.checked, serialRequired: e.target.checked ? false : formData.serialRequired })} />
+                onChange={e => setFormData({ ...formData, batchRequired: e.target.checked, serialRequired: e.target.checked ? false : formData.serialRequired, lifeLimited: e.target.checked ? false : formData.lifeLimited })} />
               Batch Required
             </label>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
               <input type="checkbox" checked={formData.serialRequired}
-                onChange={e => setFormData({ ...formData, serialRequired: e.target.checked, batchRequired: e.target.checked ? false : formData.batchRequired })} />
+                onChange={e => setFormData({ ...formData, serialRequired: e.target.checked, batchRequired: e.target.checked ? false : formData.batchRequired, lifeLimited: e.target.checked ? formData.lifeLimited : false })} />
               Serial Required
             </label>
             <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
@@ -535,6 +565,59 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
                 <input type="number" value={formData.shelfLifeDays || ''} min={1} required placeholder="Shelf life (days)"
                   className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl outline-none focus:border-indigo-500 font-bold"
                   onChange={e => setFormData({ ...formData, shelfLifeDays: parseInt(e.target.value) || 0 })} />
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer col-span-2 pt-1 border-t border-slate-200">
+              <input type="checkbox" checked={formData.lifeLimited}
+                onChange={e => setFormData({
+                  ...formData,
+                  lifeLimited: e.target.checked,
+                  serialRequired: e.target.checked ? true : formData.serialRequired,
+                  batchRequired: e.target.checked ? false : formData.batchRequired,
+                })} />
+              Life-Limited Part (LLP — auto-enables Serial Tracking)
+            </label>
+            {formData.lifeLimited && (
+              <div className="col-span-2 grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Hours</label>
+                  <input type="number" min={0} step="0.5" placeholder="e.g. 5000" value={formData.lifeLimitHours}
+                    onChange={e => setFormData({ ...formData, lifeLimitHours: e.target.value ? Number(e.target.value) : '' })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Cycles</label>
+                  <input type="number" min={0} placeholder="e.g. 2500" value={formData.lifeLimitCycles}
+                    onChange={e => setFormData({ ...formData, lifeLimitCycles: e.target.value ? Number(e.target.value) : '' })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Days</label>
+                  <input type="number" min={0} placeholder="e.g. 1825" value={formData.lifeLimitDays}
+                    onChange={e => setFormData({ ...formData, lifeLimitDays: e.target.value ? Number(e.target.value) : '' })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer col-span-2 pt-1 border-t border-slate-200">
+              <input type="checkbox" checked={formData.outTimeTracked}
+                onChange={e => setFormData({ ...formData, outTimeTracked: e.target.checked })} />
+              Out-Time Tracked (Prepreg / Adhesive / Sealant Freezer Clock)
+            </label>
+            {formData.outTimeTracked && (
+              <div className="col-span-2 grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Max Out-Time (Minutes) *</label>
+                  <input type="number" min={1} required placeholder="e.g. 4320 (72h)" value={formData.maxOutTimeMinutes}
+                    onChange={e => setFormData({ ...formData, maxOutTimeMinutes: e.target.value ? Number(e.target.value) : '' })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Storage Temp Range</label>
+                  <input type="text" placeholder="e.g. -18°C to -10°C Freezer" value={formData.storageTempRange}
+                    onChange={e => setFormData({ ...formData, storageTempRange: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                </div>
               </div>
             )}
           </div>

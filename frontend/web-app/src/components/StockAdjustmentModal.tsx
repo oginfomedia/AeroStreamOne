@@ -3,6 +3,7 @@ import api from '../api/axios';
 import { X, SlidersHorizontal, ArrowDownToLine, ShieldCheck, Bookmark, ArrowLeftRight } from 'lucide-react';
 import { ApiResponse, Part, Location } from '../types/inventory';
 import toast from 'react-hot-toast';
+import { parseSerialInput } from '../utils/serialInput';
 
 interface Props {
   isOpen: boolean;
@@ -34,6 +35,8 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
     inspectionQty: 0,
     inwardRemarks: '',
     expiryDate: '',
+    heatLotNumber: '',
+    serialText: '',
   });
 
   // QA Decision fields
@@ -64,7 +67,8 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
   const handleClose = () => {
     setOperation('INWARD');
     setInwardData({ qty: 0, location: '', grnNumber: '', challanNumber: '',
-      supplierName: '', transportName: '', invoiceQty: 0, inspectionQty: 0, inwardRemarks: '', expiryDate: '' });
+      supplierName: '', transportName: '', invoiceQty: 0, inspectionQty: 0, inwardRemarks: '', expiryDate: '',
+      heatLotNumber: '', serialText: '' });
     setQaData({ batchNumber: part?.batchNumber || '', status: 'REJECTED', remarks: '' });
     setReserveData({ batchNumber: part?.batchNumber || '', qty: 0 });
     setTransferData({ batchNumber: part?.batchNumber || '', fromBin: part?.location || '', toBin: '', qty: 0 });
@@ -86,6 +90,15 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
     if (inwardData.transportName) params.append('transportName', inwardData.transportName);
     if (inwardData.inspectionQty > 0) params.append('inspectionQty', String(inwardData.inspectionQty));
     if (inwardData.expiryDate)    params.append('expiryDate', `${inwardData.expiryDate}T00:00:00`);
+    if (inwardData.heatLotNumber.trim()) params.append('heatLotNumber', inwardData.heatLotNumber.trim());
+    if (part.serialRequired) {
+      const serials = parseSerialInput(inwardData.serialText);
+      if (serials.length > 0 && serials.length !== inwardData.qty) {
+        toast.error(`Enter exactly ${inwardData.qty} serial number(s), or leave blank to auto-generate.`);
+        return;
+      }
+      serials.forEach(sn => params.append('serialNumbers', sn));
+    }
 
     try {
       await toast.promise(
@@ -334,6 +347,28 @@ export const StockAdjustmentModal = ({ isOpen, part, onClose, onSuccess }: Props
                     onChange={e => setInwardData({ ...inwardData, expiryDate: e.target.value })} />
                 </div>
               </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Heat / Lot Number (optional)</label>
+                <input type="text" placeholder="e.g. HEAT-6061-88A" value={inwardData.heatLotNumber}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-emerald-500 text-sm font-mono"
+                  onChange={e => setInwardData({ ...inwardData, heatLotNumber: e.target.value })} />
+              </div>
+
+              {part.serialRequired && (
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Serial Numbers (comma or newline separated)</label>
+                    <span className="text-[10px] font-bold text-slate-400">
+                      {parseSerialInput(inwardData.serialText).length} / {inwardData.qty || 0} (blank = auto-generate)
+                    </span>
+                  </div>
+                  <textarea rows={2} placeholder="e.g. SN-001, SN-002 (leave blank to auto-generate)"
+                    value={inwardData.serialText}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-emerald-500 text-xs font-mono"
+                    onChange={e => setInwardData({ ...inwardData, serialText: e.target.value })} />
+                </div>
+              )}
 
               <button type="submit" className="w-full bg-emerald-600 text-white py-3 rounded-xl font-bold hover:bg-emerald-700 transition-all active:scale-95">
                 Submit GRN &amp; Receive Stock

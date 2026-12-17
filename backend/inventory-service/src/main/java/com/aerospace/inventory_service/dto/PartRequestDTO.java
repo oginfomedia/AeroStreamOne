@@ -68,6 +68,18 @@ public class PartRequestDTO {
     private Boolean expiryTracking;
     private Integer shelfLifeDays;
     private Boolean qcRequired;
+    private Boolean lifeLimited;
+    @PositiveOrZero
+    private BigDecimal lifeLimitHours;
+    @PositiveOrZero
+    private Integer lifeLimitCycles;
+    @PositiveOrZero
+    private Integer lifeLimitDays;
+    private Boolean outTimeTracked;
+    @PositiveOrZero
+    private Integer maxOutTimeMinutes;
+    @Size(max = 100)
+    private String storageTempRange;
 
     // Soft reference to procurement-service's Supplier — used for auto-raising a
     // shortage PO when a Work Order needs more than what's currently APPROVED.

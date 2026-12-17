@@ -204,10 +204,15 @@ public class ProductionOrderController {
             @PathVariable Long materialId,
             @RequestParam int consumed,
             @RequestParam(defaultValue = "0") int wasted,
-            @RequestParam(required = false) String remarks) {
+            @RequestParam(required = false) String remarks,
+            @RequestParam(required = false) String batchNumber,
+            @RequestParam(required = false) String materialIssueNumber,
+            @RequestParam(required = false) String serialNumbers,
+            @RequestParam(required = false) String heatLotNumber) {
         return ResponseEntity.ok(new ApiResponse<>("MATERIAL_CONSUMED",
                 productionOrderService.consumeMaterial(
-                        orderId, materialId, consumed, wasted, remarks)));
+                        orderId, materialId, consumed, wasted, remarks,
+                        batchNumber, materialIssueNumber, serialNumbers, heatLotNumber)));
     }
 
     @Audited(action = "RETURN_MATERIAL", entityType = "ProductionOrder")
@@ -326,6 +331,23 @@ public class ProductionOrderController {
     @GetMapping("/serial/{serialNumber}/genealogy")
     public ResponseEntity<ApiResponse<AsBuiltGenealogyDTO>> getGenealogyBySerial(@PathVariable String serialNumber) {
         return ResponseEntity.ok(ApiResponse.success(productionOrderService.getGenealogyBySerial(serialNumber)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','MANAGER','ADMIN')")
+    @PostMapping("/{orderId}/serial-units/{serialNumber}/link-children")
+    public ResponseEntity<ApiResponse<AsBuiltGenealogyDTO>> linkChildSerials(
+            @PathVariable Long orderId,
+            @PathVariable String serialNumber,
+            @RequestBody SerialGenealogyLinkRequestDTO dto) {
+        return ResponseEntity.ok(ApiResponse.success(
+                productionOrderService.linkChildSerials(orderId, serialNumber, dto)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/serial/{serialNumber}/genealogy-tree")
+    public ResponseEntity<ApiResponse<GenealogyNodeDTO>> getGenealogyTree(@PathVariable String serialNumber) {
+        return ResponseEntity.ok(ApiResponse.success(
+                productionOrderService.getGenealogyTree(serialNumber)));
     }
 
     // Called by sales-service's ATP feature (SalesResourceClient), forwarding the

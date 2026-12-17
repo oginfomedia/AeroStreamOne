@@ -11,6 +11,8 @@ import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.common.rules.RuleEngine;
 import com.aerospace.inventory_service.service.LocationService;
 import com.aerospace.inventory_service.service.PartService;
+import com.aerospace.inventory_service.service.LlpPolicyHelper;
+import com.aerospace.inventory_service.service.OutTimeService;
 import com.aerospace.inventory_service.service.TransactionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.math.BigDecimal;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +46,9 @@ public class PartServiceImpl implements PartService {
     private final LocationService locationService;
     private final MaterialIssueRecordRepository materialIssueRecordRepository;
     private final RuleEngine ruleEngine;
+    private final StockSerialRepository serialRepository;
+    private final LlpUsageLogRepository llpUsageLogRepository;
+    private final OutTimeService outTimeService;
 
     // ── CREATE PART ──────────────────────────────────────────────────────────
     // Kafka: PART_CREATED → notification-service logs "New Part Registered"
@@ -56,11 +62,18 @@ public class PartServiceImpl implements PartService {
         }
         // New parts fall back to the entity defaults (batchRequired=true, others false) when unset
         validateItemMasterRules(
-                dto.getBatchRequired() != null ? dto.getBatchRequired() : true,
-                dto.getSerialRequired() != null ? dto.getSerialRequired() : false,
-                dto.getExpiryTracking() != null ? dto.getExpiryTracking() : false,
-                dto.getShelfLifeDays(),
-                dto.getMinStock(), dto.getReorderLevel(), dto.getMaxStock());
+             dto.getBatchRequired() != null ? dto.getBatchRequired() : true,
+             dto.getSerialRequired() != null ? dto.getSerialRequired() : false,
+             dto.getExpiryTracking() != null ? dto.getExpiryTracking() : false,
+             dto.getShelfLifeDays(),
+             dto.getLifeLimited() != null ? dto.getLifeLimited() : false,
+             dto.getLifeLimitHours(),
+             dto.getLifeLimitCycles(),
+             dto.getLifeLimitDays(),
+             dto.getOutTimeTracked() != null ? dto.getOutTimeTracked() : false,
+             dto.getMaxOutTimeMinutes(),
+             dto.getMinStock(), dto.getReorderLevel(), dto.getMaxStock()
+        );
         Part part = mapper.toEntity(dto);
         validateSerialEffectivity(part.getEffectivitySerialFrom(), part.getEffectivitySerialTo());
         Part saved = partRepository.save(part);
@@ -113,7 +126,8 @@ public class PartServiceImpl implements PartService {
                                     LocalDateTime manufacturedAt, LocalDateTime expiryDate,
                                     String ignoredManualGrnNumber, String challanNumber,
                                     String supplierName, String transportName,
-                                    Integer inspectionQty, String poNumber) {
+                                    Integer inspectionQty, String poNumber,
+                                    String heatLotNumber, List<String> serialNumbers) {
         Part part = partRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Part not found"));
 
@@ -159,6 +173,17 @@ public class PartServiceImpl implements PartService {
             balance.setPoNumber(poNumber);
         }
         balanceRepository.save(balance);
+        // Starts the batch's freezer clock (IN_FREEZER, 0 min exposed) for out-time-tracked parts.
+        outTimeService.initializeForBatch(part, batch);
+
+        List<String> assignedSerials = List.of();
+        if (part.isSerialRequired()) {
+            assignedSerials = createSerialsForReceipt(
+                    part, quantity, batch, systemGrnNumber, loc,
+                    poNumber, manufacturedAt, expiryDate,
+                    targetStatus == StockStatus.APPROVED ? SerialStatus.APPROVED : SerialStatus.PENDING_QA,
+                    heatLotNumber, serialNumbers);
+        }
 
         // Build GRN traceability remark (Step 1+2 of GRN flow)
         String grnRemark = buildGrnRemark(systemGrnNumber, challanNumber, supplierName, transportName,
@@ -200,6 +225,9 @@ public class PartServiceImpl implements PartService {
         response.setExpiryDate(expiryDate);
         response.setStatus(targetStatus.name());
         response.setGrnNumber(systemGrnNumber);
+        if (!assignedSerials.isEmpty()) {
+            response.setCreatedSerialNumbers(assignedSerials);
+        }
         return response;
     }
 
@@ -223,11 +251,12 @@ public class PartServiceImpl implements PartService {
             // spillover (e.g. a traceability requirement pinned to a specific batch).
             List<StockBalance> batchBalances = balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, batch, StockStatus.APPROVED);
             if(batchBalances.isEmpty()) {
-                throw new RuntimeException("No APPROVED stock for batch: "+ batch);
+                throw new IllegalStateException("No APPROVED stock for batch: "+ batch);
             }
             for (StockBalance bb : batchBalances) {
                 if (bb.getQuantity() != null && bb.getQuantity() > 0) {
                     assertNotExpired(bb);
+                    outTimeService.assertWithinOutTime(part, bb.getBatchNumber());
                 }
             }
             candidates = batchBalances;
@@ -237,7 +266,8 @@ public class PartServiceImpl implements PartService {
             candidates = balanceRepository.findAllBalancesByPart(id).stream()
                     .filter(b -> b.getStatus() == StockStatus.APPROVED
                             && b.getQuantity() != null && b.getQuantity() > 0
-                            && !isExpired(b))
+                            && !isExpired(b)
+                            && !outTimeService.isOutTimeExpired(part, b.getBatchNumber()))
                     .sorted(java.util.Comparator.comparing(StockBalance::getId))
                     .toList();
         }
@@ -246,7 +276,7 @@ public class PartServiceImpl implements PartService {
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0)
                 .sum();
         if (totalAvailable < quantity) {
-            throw new RuntimeException("Insufficient non-expired approved stock: requested " + quantity
+            throw new IllegalStateException("Insufficient non-expired approved stock: requested " + quantity
                     + ", available " + totalAvailable
                     + (batch != null && !batch.isBlank() ? " in batch " + batch : " across all non-expired APPROVED batches"));
         }
@@ -261,7 +291,8 @@ public class PartServiceImpl implements PartService {
         }
 
         IssueLoopResult result = deductAndBuildLines(id, allocations,
-                candidates.size() > 1 ? "FIFO — part of a " + quantity + "-unit issue" : "Material Issued");
+                candidates.size() > 1 ? "FIFO — part of a " + quantity + "-unit issue" : "Material Issued",
+                part.isSerialRequired(), null, woNumber != null && !woNumber.isBlank() ? woNumber : "Production");
 
         return finalizeIssuance(id, part, quantity, result, workOrderId, woNumber, lineItemId,
                 "Production", "System");
@@ -283,6 +314,8 @@ public class PartServiceImpl implements PartService {
         }
 
         List<java.util.Map.Entry<StockBalance, Integer>> allocations = new java.util.ArrayList<>();
+        Map<String, java.util.ArrayDeque<StockSerial>> explicitSerialsByBatch = new java.util.HashMap<>();
+        Set<Long> seenSerialIds = new java.util.HashSet<>();
         int totalQuantity = 0;
         for (BatchAllocationRequest alloc : requestedAllocations) {
             if (alloc.getQuantity() == null || alloc.getQuantity() <= 0) {
@@ -297,12 +330,13 @@ public class PartServiceImpl implements PartService {
                     .findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, alloc.getBatchNumber(), StockStatus.APPROVED);
 
             if(balances.isEmpty()){
-                throw new RuntimeException("No APPROVED stock for batch: "+ alloc.getBatchNumber());
+                throw new IllegalStateException("No APPROVED stock for batch: "+ alloc.getBatchNumber());
             }
 
             for (StockBalance b : balances) {
                 if (b.getQuantity() != null && b.getQuantity() > 0) {
                     assertNotExpired(b);
+                    outTimeService.assertWithinOutTime(part, b.getBatchNumber());
                 }
             }
 
@@ -310,8 +344,39 @@ public class PartServiceImpl implements PartService {
                     .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0)
                     .sum();
             if (availableForBatch < alloc.getQuantity()) {
-                throw new RuntimeException("Requested " + alloc.getQuantity() + " from batch "
+                throw new IllegalStateException("Requested " + alloc.getQuantity() + " from batch "
                         + alloc.getBatchNumber() + " but only " + availableForBatch + " is APPROVED and available.");
+            }
+
+            if (part.isSerialRequired()) {
+                List<String> reqSns = alloc.getSerialNumbers() != null
+                        ? alloc.getSerialNumbers().stream().filter(s -> s != null && !s.isBlank()).map(String::trim).toList()
+                        : List.of();
+                if (reqSns.size() != alloc.getQuantity()) {
+                    throw new IllegalArgumentException(
+                            "Part " + part.getSkuCode() + " is serial-tracked: select exactly "
+                            + alloc.getQuantity() + " serial number(s) from batch " + alloc.getBatchNumber() + ".");
+                }
+                java.util.ArrayDeque<StockSerial> batchQueue = explicitSerialsByBatch
+                        .computeIfAbsent(alloc.getBatchNumber(), k -> new java.util.ArrayDeque<>());
+                for (String sn : reqSns) {
+                    StockSerial ss = serialRepository.findByPartIdAndSerialNumberIgnoreCase(id, sn)
+                            .orElseThrow(() -> new IllegalArgumentException("Serial number not found: " + sn));
+                    if (!alloc.getBatchNumber().equals(ss.getBatchNumber())) {
+                        throw new IllegalArgumentException("Serial " + sn + " does not belong to batch " + alloc.getBatchNumber() + ".");
+                    }
+                    if (ss.getStatus() != SerialStatus.APPROVED) {
+                        throw new IllegalStateException("Serial " + sn + " is not APPROVED (current: " + ss.getStatus() + ").");
+                    }
+                    if (ss.getExpiryDate() != null && !ss.getExpiryDate().isAfter(LocalDateTime.now())) {
+                        throw new IllegalStateException("Serial " + sn + " is expired and cannot be issued.");
+                    }
+                    LlpPolicyHelper.assertLlpNotExpired(part, ss);
+                    if (!seenSerialIds.add(ss.getId())) {
+                        throw new IllegalArgumentException("Duplicate serial number selected: " + sn);
+                    }
+                    batchQueue.add(ss);
+                }
             }
 
             int remaining = alloc.getQuantity();
@@ -326,24 +391,38 @@ public class PartServiceImpl implements PartService {
             totalQuantity += alloc.getQuantity();
         }
 
-        IssueLoopResult result = deductAndBuildLines(id, allocations, "Manual multi-batch allocation");
+        String resolvedIssuedTo = issuedTo != null && !issuedTo.isBlank() ? issuedTo : "Production";
+        String orderRef = woNumber != null && !woNumber.isBlank() ? woNumber : resolvedIssuedTo;
+        IssueLoopResult result = deductAndBuildLines(id, allocations, "Manual multi-batch allocation",
+                part.isSerialRequired(), explicitSerialsByBatch, orderRef);
 
         return finalizeIssuance(id, part, totalQuantity, result, workOrderId, woNumber, lineItemId,
-                issuedTo != null && !issuedTo.isBlank() ? issuedTo : "Production",
+                resolvedIssuedTo,
                 issuedBy != null && !issuedBy.isBlank() ? issuedBy : "System");
     }
 
     // Shared by both issuance paths: deducts each (balance, amount) pair, logs a
     // PRODUCTION_ISSUE transaction per batch touched, and builds the structured
     // MaterialIssueRecordLine rows for the printable receipt.
-    private record IssueLoopResult(String batchSummary, String lastLocation, List<MaterialIssueRecordLine> issueLines) {}
+    private record IssueLoopResult(String batchSummary, String lastLocation,
+                                   List<MaterialIssueRecordLine> issueLines,
+                                   List<StockSerial> issuedSerials,
+                                   String serialNumbersSummary,
+                                   String heatLotSummary) {}
 
     private IssueLoopResult deductAndBuildLines(Long partId, List<java.util.Map.Entry<StockBalance, Integer>> allocations,
-                                                 String multiBatchTransactionLabel) {
+                                                 String multiBatchTransactionLabel, boolean serialRequired,
+                                                 Map<String, java.util.ArrayDeque<StockSerial>> explicitSerialsByBatch,
+                                                 String orderRef) {
         StringBuilder batchSummary = new StringBuilder();
         String lastLocation = null;
         List<MaterialIssueRecordLine> issueLines = new java.util.ArrayList<>();
+        List<StockSerial> issuedSerials = new java.util.ArrayList<>();
+        java.util.LinkedHashSet<String> allSerialNames = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> allHeatLots = new java.util.LinkedHashSet<>();
         boolean multiBatch = allocations.size() > 1;
+        // LLP Hard Stop: needed so FIFO auto-pick skips life-expired serials and explicit picks are re-checked.
+        Part partForLlp = partRepository.findById(partId).orElse(null);
 
         for (java.util.Map.Entry<StockBalance, Integer> alloc : allocations) {
             StockBalance unlocked = alloc.getKey();
@@ -356,15 +435,64 @@ public class PartServiceImpl implements PartService {
             StockBalance b = balanceRepository.lockById(unlocked.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found: " + unlocked.getId()));
             assertNotExpired(b);
+            outTimeService.assertWithinOutTime(partForLlp, b.getBatchNumber());
             int available = b.getQuantity() != null ? b.getQuantity() : 0;
             if (available < take) {
-                throw new RuntimeException("Concurrent stock change detected: batch " + b.getBatchNumber()
+                throw new IllegalStateException("Concurrent stock change detected: batch " + b.getBatchNumber()
                         + " now has only " + available + " available (needed " + take + ").");
             }
 
             b.setQuantity(available - take);
             balanceRepository.save(b);
             lastLocation = b.getLocation();
+
+            List<String> serialsForLine = List.of();
+            java.util.LinkedHashSet<String> heatLotsForLine = new java.util.LinkedHashSet<>();
+            if (serialRequired) {
+                List<StockSerial> taken = new java.util.ArrayList<>();
+                java.util.ArrayDeque<StockSerial> queue = explicitSerialsByBatch != null
+                        ? explicitSerialsByBatch.get(b.getBatchNumber())
+                        : null;
+                if (queue != null && !queue.isEmpty()) {
+                    for (int i = 0; i < take && !queue.isEmpty(); i++) {
+                        taken.add(queue.pollFirst());
+                    }
+                } else {
+                    List<StockSerial> candidates = serialRepository
+                            .findByPartIdAndBatchNumberAndStatusOrderByIdAsc(partId, b.getBatchNumber(), SerialStatus.APPROVED)
+                            .stream()
+                            .filter(s -> b.getLocation() == null || java.util.Objects.equals(s.getLocation(), b.getLocation()))
+                            .filter(s -> !LlpPolicyHelper.isLifeExpired(partForLlp, s))
+                            .toList();
+                    if (candidates.size() < take) {
+                        candidates = serialRepository.findByPartIdAndBatchNumberAndStatusOrderByIdAsc(
+                                partId, b.getBatchNumber(), SerialStatus.APPROVED)
+                                .stream()
+                                .filter(s -> !LlpPolicyHelper.isLifeExpired(partForLlp, s))
+                                .toList();
+                    }
+                    taken.addAll(candidates.stream().limit(take).toList());
+                }
+                if (taken.size() != take) {
+                    throw new IllegalStateException("Insufficient APPROVED serial numbers in batch "
+                            + b.getBatchNumber() + " (needed " + take + ", found " + taken.size() + ").");
+                }
+                LocalDateTime now = LocalDateTime.now();
+                for (StockSerial ss : taken) {
+                    LlpPolicyHelper.assertLlpNotExpired(partForLlp, ss);
+                    ss.setStatus(SerialStatus.ISSUED);
+                    ss.setIssuedAt(now);
+                    ss.setIssuedToOrderRef(orderRef);
+                    if (ss.getHeatLotNumber() != null && !ss.getHeatLotNumber().isBlank()) {
+                        heatLotsForLine.add(ss.getHeatLotNumber().trim());
+                    }
+                }
+                serialRepository.saveAll(taken);
+                issuedSerials.addAll(taken);
+                serialsForLine = taken.stream().map(StockSerial::getSerialNumber).toList();
+                allSerialNames.addAll(serialsForLine);
+                allHeatLots.addAll(heatLotsForLine);
+            }
 
             transactionService.logTransaction(partId, b.getBatchNumber(), "PRODUCTION_ISSUE", -take, null,
                     multiBatch ? "Material Issued (" + multiBatchTransactionLabel + ")" : "Material Issued");
@@ -378,9 +506,17 @@ public class PartServiceImpl implements PartService {
                     .location(b.getLocation())
                     .manufacturedAt(b.getManufacturedAt())
                     .expiryDate(b.getExpiryDate())
+                    .serialNumbers(serialsForLine.isEmpty() ? null : String.join(", ", serialsForLine))
+                    .heatLotNumber(heatLotsForLine.isEmpty() ? null : String.join(", ", heatLotsForLine))
                     .build());
         }
-        return new IssueLoopResult(batchSummary.toString(), lastLocation, issueLines);
+        return new IssueLoopResult(
+                batchSummary.toString(),
+                lastLocation,
+                issueLines,
+                issuedSerials,
+                allSerialNames.isEmpty() ? null : String.join(", ", allSerialNames),
+                allHeatLots.isEmpty() ? null : String.join(", ", allHeatLots));
     }
 
     // Shared tail: persist the MaterialIssueRecord, publish MaterialIssuedEvent +
@@ -405,6 +541,11 @@ public class PartServiceImpl implements PartService {
         issueRecord.setLines(result.issueLines());
         final MaterialIssueRecord savedIssueRecord = materialIssueRecordRepository.save(issueRecord);
 
+        if (result.issuedSerials() != null && !result.issuedSerials().isEmpty()) {
+            result.issuedSerials().forEach(s -> s.setIssueRecordId(savedIssueRecord.getId()));
+            serialRepository.saveAll(result.issuedSerials());
+        }
+
         // Total remaining APPROVED stock across ALL batches for this part — low-stock
         // and the reported "on hand" quantity must reflect the whole part, not just
         // whichever single batch happened to be touched last.
@@ -428,6 +569,8 @@ public class PartServiceImpl implements PartService {
                     .issuedTo(issuedTo)
                     .issuedBy(issuedBy)
                     .location(result.lastLocation() != null ? result.lastLocation() : "")
+                    .serialNumbersSummary(result.serialNumbersSummary())
+                    .heatLotSummary(result.heatLotSummary())
                     .build()
             );
         } catch (Exception ex) {
@@ -510,6 +653,17 @@ public class PartServiceImpl implements PartService {
                 moveToStatus(id, batch, StockStatus.REJECTED, r, row.getLocation(),
                         row.getManufacturedAt(), row.getExpiryDate(), rowPo);
             }
+        }
+
+        if (part.isSerialRequired()) {
+            List<StockSerial> pendingSerials = serialRepository
+                    .findByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, batch, SerialStatus.PENDING_QA);
+            int idx = 0;
+            for (StockSerial ss : pendingSerials) {
+                ss.setStatus(idx < approved ? SerialStatus.APPROVED : SerialStatus.REJECTED);
+                idx++;
+            }
+            serialRepository.saveAll(pendingSerials);
         }
 
         String ncrNumber = null;
@@ -634,7 +788,7 @@ public class PartServiceImpl implements PartService {
             throw new IllegalArgumentException("RMA reference is required for a customer return.");
         }
         PartResponseDTO result = addStock(id, quantity, null, location, null, null,
-                null, rmaRef.trim(), null, null, null, null);
+                null, rmaRef.trim(), null, null, null, null, null, null);
         balanceRepository.findAllByPartIdAndBatchNumberAndStatusOrderByIdAsc(id, result.getBatchNumber(), StockStatus.PENDING_QA)
                 .forEach(b -> {
                     b.setCustomerReturnRef(rmaRef.trim());
@@ -716,11 +870,19 @@ public class PartServiceImpl implements PartService {
         boolean effSerialRequired = dto.getSerialRequired() != null ? dto.getSerialRequired() : part.isSerialRequired();
         boolean effExpiryTracking = dto.getExpiryTracking() != null ? dto.getExpiryTracking() : part.isExpiryTracking();
         Integer effShelfLifeDays = dto.getShelfLifeDays() != null ? dto.getShelfLifeDays() : part.getShelfLifeDays();
+        boolean effLifeLimited = dto.getLifeLimited() != null ? dto.getLifeLimited() : part.isLifeLimited();
+        BigDecimal effLifeHours = dto.getLifeLimitHours() != null ? dto.getLifeLimitHours() : part.getLifeLimitHours();
+        Integer effLifeCycles = dto.getLifeLimitCycles() != null ? dto.getLifeLimitCycles() : part.getLifeLimitCycles();
+        Integer effLifeDays = dto.getLifeLimitDays() != null ? dto.getLifeLimitDays() : part.getLifeLimitDays();
+        boolean effOutTimeTracked = dto.getOutTimeTracked() != null ? dto.getOutTimeTracked() : part.isOutTimeTracked();
+        Integer effMaxOutMinutes = dto.getMaxOutTimeMinutes() != null ? dto.getMaxOutTimeMinutes() : part.getMaxOutTimeMinutes();
         Integer effMinStock = dto.getMinStock() != null ? dto.getMinStock() : part.getMinStock();
         Integer effReorderLevel = dto.getReorderLevel() != null ? dto.getReorderLevel() : part.getReorderLevel();
         Integer effMaxStock = dto.getMaxStock() != null ? dto.getMaxStock() : part.getMaxStock();
         validateItemMasterRules(effBatchRequired, effSerialRequired, effExpiryTracking,
-                effShelfLifeDays, effMinStock, effReorderLevel, effMaxStock);
+                effShelfLifeDays, effLifeLimited, effLifeHours, effLifeCycles, effLifeDays,
+                effOutTimeTracked, effMaxOutMinutes,
+                effMinStock, effReorderLevel, effMaxStock);
 
         part.setName(dto.getName());
         part.setPartType(dto.getPartType());
@@ -737,6 +899,13 @@ public class PartServiceImpl implements PartService {
         if (dto.getSerialRequired() != null) part.setSerialRequired(dto.getSerialRequired());
         if (dto.getExpiryTracking() != null) part.setExpiryTracking(dto.getExpiryTracking());
         if (dto.getQcRequired() != null) part.setQcRequired(dto.getQcRequired());
+        if (dto.getLifeLimited() != null) part.setLifeLimited(dto.getLifeLimited());
+        if (dto.getLifeLimitHours() != null) part.setLifeLimitHours(dto.getLifeLimitHours());
+        if (dto.getLifeLimitCycles() != null) part.setLifeLimitCycles(dto.getLifeLimitCycles());
+        if (dto.getLifeLimitDays() != null) part.setLifeLimitDays(dto.getLifeLimitDays());
+        if (dto.getOutTimeTracked() != null) part.setOutTimeTracked(dto.getOutTimeTracked());
+        if (dto.getMaxOutTimeMinutes() != null) part.setMaxOutTimeMinutes(dto.getMaxOutTimeMinutes());
+        if (dto.getStorageTempRange() != null) part.setStorageTempRange(blankToNull(dto.getStorageTempRange()));
         if (dto.getProcurementType() != null && !dto.getProcurementType().isBlank()) {
             part.setProcurementType(ProcurementType.parse(dto.getProcurementType()));
         }
@@ -795,10 +964,22 @@ public class PartServiceImpl implements PartService {
         int totalApproved = approvedBalances.stream()
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0).sum();
         if (approvedBalances.isEmpty()) {
-            throw new RuntimeException("Approved stock not found");
+            throw new IllegalStateException("Approved stock not found");
         }
         if (totalApproved < quantity)
-            throw new RuntimeException("Insufficient stock to reserve");
+            throw new IllegalStateException("Insufficient stock to reserve");
+        if (part.isSerialRequired() && part.isLifeLimited()) {
+            long validCount = serialRepository.findByPartIdAndBatchNumberAndStatusOrderByIdAsc(partId, batch, SerialStatus.APPROVED)
+                    .stream()
+                    .filter(s -> !LlpPolicyHelper.isLifeExpired(part, s))
+                    .count();
+            if (validCount < quantity) {
+                throw new IllegalStateException("LLP Hard Stop: Batch " + batch + " has only " + validCount
+                        + " non-life-expired serial(s) available (requested " + quantity + ").");
+            }
+        }
+        // Out-Time Hard Stop applies to every out-time-tracked part, not only LLPs.
+        outTimeService.assertWithinOutTime(part, batch);
 
         int remaining = quantity;
         for (StockBalance unlocked : approvedBalances) {
@@ -816,7 +997,7 @@ public class PartServiceImpl implements PartService {
             remaining -= take;
         }
         if (remaining > 0) {
-            throw new RuntimeException("Insufficient stock to reserve — concurrent update reduced "
+            throw new IllegalStateException("Insufficient stock to reserve — concurrent update reduced "
                     + "available quantity for batch " + batch);
         }
 
@@ -863,10 +1044,10 @@ public class PartServiceImpl implements PartService {
         int totalReserved = reservedBalances.stream()
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0).sum();
         if (reservedBalances.isEmpty()) {
-            throw new RuntimeException("Reserved stock not found for batch:" + batch);
+            throw new IllegalStateException("Reserved stock not found for batch:" + batch);
         }
         if(totalReserved < quantity) {
-            throw new RuntimeException("Cannot release " + quantity + " units - only" +  totalReserved + " cirrently RESERVED for batch " + batch);
+            throw new IllegalStateException("Cannot release " + quantity + " units - only" +  totalReserved + " cirrently RESERVED for batch " + batch);
         }
 
         int remaining = quantity;
@@ -889,7 +1070,7 @@ public class PartServiceImpl implements PartService {
                     b.getManufacturedAt(), b.getExpiryDate(), b.getPoNumber());
         }
         if (remaining > 0) {
-            throw new RuntimeException("Cannot release " + quantity + " units - concurrent update reduced "
+            throw new IllegalStateException("Cannot release " + quantity + " units - concurrent update reduced "
                     + "RESERVED quantity for batch " + batch);
         }
 
@@ -911,10 +1092,10 @@ public class PartServiceImpl implements PartService {
         int totalReserved = reservedBalances.stream()
                 .mapToInt(b -> b.getQuantity() != null ? b.getQuantity() : 0).sum();
         if (reservedBalances.isEmpty()) {
-            throw new RuntimeException("Reserved stock not found for batch: " + batch);
+            throw new IllegalStateException("Reserved stock not found for batch: " + batch);
         }
         if (totalReserved < quantity) {
-            throw new RuntimeException("Cannot ship " + quantity + " units - only " + totalReserved
+            throw new IllegalStateException("Cannot ship " + quantity + " units - only " + totalReserved
                     + " currently RESERVED for batch " + batch);
         }
 
@@ -933,7 +1114,7 @@ public class PartServiceImpl implements PartService {
             remaining -= take;
         }
         if (remaining > 0) {
-            throw new RuntimeException("Cannot ship " + quantity + " units - concurrent update reduced "
+            throw new IllegalStateException("Cannot ship " + quantity + " units - concurrent update reduced "
                     + "RESERVED quantity for batch " + batch);
         }
 
@@ -960,7 +1141,7 @@ public class PartServiceImpl implements PartService {
         }
 
         return addStock(id, (int) (inputQty * factor), batch, loc, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     @Override
@@ -981,7 +1162,7 @@ public class PartServiceImpl implements PartService {
         StockBalance source = balanceRepository.lockById(sourceUnlocked.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found: " + sourceUnlocked.getId()));
 
-        if (source.getQuantity() < qty) throw new RuntimeException("Not enough stock in source bin");
+        if (source.getQuantity() < qty) throw new IllegalStateException("Not enough stock in source bin");
 
         source.setQuantity(source.getQuantity() - qty);
         if(source.getQuantity() == 0) {
@@ -1014,6 +1195,17 @@ public class PartServiceImpl implements PartService {
         if (target.getCustomerReturnRef() == null) target.setCustomerReturnRef(source.getCustomerReturnRef());
         if (target.getSourceProductionOrderRef() == null) target.setSourceProductionOrderRef(source.getSourceProductionOrderRef());
         balanceRepository.save(target);
+
+        if (source.getStatus() != null) {
+            SerialStatus serialStatus = SerialStatus.valueOf(source.getStatus().name());
+            List<StockSerial> binSerials = serialRepository
+                    .findByPartIdAndBatchNumberAndLocationAndStatusOrderByIdAsc(id, batch, fromBin, serialStatus);
+            if (!binSerials.isEmpty()) {
+                List<StockSerial> moved = binSerials.subList(0, Math.min(qty, binSerials.size()));
+                moved.forEach(s -> s.setLocation(toBin));
+                serialRepository.saveAll(moved);
+            }
+        }
 
         // Net quantity for this batch is unchanged — same bin-to-bin caveat as
         // STOCK_RESERVATION above. Log 0 so the ledger's running balance stays accurate.
@@ -1077,8 +1269,12 @@ public class PartServiceImpl implements PartService {
      * ITM-BR-003: expiry tracking requires a shelf life.
      * ITM-BR-006: minStock <= reorderLevel <= maxStock when all three are set.
      */
+
     private void validateItemMasterRules(boolean batchRequired, boolean serialRequired,
                                           boolean expiryTracking, Integer shelfLifeDays,
+                                          boolean lifeLimited, BigDecimal lifeLimitHours,
+                                          Integer lifeLimitCycles, Integer lifeLimitDays,
+                                          boolean outTimeTracked, Integer maxOutTimeMinutes,
                                           Integer minStock, Integer reorderLevel, Integer maxStock) {
         if (batchRequired && serialRequired) {
             throw new IllegalArgumentException(
@@ -1087,6 +1283,23 @@ public class PartServiceImpl implements PartService {
         if (expiryTracking && shelfLifeDays == null) {
             throw new IllegalArgumentException(
                     "ITM-BR-003: Expiry tracking requires a shelf life (days) to be set.");
+        }
+        if (lifeLimited) {
+            if (!serialRequired) {
+                throw new IllegalArgumentException(
+                        "ITM-BR-007: Life-Limited Parts must have Serial Required enabled.");
+            }
+            boolean hasLimit = (lifeLimitHours != null && lifeLimitHours.compareTo(BigDecimal.ZERO) > 0)
+                    || (lifeLimitCycles != null && lifeLimitCycles > 0)
+                    || (lifeLimitDays != null && lifeLimitDays > 0);
+            if (!hasLimit) {
+                throw new IllegalArgumentException(
+                        "ITM-BR-007: Life-Limited Parts require at least one limit (Hours, Cycles, or Days > 0).");
+            }
+        }
+        if (outTimeTracked && (maxOutTimeMinutes == null || maxOutTimeMinutes <= 0)) {
+            throw new IllegalArgumentException(
+                    "ITM-BR-008: Out-Time tracking requires Max Out-Time (minutes) > 0.");
         }
         if (minStock != null && reorderLevel != null && minStock > reorderLevel) {
             throw new IllegalArgumentException(
@@ -1102,22 +1315,26 @@ public class PartServiceImpl implements PartService {
         PartResponseDTO dto = mapper.toDTO(part);
 
         List<StockBalance> balances = balanceRepository.findAllBalancesByPart(part.getId());
+        Map<String, BatchOutTimeDTO> outTimeByBatch = outTimeService.getSnapshotMapForPart(part);
 
-        // Authoritative per-batch breakdown — a part can be APPROVED and PENDING_QA
-        // (and RESERVED, and REJECTED) at once, across different batches. Consumers
-        // that care about a specific bucket (e.g. the QA queue) must read this list;
-        // the top-level fields below are only ever an APPROVED-stock summary and
-        // cannot represent more than one status at a time.
         dto.setBalances(balances.stream()
-                .map(b -> StockBalanceDTO.builder()
-                        .batchNumber(b.getBatchNumber())
-                        .status(b.getStatus().name())
-                        .quantity(b.getQuantity())
-                        .location(b.getLocation())
-                        .expiryDate(b.getExpiryDate())
-                        .manufacturedAt(b.getManufacturedAt())
-                        .poNumber(b.getPoNumber())
-                        .build())
+                .map(b -> {
+                    BatchOutTimeDTO ot = outTimeByBatch.get(b.getBatchNumber());
+                    return StockBalanceDTO.builder()
+                            .batchNumber(b.getBatchNumber())
+                            .status(b.getStatus().name())
+                            .quantity(b.getQuantity())
+                            .location(b.getLocation())
+                            .expiryDate(b.getExpiryDate())
+                            .manufacturedAt(b.getManufacturedAt())
+                            .poNumber(b.getPoNumber())
+                            .outTimeState(ot != null ? ot.getOutTimeState() : null)
+                            .totalOutMinutes(ot != null ? ot.getTotalOutMinutes() : null)
+                            .effectiveLimitMinutes(ot != null ? ot.getEffectiveLimitMinutes() : null)
+                            .remainingOutMinutes(ot != null ? ot.getRemainingOutMinutes() : null)
+                            .outTimeExpired(ot != null && ot.isOutTimeExpired())
+                            .build();
+                })
                 .toList());
 
         // Surfaced separately from the APPROVED-only summary above so callers (e.g.
@@ -1246,5 +1463,78 @@ public class PartServiceImpl implements PartService {
                     + " expired on " + b.getExpiryDate().toLocalDate()
                     + " and cannot be issued or reserved.");
         }
+    }
+
+    private List<String> createSerialsForReceipt(Part part, int quantity, String batch, String grnNumber,
+                                                 String loc, String poNumber, LocalDateTime manufacturedAt,
+                                                 LocalDateTime expiryDate, SerialStatus serialStatus,
+                                                 String heatLotNumber, List<String> requestedSerials) {
+        List<String> cleaned = new java.util.ArrayList<>();
+        if (requestedSerials != null) {
+            for (String s : requestedSerials) {
+                if (s != null && !s.isBlank()) cleaned.add(s.trim());
+            }
+        }
+        if (!cleaned.isEmpty() && cleaned.size() != quantity) {
+            throw new IllegalArgumentException(
+                    "Serial-tracked part '" + part.getSkuCode() + "' requires exactly " + quantity
+                    + " unique serial number(s), but received " + cleaned.size() + ".");
+        }
+        if (cleaned.isEmpty()) {
+            for (int i = 0; i < quantity; i++) {
+                cleaned.add(documentSequenceService.generate("SN"));
+            }
+        }
+
+        Set<String> seen = new java.util.HashSet<>();
+        List<StockSerial> toSave = new java.util.ArrayList<>();
+        String normalizedHeat = heatLotNumber != null && !heatLotNumber.isBlank() ? heatLotNumber.trim() : null;
+        String normalizedPo = poNumber != null && !poNumber.isBlank() ? poNumber : null;
+        for (String sn : cleaned) {
+            if (!seen.add(sn.toUpperCase())) {
+                throw new IllegalArgumentException("Duplicate serial number in receipt: " + sn);
+            }
+            if (serialRepository.existsByPartIdAndSerialNumberIgnoreCase(part.getId(), sn)) {
+                throw new IllegalArgumentException(
+                        "Serial number '" + sn + "' already exists for part " + part.getSkuCode() + ".");
+            }
+            toSave.add(StockSerial.builder()
+                    .partId(part.getId())
+                    .serialNumber(sn)
+                    .batchNumber(batch)
+                    .heatLotNumber(normalizedHeat)
+                    .status(serialStatus)
+                    .location(loc)
+                    .poNumber(normalizedPo)
+                    .grnNumber(grnNumber)
+                    .manufacturedAt(manufacturedAt)
+                    .expiryDate(expiryDate)
+                    .build());
+        }
+        for (StockSerial s : toSave) {
+            LlpPolicyHelper.assertLlpNotExpired(part, s);
+        }
+        List<StockSerial> savedSerials = serialRepository.saveAll(toSave);
+        if (part.isLifeLimited()) {
+            List<LlpUsageLog> birthLogs = savedSerials.stream()
+                    .map(s -> LlpUsageLog.builder()
+                            .stockSerialId(s.getId())
+                            .partId(part.getId())
+                            .serialNumber(s.getSerialNumber())
+                            .eventType(LlpEventType.BIRTH)
+                            .hoursDelta(BigDecimal.ZERO)
+                            .cyclesDelta(0)
+                            .tsnAfter(BigDecimal.ZERO)
+                            .csnAfter(0)
+                            .tsoAfter(BigDecimal.ZERO)
+                            .csoAfter(0)
+                            .referenceDoc(grnNumber + (normalizedPo != null ? " / " + normalizedPo : ""))
+                            .remarks("Received into stock (Back-to-birth record created)")
+                            .recordedBy("system")
+                            .build())
+                    .toList();
+            llpUsageLogRepository.saveAll(birthLogs);
+        }
+        return cleaned;
     }
 }

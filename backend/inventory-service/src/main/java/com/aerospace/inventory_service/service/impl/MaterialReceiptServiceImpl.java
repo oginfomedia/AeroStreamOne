@@ -115,6 +115,17 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
                     problems.add(item.getSkuCode() + " would already be expired (" + expiry.toLocalDate() + ").");
                 }
             }
+            if (part.isSerialRequired() && request.getSerialNumbersBySku() != null) {
+                java.util.List<String> raw = request.getSerialNumbersBySku().get(item.getSkuCode());
+                if (raw != null) {
+                    java.util.List<String> cleaned = raw.stream()
+                            .filter(s -> s != null && !s.isBlank()).map(String::trim).toList();
+                    if (!cleaned.isEmpty() && cleaned.size() != item.getQuantity()) {
+                        problems.add(item.getSkuCode() + " is serial-tracked — provide exactly "
+                                + item.getQuantity() + " serial number(s), or leave blank to auto-generate.");
+                    }
+                }
+            }
         }
         if (!problems.isEmpty()) {
             throw new IllegalArgumentException("ITM-BR-003: " + String.join(" ", problems));
@@ -122,6 +133,9 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
 
         for (MaterialReceiptItem item : receipt.getItems()) {
             Part part = parts.get(item);
+            java.util.List<String> lineSerials = request.getSerialNumbersBySku() != null
+                    ? request.getSerialNumbersBySku().get(item.getSkuCode())
+                    : null;
 
             PartResponseDTO result = partService.addStock(
                     part.getId(),
@@ -135,7 +149,9 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
                     receipt.getSupplierName(),
                     receipt.getTransportName(),
                     request.getInspectionQty(),
-                    receipt.getPoNumber()
+                    receipt.getPoNumber(),
+                    request.getHeatLotNumber(),
+                    lineSerials
             );
             item.setGrnNumber(result.getGrnNumber());
             item.setBatchNumber(result.getBatchNumber());
@@ -143,6 +159,10 @@ public class MaterialReceiptServiceImpl implements MaterialReceiptService {
             item.setManufacturedAt(request.getManufacturedAt());
             item.setExpiryDate(result.getExpiryDate());
             item.setInspectionQty(request.getInspectionQty());
+            item.setHeatLotNumber(request.getHeatLotNumber());
+            if (result.getCreatedSerialNumbers() != null && !result.getCreatedSerialNumbers().isEmpty()) {
+                item.setSerialNumbers(String.join(", ", result.getCreatedSerialNumbers()));
+            }
 
             // Only traceable to a PO when this receipt was raised against one (manual/ad-hoc
             // stock intake leaves poNumber blank) — nothing for procurement-service to update otherwise.

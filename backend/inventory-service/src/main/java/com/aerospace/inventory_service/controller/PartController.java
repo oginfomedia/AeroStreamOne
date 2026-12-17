@@ -112,9 +112,12 @@ public class PartController {
             @RequestParam(required = false) String supplierName,
             @RequestParam(required = false) String transportName,
             @RequestParam(required = false) Integer inspectionQty,
-            @RequestParam(required = false) String poNumber) {
+            @RequestParam(required = false) String poNumber,
+            @RequestParam(required = false) String heatLotNumber,
+            @RequestParam(required = false) List<String> serialNumbers) {
         PartResponseDTO result = partService.addStock(id, qty, batchNumber, location, manufacturedAt, expiryDate,
-                grnNumber, challanNumber, supplierName, transportName, inspectionQty, poNumber);
+                grnNumber, challanNumber, supplierName, transportName, inspectionQty, poNumber,
+                heatLotNumber, serialNumbers);
         return ResponseEntity.ok(new ApiResponse<>(
                 "STOCK_RECEIVED_" + result.getStatus(), result));
     }

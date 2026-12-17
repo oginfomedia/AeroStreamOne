@@ -1,6 +1,7 @@
 package com.aerospace.production_service.dto;
 
 import com.aerospace.production_service.entity.ProductionMaterial.MaterialStatus;
+
 import lombok.*;
 
 @Data
@@ -17,6 +18,8 @@ public class ProductionMaterialDTO {
     private String partNumber;
     private String batchNumber;
     private String materialIssueNumber; // inventory-service Material Issue Record no.
+    private String serialNumbers;
+    private String heatLotNumber;
 
     private Integer quantityRequired;
     private Integer quantityConsumed;

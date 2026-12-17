@@ -35,4 +35,9 @@ public class MaterialReceiptItem {
     private LocalDateTime expiryDate;
     private LocalDateTime manufacturedAt;
     private Integer inspectionQty;
+    @Column(length = 100)
+    private String heatLotNumber;
+
+    @Column(length = 2000)
+    private String serialNumbers; // comma-separated snapshot for GRN display
 }

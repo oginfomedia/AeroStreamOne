@@ -39,6 +39,8 @@ public class MaterialReceiptMapper {
                 .expiryDate(item.getExpiryDate())
                 .manufacturedAt(item.getManufacturedAt())
                 .inspectionQty(item.getInspectionQty())
+                .heatLotNumber(item.getHeatLotNumber())
+                .serialNumbers(item.getSerialNumbers())
                 .build();
     }
 }

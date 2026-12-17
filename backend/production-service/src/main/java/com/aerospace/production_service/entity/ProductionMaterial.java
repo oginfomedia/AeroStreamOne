@@ -33,6 +33,12 @@ public class ProductionMaterial {
     // against — links the consumed batch back to its stores issue document (genealogy).
     private String materialIssueNumber;
 
+    @Column(length = 2000)
+    private String serialNumbers;
+
+    @Column(length = 255)
+    private String heatLotNumber;
+
     @Column(nullable = false)
     private Integer quantityRequired;
 

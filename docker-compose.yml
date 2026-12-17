@@ -183,8 +183,11 @@ services:
   order-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: order-service}}
+    # 96m Metaspace was too small: http-nio-8084-Acceptor crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/workorder_db
     ports:
       - "8084:8084"

@@ -49,6 +49,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     private final RoutingOperationRepository routingOperationRepository;
     private final ShopFloorNcrRepository shopFloorNcrRepository;
     private final SerializedUnitRepository serializedUnitRepository;
+    private final SerialGenealogyLinkRepository genealogyLinkRepository;
     private final ProductionOrderMapper mapper;
     private final ShopFloorNcrMapper ncrMapper;
     private final ProductionProducer producer;
@@ -523,7 +524,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         order.setClosureNotes(closureNotes);
         orderRepository.save(order);
 
-        serializeUnits(order);
+        List<String> builtSerials = serializeUnits(order);
 
         try {
             producer.sendProductionOrderCompleted(
@@ -544,6 +545,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     .supervisorName(order.getSupervisorName())
                     .closureNotes(closureNotes)
                     .batchNumber(order.getBatchNumber())
+                    .serialNumbers(builtSerials)
                     .build()
             );
         } catch (Exception ex) {
@@ -598,7 +600,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     @Override
     @Transactional
     public ProductionOrderResponseDTO consumeMaterial(Long orderId, Long materialId,
-                                                      int consumed, int wasted, String remarks) {
+                                                      int consumed, int wasted, String remarks,
+                                                      String batchNumber, String materialIssueNumber,
+                                                      String serialNumbers, String heatLotNumber) {
         findOrThrow(orderId); // validate order exists
         ProductionMaterial material = materialRepository.findById(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -612,7 +616,21 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         material.setQuantityConsumed(consumed);
         material.setQuantityWasted(wasted);
         material.setStatus(MaterialStatus.CONSUMED);
-        material.setRemarks(remarks);
+        if (remarks != null && !remarks.isBlank()) {
+            material.setRemarks(remarks);
+        }
+        if (batchNumber != null && !batchNumber.isBlank()) {
+            material.setBatchNumber(mergeCommaTokens(material.getBatchNumber(), batchNumber, 255));
+        }
+        if (materialIssueNumber != null && !materialIssueNumber.isBlank()) {
+            material.setMaterialIssueNumber(mergeCommaTokens(material.getMaterialIssueNumber(), materialIssueNumber, 255));
+        }
+        if (serialNumbers != null && !serialNumbers.isBlank()) {
+            material.setSerialNumbers(mergeCommaTokens(material.getSerialNumbers(), serialNumbers, 2000));
+        }
+        if (heatLotNumber != null && !heatLotNumber.isBlank()) {
+            material.setHeatLotNumber(mergeCommaTokens(material.getHeatLotNumber(), heatLotNumber, 255));
+        }
         materialRepository.save(material);
 
         log.info("ERP: Material consumed — orderId={}, partId={}, qty={}",
@@ -1164,20 +1182,127 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     public AsBuiltGenealogyDTO getGenealogyBySerial(String serialNumber) {
         SerializedUnit unit = serializedUnitRepository.findBySerialNumber(serialNumber.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Serial number not found: " + serialNumber));
-        return buildGenealogy(unit.getProductionOrder(), List.of(unit));
+        return buildGenealogy(unit.getProductionOrder(), List.of(unit), unit.getSerialNumber());
+    }
+
+    @Override
+    @Transactional
+    public AsBuiltGenealogyDTO linkChildSerials(Long orderId, String parentSerialNumber, SerialGenealogyLinkRequestDTO dto) {
+        ProductionOrder order = findOrThrow(orderId);
+        String targetParent = parentSerialNumber.trim();
+        SerializedUnit unit = serializedUnitRepository.findBySerialNumber(targetParent)
+                .orElseThrow(() -> new ResourceNotFoundException("Serial number not found: " + targetParent));
+        if (unit.getProductionOrder() == null || !unit.getProductionOrder().getId().equals(orderId)) {
+            throw new IllegalArgumentException("Serial " + targetParent + " does not belong to order " + order.getPoNumber());
+        }
+
+        Map<Long, ProductionMaterial> materialsById = order.getMaterials().stream()
+                .collect(Collectors.toMap(ProductionMaterial::getId, m -> m, (a, b) -> a));
+
+        genealogyLinkRepository.deleteByProductionOrderIdAndParentSerialNumberIgnoreCase(orderId, targetParent);
+        List<SerialGenealogyLink> toSave = new ArrayList<>();
+        String actor = currentUsername();
+        LocalDateTime now = LocalDateTime.now();
+
+        if (dto != null && dto.getChildren() != null) {
+            for (SerialGenealogyLinkRequestDTO.ChildAllocation c : dto.getChildren()) {
+                ProductionMaterial mat = c.getMaterialId() != null ? materialsById.get(c.getMaterialId()) : null;
+                String childSn = c.getChildSerialNumber() != null && !c.getChildSerialNumber().isBlank()
+                        ? c.getChildSerialNumber().trim() : null;
+                String childBatch = c.getChildBatchNumber() != null && !c.getChildBatchNumber().isBlank()
+                        ? c.getChildBatchNumber().trim() : (mat != null ? mat.getBatchNumber() : null);
+                String heatLot = c.getHeatLotNumber() != null && !c.getHeatLotNumber().isBlank()
+                        ? c.getHeatLotNumber().trim() : (mat != null ? mat.getHeatLotNumber() : null);
+
+                toSave.add(SerialGenealogyLink.builder()
+                        .productionOrder(order)
+                        .parentSerialNumber(unit.getSerialNumber())
+                        .parentPartId(order.getOutputPartId())
+                        .parentPartNumber(order.getOutputPartNumber())
+                        .childMaterialId(mat != null ? mat.getId() : c.getMaterialId())
+                        .childPartId(mat != null ? mat.getPartId() : null)
+                        .childPartNumber(mat != null ? mat.getPartNumber() : null)
+                        .childPartName(mat != null ? mat.getPartName() : null)
+                        .childSerialNumber(childSn)
+                        .childBatchNumber(childBatch)
+                        .heatLotNumber(heatLot)
+                        .materialIssueNumber(mat != null ? mat.getMaterialIssueNumber() : null)
+                        .quantityUsed(c.getQuantityUsed() != null && c.getQuantityUsed() > 0 ? c.getQuantityUsed() : 1)
+                        .linkedBy(actor)
+                        .linkedAt(now)
+                        .build());
+            }
+        }
+        if (!toSave.isEmpty()) {
+            genealogyLinkRepository.saveAll(toSave);
+        }
+        return getAsBuiltGenealogy(orderId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public GenealogyNodeDTO getGenealogyTree(String serialNumber) {
+        return buildGenealogyNode(serialNumber.trim(), new java.util.HashSet<>());
+    }
+
+    private GenealogyNodeDTO buildGenealogyNode(String serialNumber, java.util.Set<String> visited) {
+        if (!visited.add(serialNumber.toUpperCase())) {
+            throw new IllegalStateException("Circular serial genealogy detected at " + serialNumber);
+        }
+        SerializedUnit unit = serializedUnitRepository.findBySerialNumber(serialNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Serial number not found: " + serialNumber));
+        ProductionOrder order = unit.getProductionOrder();
+        List<SerialGenealogyLink> links = genealogyLinkRepository
+                .findByParentSerialNumberIgnoreCaseOrderByIdAsc(unit.getSerialNumber());
+
+        List<GenealogyNodeDTO> children = new ArrayList<>();
+        for (SerialGenealogyLink link : links) {
+            if (link.getChildSerialNumber() != null && !link.getChildSerialNumber().isBlank()
+                    && serializedUnitRepository.findBySerialNumber(link.getChildSerialNumber()).isPresent()) {
+                GenealogyNodeDTO subTree = buildGenealogyNode(link.getChildSerialNumber(), new java.util.HashSet<>(visited));
+                subTree.setQuantityUsed(link.getQuantityUsed());
+                if (subTree.getHeatLotNumber() == null) subTree.setHeatLotNumber(link.getHeatLotNumber());
+                if (subTree.getBatchNumber() == null) subTree.setBatchNumber(link.getChildBatchNumber());
+                if (subTree.getMaterialIssueNumber() == null) subTree.setMaterialIssueNumber(link.getMaterialIssueNumber());
+                children.add(subTree);
+            } else {
+                children.add(GenealogyNodeDTO.builder()
+                        .serialNumber(link.getChildSerialNumber())
+                        .partId(link.getChildPartId())
+                        .partNumber(link.getChildPartNumber())
+                        .partName(link.getChildPartName())
+                        .batchNumber(link.getChildBatchNumber())
+                        .heatLotNumber(link.getHeatLotNumber())
+                        .materialIssueNumber(link.getMaterialIssueNumber())
+                        .quantityUsed(link.getQuantityUsed())
+                        .nodeType(link.getChildSerialNumber() != null ? "SERIAL_COMPONENT" : "RAW_MATERIAL_LOT")
+                        .build());
+            }
+        }
+
+        return GenealogyNodeDTO.builder()
+                .serialNumber(unit.getSerialNumber())
+                .partId(unit.getPartId())
+                .partNumber(unit.getPartNumber())
+                .partName(order.getProductName())
+                .batchNumber(unit.getOutputBatchNumber())
+                .sourcePoNumber(order.getPoNumber())
+                .builtBy(unit.getBuiltBy())
+                .builtAt(unit.getBuiltAt())
+                .nodeType("ASSEMBLY")
+                .operations(buildOperationTraceItems(order))
+                .children(children)
+                .build();
     }
 
     private AsBuiltGenealogyDTO buildGenealogy(ProductionOrder order, List<SerializedUnit> units) {
-        // Operations in traveler order: per BOM line by sequence/attempt, order-level
-        // (Final Assembly) last — same ordering the routing UI uses.
-        List<ProductionStageLog> stages = order.getStageLogs().stream()
-                .sorted(Comparator
-                        .comparing((ProductionStageLog s) -> s.getProductionMaterial() == null)
-                        .thenComparing(s -> s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : 0L)
-                        .thenComparing(s -> s.getSequenceNumber() != null ? s.getSequenceNumber() : Integer.MAX_VALUE)
-                        .thenComparing(s -> s.getAttemptNumber() != null ? s.getAttemptNumber() : 1)
-                        .thenComparing(ProductionStageLog::getId))
-                .toList();
+        return buildGenealogy(order, units, null);
+    }
+
+    private AsBuiltGenealogyDTO buildGenealogy(ProductionOrder order, List<SerializedUnit> units, String filterParentSerial) {
+        List<SerialGenealogyLink> rawLinks = (filterParentSerial != null && !filterParentSerial.isBlank())
+                ? genealogyLinkRepository.findByParentSerialNumberIgnoreCaseOrderByIdAsc(filterParentSerial)
+                : genealogyLinkRepository.findByProductionOrderIdOrderByIdAsc(order.getId());
 
         return AsBuiltGenealogyDTO.builder()
                 .productionOrderId(order.getId())
@@ -1210,37 +1335,69 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .partNumber(m.getPartNumber())
                         .batchNumber(m.getBatchNumber())
                         .materialIssueNumber(m.getMaterialIssueNumber())
+                        .serialNumbers(m.getSerialNumbers())
+                        .heatLotNumber(m.getHeatLotNumber())
                         .quantityRequired(m.getQuantityRequired())
                         .quantityConsumed(m.getQuantityConsumed())
                         .quantityWasted(m.getQuantityWasted())
                         .build()).toList())
-                .operations(stages.stream().map(s -> AsBuiltGenealogyDTO.OperationTraceItem.builder()
-                        .stageId(s.getId())
-                        .materialId(s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : null)
-                        .materialPartNumber(s.getProductionMaterial() != null ? s.getProductionMaterial().getPartNumber() : null)
-                        .sequenceNumber(s.getSequenceNumber())
-                        .attemptNumber(s.getAttemptNumber())
-                        .stageName(s.getStageName())
-                        .operationType(s.getOperationType() != null ? s.getOperationType().name() : null)
-                        .status(s.getStatus() != null ? s.getStatus().name() : null)
-                        .quantityIn(s.getQuantityIn())
-                        .quantityOut(s.getQuantityOut())
-                        .scrapCount(s.getScrapCount())
-                        .machineId(s.getMachineId())
-                        .employeeId(s.getEmployeeId())
-                        .toolingId(s.getToolingId())
-                        .calibratedToolTag(s.getCalibratedToolTag())
-                        .operatorName(s.getOperatorName())
-                        .operatorUsername(s.getOperatorUsername())
-                        .startedAt(s.getStartedAt())
-                        .completedAt(s.getCompletedAt())
-                        .remarks(s.getRemarks())
-                        .drawingNumber(s.getDrawingNumber())
-                        .cncProgramRef(s.getCncProgramRef())
-                        .cncProgramRevision(s.getCncProgramRevision())
-                        .measurements(mapper.mapMeasurements(s.getMeasurements()))
+                .genealogyLinks(rawLinks.stream().map(l -> AsBuiltGenealogyDTO.GenealogyLinkItem.builder()
+                        .id(l.getId())
+                        .parentSerialNumber(l.getParentSerialNumber())
+                        .childMaterialId(l.getChildMaterialId())
+                        .childPartId(l.getChildPartId())
+                        .childPartNumber(l.getChildPartNumber())
+                        .childPartName(l.getChildPartName())
+                        .childSerialNumber(l.getChildSerialNumber())
+                        .childBatchNumber(l.getChildBatchNumber())
+                        .heatLotNumber(l.getHeatLotNumber())
+                        .materialIssueNumber(l.getMaterialIssueNumber())
+                        .quantityUsed(l.getQuantityUsed())
+                        .linkedBy(l.getLinkedBy())
+                        .linkedAt(l.getLinkedAt())
                         .build()).toList())
+                .operations(buildOperationTraceItems(order))
                 .build();
+    }
+
+    private List<AsBuiltGenealogyDTO.OperationTraceItem> buildOperationTraceItems(ProductionOrder order) {
+        // Operations in traveler order: per BOM line by sequence/attempt, order-level
+        // (Final Assembly) last — same ordering the routing UI uses.
+        List<ProductionStageLog> stages = order.getStageLogs().stream()
+                .sorted(Comparator
+                        .comparing((ProductionStageLog s) -> s.getProductionMaterial() == null)
+                        .thenComparing(s -> s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : 0L)
+                        .thenComparing(s -> s.getSequenceNumber() != null ? s.getSequenceNumber() : Integer.MAX_VALUE)
+                        .thenComparing(s -> s.getAttemptNumber() != null ? s.getAttemptNumber() : 1)
+                        .thenComparing(ProductionStageLog::getId))
+                .toList();
+
+        return stages.stream().map(s -> AsBuiltGenealogyDTO.OperationTraceItem.builder()
+                .stageId(s.getId())
+                .materialId(s.getProductionMaterial() != null ? s.getProductionMaterial().getId() : null)
+                .materialPartNumber(s.getProductionMaterial() != null ? s.getProductionMaterial().getPartNumber() : null)
+                .sequenceNumber(s.getSequenceNumber())
+                .attemptNumber(s.getAttemptNumber())
+                .stageName(s.getStageName())
+                .operationType(s.getOperationType() != null ? s.getOperationType().name() : null)
+                .status(s.getStatus() != null ? s.getStatus().name() : null)
+                .quantityIn(s.getQuantityIn())
+                .quantityOut(s.getQuantityOut())
+                .scrapCount(s.getScrapCount())
+                .machineId(s.getMachineId())
+                .employeeId(s.getEmployeeId())
+                .toolingId(s.getToolingId())
+                .calibratedToolTag(s.getCalibratedToolTag())
+                .operatorName(s.getOperatorName())
+                .operatorUsername(s.getOperatorUsername())
+                .startedAt(s.getStartedAt())
+                .completedAt(s.getCompletedAt())
+                .remarks(s.getRemarks())
+                .drawingNumber(s.getDrawingNumber())
+                .cncProgramRef(s.getCncProgramRef())
+                .cncProgramRevision(s.getCncProgramRevision())
+                .measurements(mapper.mapMeasurements(s.getMeasurements()))
+                .build()).toList();
     }
 
     // One SerializedUnit per finished unit, created when an order completes with QA
@@ -1248,22 +1405,23 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     // Each unit points back to its ProductionOrder, from which the genealogy
     // (materials + batches + issue numbers, stage logs + operators + calibrated tools)
     // is reachable. Idempotent: an order that already has units is never re-serialized.
-    private void serializeUnits(ProductionOrder order) {
+    private List<String> serializeUnits(ProductionOrder order) {
         if (!Boolean.TRUE.equals(order.getQualityPassed())) {
-            return; // failed QA — nothing goes to stock, so nothing gets a serial
+            return List.of(); // failed QA — nothing goes to stock, so nothing gets a serial
         }
         int qty = order.getProducedQuantity() != null ? order.getProducedQuantity() : 0;
         if (qty <= 0) {
-            return;
+            return List.of();
         }
-        if (!serializedUnitRepository.findByProductionOrderIdOrderBySerialNumberAsc(order.getId()).isEmpty()) {
+        List<SerializedUnit> existing = serializedUnitRepository.findByProductionOrderIdOrderBySerialNumberAsc(order.getId());
+        if (!existing.isEmpty()) {
             log.warn("[SERIAL] Order {} already has serialized units — skipping", order.getPoNumber());
-            return;
+            return existing.stream().map(SerializedUnit::getSerialNumber).toList();
         }
 
         String builtBy = currentUsername();
         LocalDateTime builtAt = order.getActualEndDate() != null ? order.getActualEndDate() : LocalDateTime.now();
-        List<SerializedUnit> units = new java.util.ArrayList<>(qty);
+        List<SerializedUnit> units = new ArrayList<>(qty);
         for (int i = 0; i < qty; i++) {
             units.add(SerializedUnit.builder()
                     .serialNumber(documentSequenceService.generate("SN"))
@@ -1277,8 +1435,105 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     .build());
         }
         serializedUnitRepository.saveAll(units);
+        autoLinkGenealogyOnSerialize(order, units, builtBy, builtAt);
         log.info("[SERIAL] Order {} — {} unit(s) serialized ({} … {})", order.getPoNumber(), qty,
                 units.get(0).getSerialNumber(), units.get(qty - 1).getSerialNumber());
+        return units.stream().map(SerializedUnit::getSerialNumber).toList();
+    }
+
+    private void autoLinkGenealogyOnSerialize(ProductionOrder order, List<SerializedUnit> units,
+                                              String actor, LocalDateTime builtAt) {
+        if (units.isEmpty() || order.getMaterials() == null || order.getMaterials().isEmpty()) {
+            return;
+        }
+        if (!genealogyLinkRepository.findByProductionOrderIdOrderByIdAsc(order.getId()).isEmpty()) {
+            return;
+        }
+        List<SerialGenealogyLink> links = new ArrayList<>();
+        for (ProductionMaterial m : order.getMaterials()) {
+            if (m.getStatus() == MaterialStatus.RETURNED) continue;
+            List<String> childSerials = new ArrayList<>();
+            if (m.getSerialNumbers() != null && !m.getSerialNumbers().isBlank()) {
+                for (String token : m.getSerialNumbers().split(",")) {
+                    if (!token.trim().isEmpty()) childSerials.add(token.trim());
+                }
+            }
+            if (!childSerials.isEmpty() && childSerials.size() % units.size() == 0) {
+                int perUnit = childSerials.size() / units.size();
+                for (int uIdx = 0; uIdx < units.size(); uIdx++) {
+                    SerializedUnit parent = units.get(uIdx);
+                    for (int k = 0; k < perUnit; k++) {
+                        links.add(SerialGenealogyLink.builder()
+                                .productionOrder(order)
+                                .parentSerialNumber(parent.getSerialNumber())
+                                .parentPartId(order.getOutputPartId())
+                                .parentPartNumber(order.getOutputPartNumber())
+                                .childMaterialId(m.getId())
+                                .childPartId(m.getPartId())
+                                .childPartNumber(m.getPartNumber())
+                                .childPartName(m.getPartName())
+                                .childSerialNumber(childSerials.get(uIdx * perUnit + k))
+                                .childBatchNumber(m.getBatchNumber())
+                                .heatLotNumber(m.getHeatLotNumber())
+                                .materialIssueNumber(m.getMaterialIssueNumber())
+                                .quantityUsed(1)
+                                .linkedBy(actor)
+                                .linkedAt(builtAt)
+                                .build());
+                    }
+                }
+            } else {
+                int qtyPerUnit = m.getQuantityConsumed() != null && m.getQuantityConsumed() > 0
+                        ? Math.max(1, m.getQuantityConsumed() / units.size())
+                        : Math.max(1, (m.getQuantityRequired() != null ? m.getQuantityRequired() : 1) / units.size());
+                for (SerializedUnit parent : units) {
+                    links.add(SerialGenealogyLink.builder()
+                            .productionOrder(order)
+                            .parentSerialNumber(parent.getSerialNumber())
+                            .parentPartId(order.getOutputPartId())
+                            .parentPartNumber(order.getOutputPartNumber())
+                            .childMaterialId(m.getId())
+                            .childPartId(m.getPartId())
+                            .childPartNumber(m.getPartNumber())
+                            .childPartName(m.getPartName())
+                            .childBatchNumber(m.getBatchNumber())
+                            .heatLotNumber(m.getHeatLotNumber())
+                            .materialIssueNumber(m.getMaterialIssueNumber())
+                            .quantityUsed(qtyPerUnit)
+                            .linkedBy(actor)
+                            .linkedAt(builtAt)
+                            .build());
+                }
+            }
+        }
+        if (!links.isEmpty()) {
+            genealogyLinkRepository.saveAll(links);
+        }
+    }
+
+    private static String mergeCommaTokens(String existing, String incoming, int maxLen) {
+        if (incoming == null || incoming.isBlank()) return existing;
+        String result = existing != null && !existing.isBlank() ? existing.trim() : "";
+        for (String raw : incoming.split(",")) {
+            String token = raw.trim();
+            if (token.isEmpty()) continue;
+            if (result.isEmpty()) {
+                result = token;
+                continue;
+            }
+            boolean exists = false;
+            for (String p : result.split(",")) {
+                if (p.trim().equals(token)) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) continue;
+            String combined = result + "," + token;
+            if (combined.length() > maxLen) return result;
+            result = combined;
+        }
+        return result;
     }
 
     // ── Private Helpers ───────────────────────────────────────────────────────

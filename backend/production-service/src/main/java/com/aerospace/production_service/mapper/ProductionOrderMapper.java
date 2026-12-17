@@ -91,6 +91,8 @@ public class ProductionOrderMapper {
                 .partNumber(m.getPartNumber())
                 .batchNumber(m.getBatchNumber())
                 .materialIssueNumber(m.getMaterialIssueNumber())
+                .serialNumbers(m.getSerialNumbers())
+                .heatLotNumber(m.getHeatLotNumber())
                 .quantityRequired(m.getQuantityRequired())
                 .quantityConsumed(m.getQuantityConsumed())
                 .quantityWasted(m.getQuantityWasted())

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, PackageOpen, Loader2, AlertTriangle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
-import { Part } from '../types/inventory';
+import { ApiResponse, Part, StockSerial } from '../types/inventory';
 
 interface Props {
   isOpen: boolean;
@@ -32,17 +32,44 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
   // user to say why, instead of it silently defaulting to an anonymous "Production".
   const [purpose, setPurpose] = useState('');
   const requiresPurpose = !workOrderId;
+  const [approvedSerials, setApprovedSerials] = useState<StockSerial[]>([]);
+  const [selectedSerialsByBatch, setSelectedSerialsByBatch] = useState<Record<string, string[]>>({});
+  const [serialsLoading, setSerialsLoading] = useState(false);
 
+  // One row per batch. A batch split across locations (bin-to-bin transfer) comes back as
+  // several APPROVED balance rows with the same batchNumber; everything here (rows, serial
+  // selection, the allocated API) is keyed by batchNumber and the backend already sums a
+  // batch across its rows, so merge them — otherwise the batch renders twice with shared
+  // state (same serial pre-selected in both, allocated total double-counted as one).
   const approvedBatches = useMemo(() => {
     if (!part) return [];
-    return (part.balances || [])
-      .filter(b => b.status === 'APPROVED' && (b.quantity || 0) > 0)
+    const byBatch = new Map<string, NonNullable<Part['balances']>[number]>();
+    for (const b of part.balances || []) {
+      if (b.status !== 'APPROVED' || (b.quantity || 0) <= 0) continue;
+      const key = b.batchNumber || '';
+      const prev = byBatch.get(key);
+      if (!prev) {
+        byBatch.set(key, { ...b });
+        continue;
+      }
+      const locations = [prev.location, b.location].filter(Boolean).join(', ');
+      byBatch.set(key, {
+        ...prev,
+        quantity: (prev.quantity || 0) + (b.quantity || 0),
+        location: locations || prev.location,
+        // Most restrictive wins: earliest expiry, any out-time-expired row blocks the batch.
+        expiryDate: [prev.expiryDate, b.expiryDate].filter(Boolean).sort()[0] ?? prev.expiryDate,
+        outTimeExpired: !!prev.outTimeExpired || !!b.outTimeExpired,
+      });
+    }
+    return Array.from(byBatch.values())
       .sort((a, b) => (a.batchNumber || '').localeCompare(b.batchNumber || ''));
   }, [part]);
 
   useEffect(() => {
     if (isOpen && part) {
       setPurpose('');
+      setSelectedSerialsByBatch({});
       const initialQty = suggestedQuantity ?? 0;
       setDesiredQty(initialQty > 0 ? String(initialQty) : '');
       // Pre-fill oldest-batch-first up to the desired total.
@@ -50,6 +77,8 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
       const initialRows: Record<string, string> = {};
       for (const b of approvedBatches) {
         if (remaining <= 0) break;
+        // Never pre-fill a shelf-life or out-time expired batch: its input is disabled, so the user could not clear it.
+        if (b.outTimeExpired || (b.expiryDate && new Date(b.expiryDate) < new Date())) continue;
         const take = Math.min(remaining, b.quantity || 0);
         if (take > 0) {
           initialRows[b.batchNumber || ''] = String(take);
@@ -57,6 +86,30 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
         }
       }
       setRows(initialRows);
+
+      if (part.serialRequired) {
+        setSerialsLoading(true);
+        api.get<ApiResponse<StockSerial[]>>(`/inventory/${part.id}/serials`, { params: { status: 'APPROVED' } })
+          .then(res => {
+            const list = res.data.data || [];
+            setApprovedSerials(list);
+            const preSelected: Record<string, string[]> = {};
+            for (const [batch, qtyStr] of Object.entries(initialRows)) {
+              const take = Number(qtyStr) || 0;
+              if (take > 0) {
+                preSelected[batch] = list
+                  .filter(s => s.batchNumber === batch && !s.lifeExpired)
+                  .slice(0, take)
+                  .map(s => s.serialNumber);
+              }
+            }
+            setSelectedSerialsByBatch(preSelected);
+          })
+          .catch(() => setApprovedSerials([]))
+          .finally(() => setSerialsLoading(false));
+      } else {
+        setApprovedSerials([]);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, part]);
@@ -66,22 +119,39 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
   const totalAvailable = approvedBatches.reduce((sum, b) => sum + (b.quantity || 0), 0);
   const totalAllocated = Object.values(rows).reduce((sum, v) => sum + (Number(v) || 0), 0);
   const desired = Number(desiredQty) || 0;
+  const serialsValid = !part.serialRequired || approvedBatches.every(b => {
+    const qty = Number(rows[b.batchNumber || '']) || 0;
+    const chosen = selectedSerialsByBatch[b.batchNumber || '']?.length || 0;
+    return qty === 0 || chosen === qty;
+  });
   const isValid = desired > 0 && totalAllocated === desired
     && approvedBatches.every(b => (Number(rows[b.batchNumber || '']) || 0) <= (b.quantity || 0))
+    && approvedBatches.every(b => !b.outTimeExpired || (Number(rows[b.batchNumber || '']) || 0) === 0)
+    && serialsValid
     && (!requiresPurpose || purpose.trim().length > 0);
 
   const applyFifoToTotal = (total: number) => {
     let remaining = total;
     const next: Record<string, string> = {};
+    const nextSerials: Record<string, string[]> = {};
     for (const b of approvedBatches) {
       if (remaining <= 0) break;
+      if (b.outTimeExpired || (b.expiryDate && new Date(b.expiryDate) < new Date())) continue;
       const take = Math.min(remaining, b.quantity || 0);
       if (take > 0) {
-        next[b.batchNumber || ''] = String(take);
+        const key = b.batchNumber || '';
+        next[key] = String(take);
+        if (part.serialRequired) {
+          nextSerials[key] = approvedSerials
+            .filter(s => s.batchNumber === key && !s.lifeExpired)
+            .slice(0, take)
+            .map(s => s.serialNumber);
+        }
         remaining -= take;
       }
     }
     setRows(next);
+    if (part.serialRequired) setSelectedSerialsByBatch(nextSerials);
   };
 
   const handleDesiredQtyChange = (value: string) => {
@@ -92,6 +162,26 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
 
   const handleRowChange = (batchNumber: string, value: string) => {
     setRows(prev => ({ ...prev, [batchNumber]: value }));
+    if (part.serialRequired) {
+      const take = Math.max(0, Number(value) || 0);
+      setSelectedSerialsByBatch(prev => ({
+        ...prev,
+        [batchNumber]: approvedSerials
+          .filter(s => s.batchNumber === batchNumber && !s.lifeExpired)
+          .slice(0, take)
+          .map(s => s.serialNumber),
+      }));
+    }
+  };
+
+  const handleToggleSerial = (batchNumber: string, serialNumber: string) => {
+    const current = selectedSerialsByBatch[batchNumber] || [];
+    const next = current.includes(serialNumber)
+      ? current.filter(s => s !== serialNumber)
+      : [...current, serialNumber];
+    setSelectedSerialsByBatch(prev => ({ ...prev, [batchNumber]: next }));
+    const nextRows = { ...rows, [batchNumber]: next.length > 0 ? String(next.length) : '' };
+    setRows(nextRows);
   };
 
   const handleSubmit = async () => {
@@ -99,12 +189,20 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
       toast.error('Issued To / Purpose is required when there is no Work Order.');
       return;
     }
+    if (!serialsValid) {
+      toast.error('For serial-tracked parts, selected serial numbers must match the allocated quantity per batch.');
+      return;
+    }
     if (!isValid) {
       toast.error(`Allocated quantities must sum to exactly ${desired} (currently ${totalAllocated}).`);
       return;
     }
     const allocations = Object.entries(rows)
-      .map(([batchNumber, qty]) => ({ batchNumber, quantity: Number(qty) || 0 }))
+      .map(([batchNumber, qty]) => ({
+        batchNumber,
+        quantity: Number(qty) || 0,
+        ...(part.serialRequired ? { serialNumbers: selectedSerialsByBatch[batchNumber] || [] } : {}),
+      }))
       .filter(a => a.quantity > 0);
 
     setSubmitting(true);
@@ -183,29 +281,80 @@ export const IssueMaterialPickerModal: React.FC<Props> = ({
                     const expired = b.expiryDate && new Date(b.expiryDate) < new Date();
                     const allocated = Number(rows[b.batchNumber || '']) || 0;
                     const overAllocated = allocated > (b.quantity || 0);
+                    const batchSerials = part.serialRequired
+                      ? approvedSerials.filter(s => s.batchNumber === b.batchNumber)
+                      : [];
+                    const selectedSerials = selectedSerialsByBatch[b.batchNumber || ''] || [];
                     return (
-                      <tr key={b.batchNumber} className={overAllocated ? 'bg-red-50' : ''}>
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-800">
-                          {b.batchNumber}
-                          {b.poNumber && <div className="text-[10px] font-normal text-slate-400">via {b.poNumber}</div>}
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-slate-600">{b.quantity}</td>
-                        <td className="px-4 py-2.5 text-slate-500">{b.location || '—'}</td>
-                        <td className="px-4 py-2.5">
-                          {expired ? (
-                            <span className="flex items-center gap-1 text-red-600 font-bold text-[11px]">
-                              <AlertTriangle size={11} /> Expired
-                            </span>
-                          ) : b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : '—'}
-                        </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <input type="number" placeholder="Qty" value={rows[b.batchNumber || ''] || ''}
-                            onChange={e => handleRowChange(b.batchNumber || '', e.target.value)}
-                            className={`w-24 px-2 py-1.5 border rounded-lg text-sm text-right ${
-                              overAllocated ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'
-                            }`} />
-                        </td>
-                      </tr>
+                      <React.Fragment key={b.batchNumber}>
+                        <tr className={overAllocated ? 'bg-red-50' : ''}>
+                          <td className="px-4 py-2.5 font-mono font-bold text-slate-800">
+                            {b.batchNumber}
+                            {b.poNumber && <div className="text-[10px] font-normal text-slate-400">via {b.poNumber}</div>}
+                          </td>
+                          <td className="px-4 py-2.5 text-right text-slate-600">{b.quantity}</td>
+                          <td className="px-4 py-2.5 text-slate-500">{b.location || '—'}</td>
+                          <td className="px-4 py-2.5">
+                            {expired ? (
+                              <span className="flex items-center gap-1 text-red-600 font-bold text-[11px]">
+                                <AlertTriangle size={11} /> Expired
+                              </span>
+                            ) : b.expiryDate ? new Date(b.expiryDate).toLocaleDateString() : '—'}
+                            {b.outTimeExpired && (
+                              <div className="text-[10px] font-black text-red-600 mt-0.5">OUT-TIME EXPIRED</div>
+                            )}
+                            {!b.outTimeExpired && b.outTimeState && (
+                              <div className="text-[10px] font-bold text-cyan-700 mt-0.5">
+                                {b.outTimeState} ({b.remainingOutMinutes ?? 0}m left)
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <input type="number" placeholder="Qty" value={rows[b.batchNumber || ''] || ''}
+                              disabled={!!b.outTimeExpired || !!expired}
+                              onChange={e => handleRowChange(b.batchNumber || '', e.target.value)}
+                              className={`w-24 px-2 py-1.5 border rounded-lg text-sm text-right ${
+                                overAllocated ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'
+                              }`} />
+                          </td>
+                        </tr>
+                        {part.serialRequired && (
+                          <tr className="bg-slate-50/70">
+                            <td colSpan={5} className="px-4 py-2">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase mb-1.5">
+                                <span>Select Serial Numbers ({selectedSerials.length} / {allocated} selected)</span>
+                                {serialsLoading && <span>Loading serials...</span>}
+                              </div>
+                              {batchSerials.length === 0 && !serialsLoading ? (
+                                <p className="text-[11px] text-slate-400 italic">No APPROVED serial records found for this batch.</p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {batchSerials.map(s => {
+                                    const checked = selectedSerials.includes(s.serialNumber);
+                                    const blocked = !!s.lifeExpired;
+                                    return (
+                                      <label key={s.id}
+                                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-mono transition ${
+                                          blocked
+                                            ? 'bg-red-50 border-red-200 text-red-500 cursor-not-allowed opacity-75'
+                                            : checked
+                                              ? 'bg-blue-50 border-blue-400 text-blue-800 font-bold cursor-pointer'
+                                              : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300 cursor-pointer'
+                                        }`}>
+                                        <input type="checkbox" checked={checked} disabled={blocked}
+                                          onChange={() => handleToggleSerial(b.batchNumber || '', s.serialNumber)} />
+                                        {s.serialNumber}
+                                        {blocked && <span className="text-[9px] font-black text-red-700">LIFE EXPIRED</span>}
+                                        {s.heatLotNumber && <span className="text-[9px] text-slate-400">({s.heatLotNumber})</span>}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

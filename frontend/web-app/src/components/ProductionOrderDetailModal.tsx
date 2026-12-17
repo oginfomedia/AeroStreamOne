@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   X, Factory, Settings, Activity, ClipboardCheck,
   CheckCircle2, PauseCircle, PlayCircle,
-  Users, History, Package, Trash2,
+  Users, History, Package, Trash2, GitBranch, Link2,
   ChevronRight, Loader2, Edit3, Ban,
   Wrench, ShieldAlert, Boxes, AlertTriangle, Gauge, Hash, FileText
 } from 'lucide-react';
@@ -15,10 +15,10 @@ import { useAuth } from '../context/AuthContext';
 import { IssueMaterialPickerModal } from './IssueMaterialPickerModal';
 import { ReceiptModal } from './ReceiptModal';
 import { DigitalTravelerDocument } from './DigitalTravelerDocument';
-import { Part as PartType, Location } from '../types/inventory';
+import { MaterialIssueRecord, Part as PartType, Location } from '../types/inventory';
 import {
   ProductionOrder, ProductionOrderStatus,
-  ApiResponse, ProductionStageLog, ShopFloorNcr, RoutingTemplate, SerializedUnit, AsBuiltGenealogy
+  ApiResponse, ProductionStageLog, ShopFloorNcr, RoutingTemplate, SerializedUnit, AsBuiltGenealogy, GenealogyNode
 } from '../types/production';
 import { Machine, Employee } from '../types/productionResource';
 import { hasAnyRole, CAN_DISPOSITION_NCR } from '../utils/permissions';
@@ -106,6 +106,11 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
   const [serialsLoading, setSerialsLoading] = useState(false);
   const [genealogy, setGenealogy] = useState<AsBuiltGenealogy | null>(null);
   const [genealogyLoading, setGenealogyLoading] = useState(false);
+  const [treeModalRoot, setTreeModalRoot] = useState<GenealogyNode | null>(null);
+  const [treeLoading, setTreeLoading] = useState(false);
+  const [linkModalSerial, setLinkModalSerial] = useState<string | null>(null);
+  const [linkDraftRows, setLinkDraftRows] = useState<{ materialId: number | ''; childSerialNumber: string; childBatchNumber: string; heatLotNumber: string; quantityUsed: number }[]>([]);
+  const [linkSaving, setLinkSaving] = useState(false);
   const canViewGenealogy = hasAnyRole(user?.roles, CAN_READ_CALIBRATION);
 
   useEffect(() => {
@@ -177,14 +182,36 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
     if (!currentLine) return;
     try {
       let consumedQty = currentLine.quantityRequired - (currentLine.quantityConsumed ?? 0);
+      let batchSummary: string | undefined;
+      let issueNo: string | undefined;
+      let serialSummary: string | undefined;
+      let heatSummary: string | undefined;
       if (response.materialIssueRecordId) {
-        const rec = await api.get(`/inventory/material-issue-records/${response.materialIssueRecordId}`);
-        consumedQty = rec.data.data.totalQuantityIssued ?? consumedQty;
+        const rec = await api.get<ApiResponse<MaterialIssueRecord>>(`/inventory/material-issue-records/${response.materialIssueRecordId}`);
+        const record = rec.data.data;
+        consumedQty = record.totalQuantityIssued ?? consumedQty;
+        issueNo = record.issueNumber || undefined;
+        const lines = record.lines || [];
+        const batches = Array.from(new Set(lines.map(l => l.batchNumber).filter(Boolean) as string[]));
+        const sns = Array.from(new Set(lines.flatMap(l => (l.serialNumbers || '').split(',').map(s => s.trim()).filter(Boolean))));
+        const heats = Array.from(new Set(lines.flatMap(l => (l.heatLotNumber || '').split(',').map(s => s.trim()).filter(Boolean))));
+        if (batches.length) batchSummary = batches.join(',');
+        if (sns.length) serialSummary = sns.join(',');
+        if (heats.length) heatSummary = heats.join(',');
       }
       await productionApi.post(
         `/production/${order.id}/materials/${currentLine.id}/consume`,
         null,
-        { params: { consumed: (currentLine.quantityConsumed ?? 0) + consumedQty, wasted: currentLine.quantityWasted ?? 0 } }
+        {
+          params: {
+            consumed: (currentLine.quantityConsumed ?? 0) + consumedQty,
+            wasted: currentLine.quantityWasted ?? 0,
+            ...(batchSummary ? { batchNumber: batchSummary } : {}),
+            ...(issueNo ? { materialIssueNumber: issueNo } : {}),
+            ...(serialSummary ? { serialNumbers: serialSummary } : {}),
+            ...(heatSummary ? { heatLotNumber: heatSummary } : {}),
+          },
+        }
       );
       toast.success(`Recorded ${consumedQty} units consumed for ${currentLine.partName}.`);
       onSuccess();
@@ -850,11 +877,13 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                           <p className="text-[10px] text-slate-400 font-bold">
                             {m.partNumber ? `${m.partNumber} · ` : ''}Req: {m.quantityRequired} · Consumed: {m.quantityConsumed ?? 0} · Wasted: {m.quantityWasted ?? 0}
                           </p>
-                          {(m.batchNumber || m.materialIssueNumber) && (
+                          {(m.batchNumber || m.materialIssueNumber || m.serialNumbers || m.heatLotNumber) && (
                             <p className="text-[10px] text-slate-400 font-bold">
                               {m.batchNumber && <>Batch: <span className="text-slate-600">{m.batchNumber}</span></>}
                               {m.batchNumber && m.materialIssueNumber && ' · '}
                               {m.materialIssueNumber && <>Issue: <span className="text-slate-600">{m.materialIssueNumber}</span></>}
+                              {m.heatLotNumber && <> · Heat/Lot: <span className="text-slate-600">{m.heatLotNumber}</span></>}
+                              {m.serialNumbers && <> · Serials: <span className="text-sky-700 font-mono">{m.serialNumbers}</span></>}
                             </p>
                           )}
                         </div>
@@ -1145,6 +1174,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                           <th className="text-left px-3 py-2">Status</th>
                           <th className="text-left px-3 py-2">Built By</th>
                           <th className="text-left px-3 py-2">Built At</th>
+                          <th className="text-right px-3 py-2">Genealogy</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1158,6 +1188,64 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                             </td>
                             <td className="px-3 py-2 text-slate-600">{u.builtBy || '—'}</td>
                             <td className="px-3 py-2 text-slate-500">{new Date(u.builtAt).toLocaleString()}</td>
+                            <td className="px-3 py-2 text-right">
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={treeLoading}
+                                  onClick={async () => {
+                                    setTreeLoading(true);
+                                    try {
+                                      const res = await productionApi.get<ApiResponse<GenealogyNode>>(
+                                        `/production/serial/${encodeURIComponent(u.serialNumber)}/genealogy-tree`
+                                      );
+                                      setTreeModalRoot(res.data.data);
+                                    } catch (err: any) {
+                                      toast.error(apiErrorMessage(err, 'Failed to load genealogy tree'));
+                                    } finally {
+                                      setTreeLoading(false);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[10px] font-black"
+                                >
+                                  <GitBranch size={11} /> Genealogy Tree
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setLinkModalSerial(u.serialNumber);
+                                    try {
+                                      const gRes = await productionApi.get<ApiResponse<AsBuiltGenealogy>>(
+                                        `/production/serial/${encodeURIComponent(u.serialNumber)}/genealogy`
+                                      );
+                                      const existingLinks = gRes.data.data.genealogyLinks || [];
+                                      if (existingLinks.length > 0) {
+                                        setLinkDraftRows(existingLinks.map(l => ({
+                                          materialId: l.childMaterialId ?? '',
+                                          childSerialNumber: l.childSerialNumber || '',
+                                          childBatchNumber: l.childBatchNumber || '',
+                                          heatLotNumber: l.heatLotNumber || '',
+                                          quantityUsed: l.quantityUsed ?? 1,
+                                        })));
+                                      } else {
+                                        setLinkDraftRows(order.materials.map(m => ({
+                                          materialId: m.id,
+                                          childSerialNumber: '',
+                                          childBatchNumber: m.batchNumber || '',
+                                          heatLotNumber: m.heatLotNumber || '',
+                                          quantityUsed: 1,
+                                        })));
+                                      }
+                                    } catch {
+                                      setLinkDraftRows([]);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 text-[10px] font-black"
+                                >
+                                  <Link2 size={11} /> Link Children
+                                </button>
+                              </div>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1206,6 +1294,143 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
         issuedBy={user?.username}
         onIssued={handleMaterialIssued}
       />
+
+      {treeModalRoot && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col border border-slate-200">
+            <div className="px-6 py-4 border-b flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <GitBranch className="text-indigo-600" size={18} />
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Serial Genealogy Tree</h3>
+                  <p className="text-[11px] font-mono text-slate-500">{treeModalRoot.serialNumber} · {treeModalRoot.partNumber || treeModalRoot.partName}</p>
+                </div>
+              </div>
+              <button onClick={() => setTreeModalRoot(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"><X size={18} /></button>
+            </div>
+            <div className="p-6 overflow-y-auto flex-1 space-y-2">
+              {(() => {
+                const renderNode = (node: GenealogyNode, depth: number): React.ReactNode => (
+                  <div key={`${depth}-${node.serialNumber || node.batchNumber || node.partNumber}`} style={{ marginLeft: `${depth * 20}px` }}
+                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                          node.nodeType === 'ASSEMBLY'
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : node.nodeType === 'SERIAL_COMPONENT'
+                              ? 'bg-sky-100 text-sky-700'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {node.nodeType}
+                        </span>
+                        {node.serialNumber && <span className="font-mono text-xs font-black text-slate-900">{node.serialNumber}</span>}
+                        <span className="text-xs font-bold text-slate-700">{node.partNumber ? `${node.partNumber} · ` : ''}{node.partName || '—'}</span>
+                      </div>
+                      {node.quantityUsed != null && <span className="text-[10px] font-bold text-slate-500">Qty: {node.quantityUsed}</span>}
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-[10px] text-slate-500 font-mono">
+                      {node.batchNumber && <span>Batch: <b>{node.batchNumber}</b></span>}
+                      {node.heatLotNumber && <span>Heat/Lot: <b>{node.heatLotNumber}</b></span>}
+                      {node.materialIssueNumber && <span>Issue: <b>{node.materialIssueNumber}</b></span>}
+                      {node.sourcePoNumber && <span>PO: <b>{node.sourcePoNumber}</b></span>}
+                      {node.builtBy && <span>Built by: <b>{node.builtBy}</b></span>}
+                    </div>
+                    {node.children && node.children.length > 0 && (
+                      <div className="pt-1.5 space-y-1.5">{node.children.map(ch => renderNode(ch, depth + 1))}</div>
+                    )}
+                  </div>
+                );
+                return renderNode(treeModalRoot, 0);
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {linkModalSerial && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col border border-slate-200">
+            <div className="px-6 py-4 border-b flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Link Child Serials / Heat-Lots</h3>
+                <p className="text-[11px] font-mono text-slate-500">Parent Serial: {linkModalSerial}</p>
+              </div>
+              <button onClick={() => setLinkModalSerial(null)} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"><X size={18} /></button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+              {linkDraftRows.map((row, idx) => (
+                <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
+                  <select className="col-span-4 px-2 py-1.5 bg-white border rounded-lg"
+                    value={row.materialId}
+                    onChange={e => {
+                      const mid = e.target.value ? Number(e.target.value) : '';
+                      const mat = order.materials.find(m => m.id === mid);
+                      setLinkDraftRows(prev => prev.map((r, i) => i === idx ? {
+                        ...r,
+                        materialId: mid,
+                        childBatchNumber: mat?.batchNumber || r.childBatchNumber,
+                        heatLotNumber: mat?.heatLotNumber || r.heatLotNumber,
+                      } : r));
+                    }}>
+                    <option value="">— BOM Material —</option>
+                    {order.materials.map(m => <option key={m.id} value={m.id}>{m.partNumber || m.partName}</option>)}
+                  </select>
+                  <input placeholder="Child Serial (optional)" className="col-span-3 px-2 py-1.5 bg-white border rounded-lg font-mono"
+                    value={row.childSerialNumber}
+                    onChange={e => setLinkDraftRows(prev => prev.map((r, i) => i === idx ? { ...r, childSerialNumber: e.target.value } : r))} />
+                  <input placeholder="Batch" className="col-span-2 px-2 py-1.5 bg-white border rounded-lg font-mono"
+                    value={row.childBatchNumber}
+                    onChange={e => setLinkDraftRows(prev => prev.map((r, i) => i === idx ? { ...r, childBatchNumber: e.target.value } : r))} />
+                  <input placeholder="Heat/Lot" className="col-span-2 px-2 py-1.5 bg-white border rounded-lg font-mono"
+                    value={row.heatLotNumber}
+                    onChange={e => setLinkDraftRows(prev => prev.map((r, i) => i === idx ? { ...r, heatLotNumber: e.target.value } : r))} />
+                  <button type="button" onClick={() => setLinkDraftRows(prev => prev.filter((_, i) => i !== idx))}
+                    className="col-span-1 text-slate-400 hover:text-red-500 flex justify-center"><Trash2 size={14} /></button>
+                </div>
+              ))}
+              <button type="button"
+                onClick={() => setLinkDraftRows(prev => [...prev, { materialId: '', childSerialNumber: '', childBatchNumber: '', heatLotNumber: '', quantityUsed: 1 }])}
+                className="text-xs font-bold text-indigo-600 hover:underline">
+                + Add Child Link Row
+              </button>
+            </div>
+            <div className="px-6 py-4 border-t flex justify-end gap-2">
+              <button type="button" onClick={() => setLinkModalSerial(null)} className="px-4 py-2 text-xs font-bold text-slate-500">Cancel</button>
+              <button type="button" disabled={linkSaving}
+                onClick={async () => {
+                  setLinkSaving(true);
+                  try {
+                    await productionApi.post(
+                      `/production/${order.id}/serial-units/${encodeURIComponent(linkModalSerial)}/link-children`,
+                      {
+                        children: linkDraftRows
+                          .filter(r => r.materialId !== '' || r.childSerialNumber.trim() || r.childBatchNumber.trim())
+                          .map(r => ({
+                            materialId: r.materialId === '' ? null : r.materialId,
+                            childSerialNumber: r.childSerialNumber.trim() || null,
+                            childBatchNumber: r.childBatchNumber.trim() || null,
+                            heatLotNumber: r.heatLotNumber.trim() || null,
+                            quantityUsed: r.quantityUsed || 1,
+                          })),
+                      }
+                    );
+                    toast.success(`Genealogy links saved for ${linkModalSerial}.`);
+                    setLinkModalSerial(null);
+                    onSuccess();
+                  } catch (err: any) {
+                    toast.error(apiErrorMessage(err, 'Failed to save child links'));
+                  } finally {
+                    setLinkSaving(false);
+                  }
+                }}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black disabled:opacity-50">
+                {linkSaving ? 'Saving...' : 'Save Links'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

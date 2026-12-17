@@ -20,11 +20,20 @@ public interface PartService {
     // Standard ERP Core Operations (Step 1+2: GRN Inward)
     // GRN-FR-004: batchNumber is accepted for signature/backward-compat only and always
     // ignored — the batch number is generated internally (system-assigned, like grnNumber)
-    // so every receipt, whatever its source, becomes its own distinct, uniformly-formatted lot.
+    // so every receipt, whatever its source, becomes its own distinct, uniformly-formatted lot
+    default PartResponseDTO addStock(Long id, int quantity, String batchNumber, String location,
+                                     LocalDateTime manufacturedAt, LocalDateTime expiryDate,
+                                     String grnNumber, String challanNumber, String supplierName,
+                                     String transportName, Integer inspectionQty, String poNumber) {
+        return addStock(id, quantity, batchNumber, location, manufacturedAt, expiryDate,
+                grnNumber, challanNumber, supplierName, transportName, inspectionQty, poNumber, null, null);
+    }
+
     PartResponseDTO addStock(Long id, int quantity, String batchNumber, String location,
                              LocalDateTime manufacturedAt, LocalDateTime expiryDate,
                              String grnNumber, String challanNumber, String supplierName,
-                             String transportName, Integer inspectionQty, String poNumber);
+                             String transportName, Integer inspectionQty, String poNumber,
+                             String heatLotNumber, List<String> serialNumbers);
 
     PartResponseDTO issueToProduction(Long id, int quantity, String batchNumber,
                                        Long workOrderId, String woNumber, Long lineItemId);
