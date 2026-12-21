@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { PurchaseOrderResponse } from '../types/procurement';
+import React, { useEffect, useState } from 'react';
+import { PurchaseOrderResponse, SupplierAsn } from '../types/procurement';
 import { X, CheckCircle2, Loader2, Package } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
+import procurementApi from '../api/procurementAxios';
 
 interface Props {
   po: PurchaseOrderResponse;
@@ -20,6 +21,20 @@ export const MaterialReceiptFromPOModal: React.FC<Props> = ({ po, onClose, onSuc
   const [challanNumber, setChallanNumber] = useState('');
   const [transportName, setTransportName] = useState('');
   const [receivedBy, setReceivedBy] = useState('Store Keeper');
+  const [openAsns, setOpenAsns] = useState<SupplierAsn[]>([]);
+  const [selectedAsnId, setSelectedAsnId] = useState<number | null>(null);
+
+  useEffect(() => {
+    procurementApi.get<SupplierAsn[]>(`/purchase-orders/${po.id}/asns`)
+      .then(res => setOpenAsns((res.data || []).filter(a => a.status === 'SUBMITTED')))
+      .catch(() => {});
+  }, [po.id]);
+
+  const applyAsn = (asn: SupplierAsn) => {
+    setSelectedAsnId(asn.id);
+    if (asn.packingSlipNumber) setChallanNumber(asn.packingSlipNumber);
+    if (asn.carrier) setTransportName(asn.carrier + (asn.trackingNumber ? ` (${asn.trackingNumber})` : ''));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +80,12 @@ export const MaterialReceiptFromPOModal: React.FC<Props> = ({ po, onClose, onSuc
         })),
       });
 
+      if (selectedAsnId) {
+        procurementApi.post(`/purchase-orders/asns/${selectedAsnId}/status`, null, {
+          params: { status: 'AT_GATE' },
+        }).catch(() => {});
+      }
+
       toast.success(`${res.data?.data?.mrNumber} recorded at the gate. Form the GRN from Material Receipts when ready.`);
       onSuccess();
     } catch (err: any) {
@@ -93,6 +114,21 @@ export const MaterialReceiptFromPOModal: React.FC<Props> = ({ po, onClose, onSuc
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {openAsns.length > 0 && (
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl space-y-1.5">
+              <p className="text-[10px] font-black text-indigo-800 uppercase">Supplier Advance Shipping Notices (ASN)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {openAsns.map(asn => (
+                  <button key={asn.id} type="button" onClick={() => applyAsn(asn)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      selectedAsnId === asn.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                    }`}>
+                    {asn.asnNumber}{asn.packingSlipNumber ? ` · Slip ${asn.packingSlipNumber}` : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Supplier</label>

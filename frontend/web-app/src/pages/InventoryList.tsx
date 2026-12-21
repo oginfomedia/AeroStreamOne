@@ -302,6 +302,16 @@ const InventoryList = () => {
             <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-mono font-bold">
               REV {part.revision || 'A'}
             </span>
+            {(part.exportControlled || (part.exportControlRegime && part.exportControlRegime !== 'NONE')) && (
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-black border ${
+                part.exportControlRegime === 'ITAR' || part.minimumClearanceLevel === 'ITAR_RESTRICTED'
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}>
+                {part.exportControlRegime && part.exportControlRegime !== 'NONE' ? part.exportControlRegime : 'EXPORT'}
+                {part.eccnOrUsmlCode ? ` · ${part.eccnOrUsmlCode}` : ''}
+              </span>
+            )}
           </div>
           <div className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">
             SKU: {part.serialNumber}{part.drawingNumber ? ` · DWG: ${part.drawingNumber}` : ''}

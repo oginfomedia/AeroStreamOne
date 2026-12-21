@@ -14,4 +14,8 @@ public interface VendorInvoiceService {
     VendorInvoiceResponse approve(Long id, InvoiceActionRequest request, String approverUsername, Set<String> approverRoles);
     VendorInvoiceResponse reject(Long id, InvoiceActionRequest request, String approverUsername, Set<String> approverRoles);
     VendorInvoiceResponse markPaid(Long id);
+
+    // Step 5C: Supplier portal invoicing straight into 3-way match
+    List<VendorInvoiceResponse> getForSupplier(Long supplierId);
+    VendorInvoiceResponse createForSupplier(Long supplierId, VendorInvoiceRequest request);
 }

@@ -45,6 +45,18 @@ public class User {
     @Column(name = "badge_number", unique = true, length = 64)
     private String badgeNumber;
 
+    // Trade Compliance (Step 5A — ITAR / EAR): ISO country & export clearance level
+    @Column(name = "citizenship_country", length = 60)
+    private String citizenshipCountry;
+
+    @Builder.Default
+    @Column(name = "security_clearance", nullable = false, length = 40)
+    private String securityClearance = "STANDARD"; // STANDARD | EXPORT_CONTROLLED | ITAR_RESTRICTED
+
+    @Builder.Default
+    @Column(name = "itar_authorized", nullable = false)
+    private Boolean itarAuthorized = false;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -63,6 +75,12 @@ public class User {
         this.updatedAt = LocalDateTime.now();
         if (this.enabled == null) {
             this.enabled = true;
+        }
+        if (this.securityClearance == null || this.securityClearance.isBlank()) {
+            this.securityClearance = "STANDARD";
+        }
+        if (this.itarAuthorized == null) {
+            this.itarAuthorized = false;
         }
     }
 

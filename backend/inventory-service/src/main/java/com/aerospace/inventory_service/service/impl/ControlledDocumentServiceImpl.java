@@ -10,6 +10,7 @@ import com.aerospace.inventory_service.exception.ResourceNotFoundException;
 import com.aerospace.inventory_service.repository.ControlledDocumentRepository;
 import com.aerospace.inventory_service.repository.PartRepository;
 import com.aerospace.inventory_service.security.Signer;
+import com.aerospace.inventory_service.security.TradeComplianceGuard;
 import com.aerospace.inventory_service.service.ControlledDocumentService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +37,7 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     private final PartRepository partRepository;
     private final DocumentSequenceService sequenceService;
     private final InventoryProducer inventoryProducer;
+    private final TradeComplianceGuard tradeComplianceGuard;
 
     @Override
     @Transactional
@@ -43,6 +45,7 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
                                                 String title, String docRevision, MultipartFile file, Signer actor) {
         Part part = partRepository.findById(partId)
                 .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + partId));
+        tradeComplianceGuard.assertCanAccessTechnicalData(part);
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded file cannot be empty.");
         }
@@ -93,6 +96,9 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     @Override
     @Transactional(readOnly = true)
     public List<ControlledDocumentResponseDTO> listByPart(Long partId) {
+        Part part = partRepository.findById(partId)
+                .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + partId));
+        tradeComplianceGuard.assertCanAccessTechnicalData(part);
         return docRepository.findSummariesByPartId(partId).stream().map(this::toDTO).toList();
     }
 
@@ -101,6 +107,9 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     public ControlledDocumentResponseDTO release(Long docId, Signer approver) {
         ControlledDocument doc = docRepository.findById(docId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found: " + docId));
+        Part part = partRepository.findById(doc.getPartId())
+                .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + doc.getPartId()));
+        tradeComplianceGuard.assertCanAccessTechnicalData(part);
         if (doc.getStatus() != ControlledDocStatus.DRAFT) {
             throw new IllegalStateException("Only DRAFT documents can be released.");
         }
@@ -119,8 +128,12 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     @Override
     @Transactional(readOnly = true)
     public ControlledDocument getForDownload(Long docId) {
-        return docRepository.findById(docId)
+        ControlledDocument doc = docRepository.findById(docId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found: " + docId));
+        Part part = partRepository.findById(doc.getPartId())
+                .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + doc.getPartId()));
+        tradeComplianceGuard.assertCanAccessTechnicalData(part);
+        return doc;
     }
 
     @Override
@@ -128,6 +141,9 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
     public void deleteDraft(Long docId) {
         ControlledDocument doc = docRepository.findById(docId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document not found: " + docId));
+        Part part = partRepository.findById(doc.getPartId())
+                .orElseThrow(() -> new ResourceNotFoundException("Part not found: " + doc.getPartId()));
+        tradeComplianceGuard.assertCanAccessTechnicalData(part);
         if (doc.getStatus() != ControlledDocStatus.DRAFT) {
             throw new IllegalStateException("Released or obsolete controlled documents cannot be deleted.");
         }
@@ -141,21 +157,23 @@ public class ControlledDocumentServiceImpl implements ControlledDocumentService 
         Map<Long, Part> parts = partRepository.findAllById(
                         drafts.stream().map(ControlledDocumentSummary::partId).distinct().toList())
                 .stream().collect(Collectors.toMap(Part::getId, Function.identity()));
-        return drafts.stream().map(d -> {
-            ControlledDocumentResponseDTO dto = toDTO(d);
-            Part p = parts.get(d.partId());
-            if (p != null) {
-                dto.setPartSkuCode(p.getSkuCode());
-                dto.setPartName(p.getName());
-            }
-            return dto;
-        }).toList();
+        return drafts.stream()
+                .filter(d -> tradeComplianceGuard.canAccessPart(parts.get(d.partId())))
+                .map(d -> {
+                    ControlledDocumentResponseDTO dto = toDTO(d);
+                    Part p = parts.get(d.partId());
+                    if (p != null) {
+                        dto.setPartSkuCode(p.getSkuCode());
+                        dto.setPartName(p.getName());
+                    }
+                    return dto;
+                }).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public long countPendingRelease() {
-        return docRepository.countByStatus(ControlledDocStatus.DRAFT);
+        return listPendingRelease().size();
     }
 
     // Tell the people who can release it. Sent only after the upload commits, so nobody is

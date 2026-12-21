@@ -11,6 +11,9 @@ interface AdminUser {
   enabled: boolean;
   badgeNumber?: string | null;
   fullName?: string | null;
+  citizenshipCountry?: string | null;
+  securityClearance?: string | null;
+  itarAuthorized?: boolean;
 }
 
 const ALL_ROLES = [
@@ -20,7 +23,15 @@ const ALL_ROLES = [
 ];
 
 const UserManagement: React.FC = () => {
-  const [form, setForm] = useState({ username: '', fullName: '', password: '', email: '' });
+  const [form, setForm] = useState({
+    username: '',
+    fullName: '',
+    password: '',
+    email: '',
+    citizenshipCountry: '',
+    securityClearance: 'STANDARD',
+    itarAuthorized: false,
+  });
   const [roles, setRoles] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -28,15 +39,21 @@ const UserManagement: React.FC = () => {
   const [editingUserId, setEditingUserId] = useState<number | null>(null);
   const [editRoles, setEditRoles] = useState<string[]>([]);
   const [savingRoles, setSavingRoles] = useState(false);
-  // Full name + shop-floor badge (badge lets operators co-sign QA releases by scanning it)
+  // Full name + badge + trade compliance clearance (ITAR/EAR)
   const [editingProfileId, setEditingProfileId] = useState<number | null>(null);
   const [nameValue, setNameValue] = useState('');
   const [badgeValue, setBadgeValue] = useState('');
+  const [citizenshipValue, setCitizenshipValue] = useState('');
+  const [clearanceValue, setClearanceValue] = useState('STANDARD');
+  const [itarValue, setItarValue] = useState(false);
 
   const startEditProfile = (u: AdminUser) => {
     setEditingProfileId(u.id);
     setNameValue(u.fullName || '');
     setBadgeValue(u.badgeNumber || '');
+    setCitizenshipValue(u.citizenshipCountry || '');
+    setClearanceValue(u.securityClearance || 'STANDARD');
+    setItarValue(Boolean(u.itarAuthorized));
   };
 
   const saveProfile = async (u: AdminUser) => {
@@ -45,8 +62,11 @@ const UserManagement: React.FC = () => {
         authApi.patch(`/admin/users/${u.id}/profile`, {
           fullName: nameValue.trim() || null,
           badgeNumber: badgeValue.trim() || null,
+          citizenshipCountry: citizenshipValue.trim().toUpperCase() || '',
+          securityClearance: clearanceValue,
+          itarAuthorized: itarValue,
         }),
-        { loading: 'Saving...', success: 'Name / badge saved',
+        { loading: 'Saving...', success: 'Profile & clearance saved (user must re-login for JWT claims to refresh)',
           error: (err) => err.response?.data?.message || 'Failed to save' }
       );
       setEditingProfileId(null);
@@ -63,10 +83,18 @@ const UserManagement: React.FC = () => {
     setSubmitting(true);
     try {
       await toast.promise(
-        authApi.post('/admin/users', { ...form, fullName: form.fullName.trim() || undefined, roles }),
+        authApi.post('/admin/users', {
+          ...form,
+          fullName: form.fullName.trim() || undefined,
+          citizenshipCountry: form.citizenshipCountry.trim().toUpperCase() || undefined,
+          roles,
+        }),
         { loading: 'Creating user...', success: 'User created', error: (err) => err.response?.data?.message || 'Failed to create user' }
       );
-      setForm({ username: '', fullName: '', password: '', email: '' });
+      setForm({
+        username: '', fullName: '', password: '', email: '',
+        citizenshipCountry: '', securityClearance: 'STANDARD', itarAuthorized: false,
+      });
       setRoles([]);
       fetchUsers(); // show the new user in the list immediately, no page refresh needed
     } catch {} finally { setSubmitting(false); }
@@ -154,6 +182,29 @@ const UserManagement: React.FC = () => {
             className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           <p className="text-[11px] text-slate-400 mt-1">At least 6 characters</p>
         </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200">
+          <div>
+            <label className="text-[10px] font-black text-slate-500 uppercase block mb-1">Citizenship (ISO)</label>
+            <input maxLength={60} value={form.citizenshipCountry} placeholder="e.g. IN, US, UK"
+              onChange={e => setForm({ ...form, citizenshipCountry: e.target.value.toUpperCase() })}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono uppercase" />
+          </div>
+          <div>
+            <label className="text-[10px] font-black text-slate-500 uppercase block mb-1">Export Clearance</label>
+            <select value={form.securityClearance}
+              onChange={e => setForm({ ...form, securityClearance: e.target.value })}
+              className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+              <option value="STANDARD">STANDARD</option>
+              <option value="EXPORT_CONTROLLED">EXPORT_CONTROLLED (EAR)</option>
+              <option value="ITAR_RESTRICTED">ITAR_RESTRICTED</option>
+            </select>
+          </div>
+          <label className="sm:col-span-2 flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={form.itarAuthorized}
+              onChange={e => setForm({ ...form, itarAuthorized: e.target.checked })} />
+            ITAR Technical Data Authorized
+          </label>
+        </div>
         <div>
           <label className="text-xs font-black text-slate-500 uppercase block mb-2">Role(s)</label>
           <div className="flex flex-wrap gap-2">
@@ -198,6 +249,7 @@ const UserManagement: React.FC = () => {
                   <th className="text-left px-5 py-3">Email</th>
                   <th className="text-left px-5 py-3">Roles</th>
                   <th className="text-left px-5 py-3">Badge</th>
+                  <th className="text-left px-5 py-3">Clearance / ITAR</th>
                   <th className="text-left px-5 py-3">Status</th>
                   <th className="text-right px-5 py-3">Action</th>
                 </tr>
@@ -255,6 +307,46 @@ const UserManagement: React.FC = () => {
                       )}
                     </td>
                     <td className="px-5 py-3">
+                      {editingProfileId === u.id ? (
+                        <div className="space-y-1.5 min-w-[170px]">
+                          <div className="flex gap-1">
+                            <input value={citizenshipValue} placeholder="Country (IN/US)" maxLength={60}
+                              onChange={e => setCitizenshipValue(e.target.value.toUpperCase())}
+                              className="w-20 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono uppercase" />
+                            <select value={clearanceValue} onChange={e => setClearanceValue(e.target.value)}
+                              className="px-1.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[10px] font-bold">
+                              <option value="STANDARD">STANDARD</option>
+                              <option value="EXPORT_CONTROLLED">EXPORT_CONTROLLED</option>
+                              <option value="ITAR_RESTRICTED">ITAR_RESTRICTED</option>
+                            </select>
+                          </div>
+                          <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-700 cursor-pointer">
+                            <input type="checkbox" checked={itarValue}
+                              onChange={e => setItarValue(e.target.checked)} />
+                            ITAR Authorized
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          <span className={`inline-block w-fit text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                            u.securityClearance === 'ITAR_RESTRICTED'
+                              ? 'bg-red-50 text-red-700 border-red-200'
+                              : u.securityClearance === 'EXPORT_CONTROLLED'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}>
+                            {u.securityClearance || 'STANDARD'}
+                          </span>
+                          <div className="flex items-center gap-1 text-[10px] text-slate-500">
+                            {u.citizenshipCountry && <span className="font-mono font-bold">{u.citizenshipCountry}</span>}
+                            {u.itarAuthorized && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-black">ITAR OK</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3">
                       <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
                         u.enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
                         {u.enabled ? 'ACTIVE' : 'DISABLED'}
@@ -276,7 +368,7 @@ const UserManagement: React.FC = () => {
                         <div className="flex justify-end gap-2">
                           <button onClick={() => startEditProfile(u)}
                             className="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-100 text-slate-700 hover:bg-slate-200">
-                            Edit Name / Badge
+                            Edit Profile / ITAR
                           </button>
                           <button onClick={() => startEditRoles(u)}
                             className="px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-50 text-indigo-700 hover:bg-indigo-100">

@@ -84,4 +84,13 @@ public class PartRequestDTO {
     // Soft reference to procurement-service's Supplier — used for auto-raising a
     // shortage PO when a Work Order needs more than what's currently APPROVED.
     private Long preferredSupplierId;
+
+    // Module 5 (Step 5A): Trade Compliance & Export Control Classification
+    private Boolean exportControlled;
+    @Size(max = 20)
+    private String exportControlRegime; // NONE | EAR | ITAR
+    @Size(max = 60)
+    private String eccnOrUsmlCode;
+    @Size(max = 40)
+    private String minimumClearanceLevel; // STANDARD | EXPORT_CONTROLLED | ITAR_RESTRICTED
 }

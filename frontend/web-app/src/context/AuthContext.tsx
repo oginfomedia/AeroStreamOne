@@ -11,6 +11,9 @@ interface User {
   email: string;
   roles: string[];
   fullName?: string | null;
+  citizenshipCountry?: string | null;
+  securityClearance?: string | null;
+  itarAuthorized?: boolean;
 }
 
 interface AuthContextType {
@@ -82,8 +85,14 @@ useEffect(() => {
   const login = async (username: string, password: string): Promise<boolean> => {
     try {
       const response = await loginUser({ username, password });
-      const { token, username: uname, email, roles, fullName } = response;
-      const userObj = { username: uname, email, roles, fullName };
+      const {
+        token, username: uname, email, roles, fullName,
+        citizenshipCountry, securityClearance, itarAuthorized,
+      } = response;
+      const userObj = {
+        username: uname, email, roles, fullName,
+        citizenshipCountry, securityClearance, itarAuthorized,
+      };
       setToken(token);
       setUser(userObj);
       toast.success(`Welcome back, ${uname}!`);

@@ -141,6 +141,25 @@ public class Part {
     @Column(name = "effectivity_serial_to", length = 100)
     private String effectivitySerialTo;
 
+    // Module 5 (Step 5A): Trade Compliance & Export Control Classification (ITAR / EAR)
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "export_controlled", nullable = false)
+    private boolean exportControlled = false;
+
+    @Builder.Default
+    @ColumnDefault("'NONE'")
+    @Column(name = "export_control_regime", nullable = false, length = 20)
+    private String exportControlRegime = "NONE"; // NONE | EAR | ITAR
+
+    @Column(name = "eccn_or_usml_code", length = 60)
+    private String eccnOrUsmlCode; // e.g. USML Cat VIII(h)(1) or ECCN 9A991
+
+    @Builder.Default
+    @ColumnDefault("'STANDARD'")
+    @Column(name = "minimum_clearance_level", nullable = false, length = 40)
+    private String minimumClearanceLevel = "STANDARD"; // STANDARD | EXPORT_CONTROLLED | ITAR_RESTRICTED
+
     @Version
     @Builder.Default
     @Column(nullable = false, columnDefinition = "bigint default 0")

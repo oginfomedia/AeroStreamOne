@@ -59,6 +59,10 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
     effectivityFromDate: '',
     effectivitySerialFrom: '',
     effectivitySerialTo: '',
+    exportControlled: false,
+    exportControlRegime: 'NONE' as 'NONE' | 'EAR' | 'ITAR',
+    eccnOrUsmlCode: '',
+    minimumClearanceLevel: 'STANDARD' as 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED',
   });
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -70,6 +74,7 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
   const [newAltType, setNewAltType] = useState<AlternateType>('SUBSTITUTE');
   const [newAltRef, setNewAltRef] = useState('');
   const [documents, setDocuments] = useState<ControlledDocument[]>([]);
+  const [docAccessError, setDocAccessError] = useState<string | null>(null);
   const [docType, setDocType] = useState<ControlledDocType>('DRAWING');
   const [docTitle, setDocTitle] = useState('');
   const [docFile, setDocFile] = useState<File | null>(null);
@@ -100,8 +105,15 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
 
   const fetchDocuments = () => {
     if (!part) return;
+    setDocAccessError(null);
     api.get(`/inventory/documents/part/${part.id}`)
-      .then(res => setDocuments(res.data.data || [])).catch(() => setDocuments([]));
+      .then(res => setDocuments(res.data.data || []))
+      .catch(err => {
+        setDocuments([]);
+        if (err?.response?.status === 403) {
+          setDocAccessError(apiErrorMessage(err, 'Access denied due to Export Control (ITAR/EAR) restrictions.'));
+        }
+      });
   };
 
   useEffect(() => {
@@ -262,6 +274,10 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
         effectivityFromDate: part.effectivityFromDate || '',
         effectivitySerialFrom: part.effectivitySerialFrom || '',
         effectivitySerialTo: part.effectivitySerialTo || '',
+        exportControlled: !!part.exportControlled,
+        exportControlRegime: (part.exportControlRegime || 'NONE') as 'NONE' | 'EAR' | 'ITAR',
+        eccnOrUsmlCode: part.eccnOrUsmlCode || '',
+        minimumClearanceLevel: (part.minimumClearanceLevel || 'STANDARD') as 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED',
       });
     }
   }, [part]);
@@ -337,6 +353,10 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
       clearEffectivityFromDate: !formData.effectivityFromDate && !!part?.effectivityFromDate,
       effectivitySerialFrom: formData.effectivitySerialFrom.trim(),
       effectivitySerialTo: formData.effectivitySerialTo.trim(),
+      exportControlled: formData.exportControlled,
+      exportControlRegime: formData.exportControlRegime,
+      eccnOrUsmlCode: formData.eccnOrUsmlCode.trim(),
+      minimumClearanceLevel: formData.minimumClearanceLevel,
     };
 
     try {
@@ -782,7 +802,15 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
             <label className="text-xs font-bold text-slate-500 uppercase flex items-center gap-1.5 tracking-wider">
               <FileText size={13} /> Controlled Drawings, CAD & CNC Programs
             </label>
-            {documents.length === 0 ? (
+            {docAccessError ? (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-800">
+                <Lock size={15} className="text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black uppercase tracking-wider text-[10px]">Trade Compliance Gate Locked</div>
+                  <div className="mt-0.5 font-medium">{docAccessError}</div>
+                </div>
+              </div>
+            ) : documents.length === 0 ? (
               <p className="text-xs text-slate-400">No controlled documents attached yet.</p>
             ) : (
               <div className="space-y-1.5">
@@ -826,11 +854,64 @@ export const EditPartModal = ({ isOpen, part, onClose, onSuccess }: Props) => {
             </div>
             <div className="flex gap-2 items-center">
               <input key={fileInputKey} type="file" onChange={e => setDocFile(e.target.files?.[0] || null)}
-                className="flex-1 text-xs text-slate-600" />
-              <button type="button" onClick={handleUploadDocument} disabled={!docFile || uploadingDoc}
+                className="flex-1 text-xs text-slate-600" disabled={!!docAccessError} />
+              <button type="button" onClick={handleUploadDocument} disabled={!docFile || uploadingDoc || !!docAccessError}
                 className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-50">
                 <Upload size={13} /> {uploadingDoc ? 'Uploading...' : 'Upload'}
               </button>
+            </div>
+          </div>
+
+          {/* Step 5A: Export Control Classification */}
+          <div className="p-4 bg-red-50/40 rounded-xl border border-red-100 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-black text-red-900 uppercase tracking-wider">Export Control (ITAR / EAR)</label>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={formData.exportControlled}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setFormData({
+                      ...formData,
+                      exportControlled: checked,
+                      exportControlRegime: !checked ? 'NONE' : (formData.exportControlRegime === 'NONE' ? 'EAR' : formData.exportControlRegime),
+                      minimumClearanceLevel: !checked ? 'STANDARD' : (formData.minimumClearanceLevel === 'STANDARD' ? 'EXPORT_CONTROLLED' : formData.minimumClearanceLevel),
+                    });
+                  }} />
+                Controlled
+              </label>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <select value={formData.exportControlRegime}
+                  onChange={e => {
+                    const regime = e.target.value as 'NONE' | 'EAR' | 'ITAR';
+                    setFormData({
+                      ...formData,
+                      exportControlRegime: regime,
+                      exportControlled: regime !== 'NONE',
+                      minimumClearanceLevel: regime === 'ITAR'
+                        ? 'ITAR_RESTRICTED'
+                        : regime === 'EAR'
+                          ? 'EXPORT_CONTROLLED'
+                          : 'STANDARD',
+                    });
+                  }}
+                  className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+                  <option value="NONE">NONE</option>
+                  <option value="EAR">EAR (Dual-Use)</option>
+                  <option value="ITAR">ITAR (Defense)</option>
+                </select>
+                <select value={formData.minimumClearanceLevel}
+                  onChange={e => setFormData({ ...formData, minimumClearanceLevel: e.target.value as any })}
+                  className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+                  <option value="STANDARD">STANDARD</option>
+                  <option value="EXPORT_CONTROLLED">EXPORT_CONTROLLED</option>
+                  <option value="ITAR_RESTRICTED">ITAR_RESTRICTED</option>
+                </select>
+              </div>
+              <input type="text" value={formData.eccnOrUsmlCode} placeholder="ECCN / USML code (e.g. USML Cat VIII)"
+                onChange={e => setFormData({ ...formData, eccnOrUsmlCode: e.target.value })}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-mono" />
             </div>
           </div>
 

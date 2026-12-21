@@ -38,6 +38,17 @@ public class PurchaseOrderMapper {
                 .deliveryTerms(dto.getDeliveryTerms())
                 .exciseDuty(dto.getExciseDuty())
                 .termsAndConditions(dto.getTermsAndConditions())
+                .requireCoc(dto.getRequireCoc() == null || dto.getRequireCoc())
+                .requireCounterfeitPrevention(dto.getRequireCounterfeitPrevention() == null || dto.getRequireCounterfeitPrevention())
+                .requireRightOfAccess(dto.getRequireRightOfAccess() == null || dto.getRequireRightOfAccess())
+                .requireRecordRetention(dto.getRequireRecordRetention() == null || dto.getRequireRecordRetention())
+                .minShelfLifePercent(dto.getMinShelfLifePercent())
+                .flowDownNotes(dto.getFlowDownNotes())
+                .exportLicenceId(dto.getExportLicenceId())
+                .endUserName(dto.getEndUserName())
+                .endUserCountry(dto.getEndUserCountry() != null && !dto.getEndUserCountry().isBlank()
+                        ? dto.getEndUserCountry().trim().toUpperCase() : null)
+                .endUseStatement(dto.getEndUseStatement())
                 .build();
 
         if (dto.getItems() != null) {
@@ -108,6 +119,25 @@ public class PurchaseOrderMapper {
                 .currentApprovalLevel(po.getCurrentApprovalLevel())
                 .documentVersion(po.getDocumentVersion())
                 .pendingApproverRole(pendingApproverRole)
+                .requireCoc(po.isRequireCoc())
+                .requireCounterfeitPrevention(po.isRequireCounterfeitPrevention())
+                .requireRightOfAccess(po.isRequireRightOfAccess())
+                .requireRecordRetention(po.isRequireRecordRetention())
+                .minShelfLifePercent(po.getMinShelfLifePercent())
+                .flowDownNotes(po.getFlowDownNotes())
+                .exportLicenceId(po.getExportLicenceId())
+                .exportLicenceNumber(po.getExportLicenceNumber())
+                .endUserName(po.getEndUserName())
+                .endUserCountry(po.getEndUserCountry())
+                .endUseStatement(po.getEndUseStatement())
+                .exportControlSummary(po.getExportControlSummary())
+                .closedBy(po.getClosedBy())
+                .closedAt(po.getClosedAt())
+                .closureRemarks(po.getClosureRemarks())
+                .acknowledgedAt(po.getAcknowledgedAt())
+                .acknowledgedBy(po.getAcknowledgedBy())
+                .promisedDeliveryDate(po.getPromisedDeliveryDate())
+                .acknowledgementNotes(po.getAcknowledgementNotes())
                 .build();
     }
 

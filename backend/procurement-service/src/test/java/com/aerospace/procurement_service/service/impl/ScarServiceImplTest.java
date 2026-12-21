@@ -147,7 +147,9 @@ class ScarServiceImplTest {
     @Test
     void liftSuspension_blockedWhileScarsOpen() {
         supplier.setAslSuspended(true);
-        when(scarRepo.countBySupplier_IdAndStatusIn(eq(1L), anyList())).thenReturn(1L);
+        SupplierCorrectiveAction openScar = SupplierCorrectiveAction.builder()
+                .id(1L).scarNumber("SCAR-2026-000001").status(ScarStatus.OPEN).supplier(supplier).build();
+        when(scarRepo.findBySupplier_IdAndStatusInOrderByCreatedAtAsc(eq(1L), anyList())).thenReturn(List.of(openScar));
         assertThrows(IllegalStateException.class, () -> scarService.liftAslSuspension(1L, "qa.lead"));
         assertTrue(supplier.isAslSuspended());
     }

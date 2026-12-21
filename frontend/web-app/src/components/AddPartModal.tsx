@@ -57,6 +57,10 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     effectivityFromDate: '',
     effectivitySerialFrom: '',
     effectivitySerialTo: '',
+    exportControlled: false,
+    exportControlRegime: 'NONE' as 'NONE' | 'EAR' | 'ITAR',
+    eccnOrUsmlCode: '',
+    minimumClearanceLevel: 'STANDARD' as 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED',
   });
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -101,6 +105,7 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       unitPrice: '', taxRatePercent: '', hsnCode: '', description: '',
       revision: 'A', drawingNumber: '', specification: '',
       effectivityFromDate: '', effectivitySerialFrom: '', effectivitySerialTo: '',
+      exportControlled: false, exportControlRegime: 'NONE', eccnOrUsmlCode: '', minimumClearanceLevel: 'STANDARD',
     });
     setStockData({ quantity: 0, location: '', expiryDate: '', heatLotNumber: '', serialText: '' });
   };
@@ -170,6 +175,10 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       effectivityFromDate: masterData.effectivityFromDate || undefined,
       effectivitySerialFrom: masterData.effectivitySerialFrom || undefined,
       effectivitySerialTo: masterData.effectivitySerialTo || undefined,
+      exportControlled: masterData.exportControlled,
+      exportControlRegime: masterData.exportControlRegime,
+      eccnOrUsmlCode: masterData.eccnOrUsmlCode.trim() || undefined,
+      minimumClearanceLevel: masterData.minimumClearanceLevel,
     };
 
     try {
@@ -525,6 +534,68 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                   QC not required — received stock will post directly to Available (skips PENDING_QA).
                 </p>
               )}
+            </div>
+
+            {/* Step 5A: Export Control & Trade Compliance (ITAR / EAR) */}
+            <div className="p-4 bg-red-50/40 rounded-xl border border-red-100 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-red-900 uppercase tracking-wider">
+                  Export Control Classification (ITAR / EAR)
+                </span>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={masterData.exportControlled}
+                    onChange={e => {
+                      const checked = e.target.checked;
+                      setMasterData({
+                        ...masterData,
+                        exportControlled: checked,
+                        exportControlRegime: !checked ? 'NONE' : (masterData.exportControlRegime === 'NONE' ? 'EAR' : masterData.exportControlRegime),
+                        minimumClearanceLevel: !checked ? 'STANDARD' : (masterData.minimumClearanceLevel === 'STANDARD' ? 'EXPORT_CONTROLLED' : masterData.minimumClearanceLevel),
+                      });
+                    }} />
+                  Export Controlled Technical Data
+                </label>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Regime</label>
+                  <select value={masterData.exportControlRegime}
+                    onChange={e => {
+                      const regime = e.target.value as 'NONE' | 'EAR' | 'ITAR';
+                      setMasterData({
+                        ...masterData,
+                        exportControlRegime: regime,
+                        exportControlled: regime !== 'NONE',
+                        minimumClearanceLevel: regime === 'ITAR'
+                          ? 'ITAR_RESTRICTED'
+                          : regime === 'EAR'
+                            ? 'EXPORT_CONTROLLED'
+                            : 'STANDARD',
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+                    <option value="NONE">NONE (Unrestricted)</option>
+                    <option value="EAR">EAR (Dual-Use)</option>
+                    <option value="ITAR">ITAR (Defense / USML)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">ECCN / USML Category</label>
+                  <input type="text" placeholder="e.g. USML Cat VIII(h) / 9A991" value={masterData.eccnOrUsmlCode}
+                    onChange={e => setMasterData({ ...masterData, eccnOrUsmlCode: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Min User Clearance</label>
+                  <select value={masterData.minimumClearanceLevel}
+                    onChange={e => setMasterData({ ...masterData, minimumClearanceLevel: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+                    <option value="STANDARD">STANDARD</option>
+                    <option value="EXPORT_CONTROLLED">EXPORT_CONTROLLED</option>
+                    <option value="ITAR_RESTRICTED">ITAR_RESTRICTED</option>
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
             <div className="flex gap-4 p-6 pt-4 border-t border-slate-100 shrink-0">

@@ -26,6 +26,14 @@ public class AdminCreateUserRequest {
     @Size(max = 150, message = "Full name must be at most 150 characters")
     private String fullName; // optional
 
+    @Size(max = 60, message = "Citizenship country must be at most 60 characters")
+    private String citizenshipCountry; // optional (e.g. US, IN)
+
+    @Size(max = 40, message = "Security clearance must be at most 40 characters")
+    private String securityClearance; // optional: STANDARD | EXPORT_CONTROLLED | ITAR_RESTRICTED
+
+    private Boolean itarAuthorized;
+
     @NotEmpty(message = "At least one role is required")
     private Set<String> roles;
 }

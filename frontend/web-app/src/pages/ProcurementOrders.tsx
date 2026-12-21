@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { ShoppingCart, Plus, RefreshCw, Trash2, Edit3, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
+import { ShoppingCart, Plus, RefreshCw, Trash2, Edit3, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Globe, Lock, Download, FileText, Truck, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import api from '../api/axios';
-import { Supplier, PurchaseOrderResponse, PurchaseOrderRequest, POLineItemDTO, OrganizationProfile, PurchaseRequisition } from '../types/procurement';
+import { Supplier, PurchaseOrderResponse, PurchaseOrderRequest, POLineItemDTO, OrganizationProfile, PurchaseRequisition, ExportLicence, ExportLicenceRequest, SupplierAsn, SupplierPoDocument } from '../types/procurement';
 import { MaterialReceiptFromPOModal } from '../components/MaterialReceiptFromPOModal';
 import { POApprovalModal } from '../components/POApprovalModal';
 import { ReceiptModal } from '../components/ReceiptModal';
@@ -36,8 +36,33 @@ const ProcurementOrders = () => {
   const [selectedPOForApproval, setSelectedPOForApproval] = useState<PurchaseOrderResponse | null>(null);
   const [editingPO, setEditingPO] = useState<PurchaseOrderResponse | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [asnsByPo, setAsnsByPo] = useState<Record<number, SupplierAsn[]>>({});
+  const [docsByPo, setDocsByPo] = useState<Record<number, SupplierPoDocument[]>>({});
   const [selectedPOForReceipt, setSelectedPOForReceipt] = useState<PurchaseOrderResponse | null>(null);
   const [orgProfile, setOrgProfile] = useState<OrganizationProfile | null>(null);
+  const [activeTab, setActiveTab] = useState<'orders' | 'licences'>('orders');
+  const [exportLicences, setExportLicences] = useState<ExportLicence[]>([]);
+  const [showLicenceModal, setShowLicenceModal] = useState(false);
+  const [editingLicence, setEditingLicence] = useState<ExportLicence | null>(null);
+  const [licenceForm, setLicenceForm] = useState<ExportLicenceRequest>({
+    licenceNumber: '',
+    licenceType: 'DSP_5',
+    regime: 'ITAR',
+    authority: 'DDTC',
+    eccnOrUsmlCategory: '',
+    destinationCountry: '',
+    endUserName: '',
+    screeningStatus: 'PENDING',
+    screeningNotes: '',
+    authorizedQty: undefined,
+    authorizedValue: undefined,
+    currency: 'USD',
+    issueDate: '',
+    expiryDate: '',
+    status: 'ACTIVE',
+    notes: '',
+  });
+  const canScreenEndUsers = hasAnyRole(user?.roles, ['MANAGER', 'ADMIN']);
 
   const location = useLocation();
   const state = location.state as { prefillItems?: any[], woNumber?: string } | null;
@@ -61,18 +86,30 @@ const ProcurementOrders = () => {
   const [deliveryTerms, setDeliveryTerms] = useState('');
   const [exciseDuty, setExciseDuty] = useState('');
   const [termsAndConditions, setTermsAndConditions] = useState('');
+  // Step 5B: AS9100 §8.4 Flow-Down & Export Compliance
+  const [requireCoc, setRequireCoc] = useState(true);
+  const [requireCounterfeitPrevention, setRequireCounterfeitPrevention] = useState(true);
+  const [requireRightOfAccess, setRequireRightOfAccess] = useState(true);
+  const [requireRecordRetention, setRequireRecordRetention] = useState(true);
+  const [minShelfLifePercent, setMinShelfLifePercent] = useState<number | ''>('');
+  const [flowDownNotes, setFlowDownNotes] = useState('');
+  const [exportLicenceId, setExportLicenceId] = useState<number | ''>('');
+  const [endUserName, setEndUserName] = useState('');
+  const [endUserCountry, setEndUserCountry] = useState('');
+  const [endUseStatement, setEndUseStatement] = useState('');
 
   const fetchData = async () => {
     setLoading(true);
     try {
       // Assuming a GET /purchase-orders endpoint exists, otherwise we just handle creation for now
       // Since we didn't explicitly implement GET /purchase-orders in backend, we'll gracefully handle 404s
-            const [suppRes, orderRes, partsRes, orgRes, prRes] = await Promise.allSettled([
+      const [suppRes, orderRes, partsRes, orgRes, prRes, licRes] = await Promise.allSettled([
         procurementApi.get('/suppliers'),
         procurementApi.get('/purchase-orders'),
         api.get('/inventory'),
         procurementApi.get('/organization-profile'),
         procurementApi.get('/purchase-requisitions'),
+        procurementApi.get('/purchase-orders/export-licences'),
       ]);
 
       // Separate call so a store-side failure never blocks the PO list itself.
@@ -93,6 +130,7 @@ const ProcurementOrders = () => {
       // Only DRAFT PRs are "approved and ready" — see the PR approval workflow (Fix 3):
       // a PR only reaches DRAFT after being approved from PENDING_APPROVAL.
       if (prRes.status === 'fulfilled') setAvailablePrs(prRes.value.data.filter((pr: PurchaseRequisition) => pr.status === 'DRAFT'));
+      if (licRes.status === 'fulfilled') setExportLicences(licRes.value.data);
     } catch (err) {
       console.error(err);
     } finally {
@@ -135,6 +173,16 @@ const ProcurementOrders = () => {
     setDeliveryTerms(orgProfile?.defaultDeliveryTerms || '');
     setExciseDuty(orgProfile?.defaultExciseDuty || '');
     setTermsAndConditions(orgProfile?.termsAndConditions || '');
+    setRequireCoc(true);
+    setRequireCounterfeitPrevention(true);
+    setRequireRightOfAccess(true);
+    setRequireRecordRetention(true);
+    setMinShelfLifePercent('');
+    setFlowDownNotes('');
+    setExportLicenceId('');
+    setEndUserName('');
+    setEndUserCountry('');
+    setEndUseStatement('');
   };
 
   const handleOpenCreate = () => {
@@ -162,6 +210,16 @@ const ProcurementOrders = () => {
     setDeliveryTerms(po.deliveryTerms || '');
     setExciseDuty(po.exciseDuty || '');
     setTermsAndConditions(po.termsAndConditions || '');
+    setRequireCoc(po.requireCoc ?? true);
+    setRequireCounterfeitPrevention(po.requireCounterfeitPrevention ?? true);
+    setRequireRightOfAccess(po.requireRightOfAccess ?? true);
+    setRequireRecordRetention(po.requireRecordRetention ?? true);
+    setMinShelfLifePercent(po.minShelfLifePercent ?? '');
+    setFlowDownNotes(po.flowDownNotes || '');
+    setExportLicenceId(po.exportLicenceId || '');
+    setEndUserName(po.endUserName || '');
+    setEndUserCountry(po.endUserCountry || '');
+    setEndUseStatement(po.endUseStatement || '');
     setShowModal(true);
   };
 
@@ -224,6 +282,16 @@ const ProcurementOrders = () => {
       deliveryTerms: deliveryTerms || undefined,
       exciseDuty: exciseDuty || undefined,
       termsAndConditions: termsAndConditions || undefined,
+      requireCoc,
+      requireCounterfeitPrevention,
+      requireRightOfAccess,
+      requireRecordRetention,
+      minShelfLifePercent: minShelfLifePercent === '' ? undefined : Number(minShelfLifePercent),
+      flowDownNotes: flowDownNotes.trim() || undefined,
+      exportLicenceId: exportLicenceId ? Number(exportLicenceId) : undefined,
+      endUserName: endUserName.trim() || undefined,
+      endUserCountry: endUserCountry.trim().toUpperCase() || undefined,
+      endUseStatement: endUseStatement.trim() || undefined,
       items: items.map(item => ({
         ...item,
         quantity: Number(item.quantity),
@@ -247,6 +315,138 @@ const ProcurementOrders = () => {
       setShowModal(false);
       setEditingPO(null);
       resetForm();
+      fetchData();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleToggleExpand = (poId: number) => {
+    const next = expandedId === poId ? null : poId;
+    setExpandedId(next);
+    if (next) {
+      procurementApi.get<SupplierAsn[]>(`/purchase-orders/${poId}/asns`)
+        .then(res => setAsnsByPo(prev => ({ ...prev, [poId]: res.data || [] })))
+        .catch(() => {});
+      procurementApi.get<SupplierPoDocument[]>(`/purchase-orders/${poId}/documents`)
+        .then(res => setDocsByPo(prev => ({ ...prev, [poId]: res.data || [] })))
+        .catch(() => {});
+    }
+  };
+
+  const handleDownloadSupplierDoc = async (doc: SupplierPoDocument) => {
+    try {
+      const res = await procurementApi.get(`/purchase-orders/documents/${doc.id}/download`, { responseType: 'blob' });
+      const url = window.URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.fileName;
+      a.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Failed to download supplier document.');
+    }
+  };
+
+  const handleClosePo = async (po: PurchaseOrderResponse) => {
+    const closureNotes = window.prompt(
+      `Formally close ${po.poNumber} (${po.status})?\nOptional closure remarks (e.g. "All accepted & reconciled" or "Short-closed per buyer"):`,
+      ''
+    );
+    if (closureNotes === null) return;
+    try {
+      const res = await procurementApi.post<PurchaseOrderResponse>(`/purchase-orders/${po.id}/close`, {
+        remarks: closureNotes.trim() || undefined,
+      });
+      toast.success(`${po.poNumber} formally closed.`);
+      setOrders(orders.map(o => o.id === po.id ? res.data : o));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const openCreateLicence = () => {
+    setEditingLicence(null);
+    setLicenceForm({
+      licenceNumber: '',
+      licenceType: 'DSP_5',
+      regime: 'ITAR',
+      authority: 'DDTC',
+      eccnOrUsmlCategory: '',
+      destinationCountry: '',
+      endUserName: '',
+      screeningStatus: 'PENDING',
+      screeningNotes: '',
+      authorizedQty: undefined,
+      authorizedValue: undefined,
+      currency: 'USD',
+      issueDate: '',
+      expiryDate: '',
+      status: 'ACTIVE',
+      notes: '',
+    });
+    setShowLicenceModal(true);
+  };
+
+  const openEditLicence = (lic: ExportLicence) => {
+    setEditingLicence(lic);
+    setLicenceForm({
+      licenceNumber: lic.licenceNumber,
+      licenceType: lic.licenceType,
+      regime: lic.regime,
+      authority: lic.authority || '',
+      eccnOrUsmlCategory: lic.eccnOrUsmlCategory || '',
+      destinationCountry: lic.destinationCountry || '',
+      endUserName: lic.endUserName || '',
+      screeningStatus: lic.screeningStatus,
+      screeningNotes: lic.screeningNotes || '',
+      authorizedQty: lic.authorizedQty ?? undefined,
+      authorizedValue: lic.authorizedValue ?? undefined,
+      currency: lic.currency || 'USD',
+      issueDate: lic.issueDate || '',
+      expiryDate: lic.expiryDate,
+      status: lic.status,
+      notes: lic.notes || '',
+    });
+    setShowLicenceModal(true);
+  };
+
+  const handleSaveLicence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const payload: ExportLicenceRequest = {
+        ...licenceForm,
+        licenceNumber: licenceForm.licenceNumber.trim().toUpperCase(),
+        destinationCountry: licenceForm.destinationCountry?.trim().toUpperCase() || undefined,
+        issueDate: licenceForm.issueDate || undefined,
+      };
+      if (editingLicence) {
+        await procurementApi.put(`/purchase-orders/export-licences/${editingLicence.id}`, payload);
+        toast.success('Export licence updated.');
+      } else {
+        await procurementApi.post('/purchase-orders/export-licences', payload);
+        toast.success('Export licence registered.');
+      }
+      setShowLicenceModal(false);
+      fetchData();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleScreenLicence = async (lic: ExportLicence, nextStatus: 'CLEAR' | 'HOLD' | 'DENIED') => {
+    const notes = window.prompt(
+      `Set End-User Screening for ${lic.licenceNumber} (${lic.endUserName || 'N/A'}) to ${nextStatus}.\nOptional screening notes:`,
+      lic.screeningNotes || ''
+    );
+    if (notes === null) return;
+    try {
+      await procurementApi.post(`/purchase-orders/export-licences/${lic.id}/screen`, {
+        screeningStatus: nextStatus,
+        screeningNotes: notes.trim(),
+      });
+      toast.success(`Screening updated to ${nextStatus}.`);
+      fetchData();
     } catch (err) {
       console.error(err);
     }
@@ -316,13 +516,23 @@ const ProcurementOrders = () => {
           <p className="text-slate-500 text-sm font-medium mt-1">Draft and track supplier orders</p>
         </div>
         <div className="flex gap-3">
+          <div className="flex bg-slate-100 p-1 rounded-xl">
+            <button onClick={() => setActiveTab('orders')}
+              className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all ${activeTab === 'orders' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+              Purchase Orders ({orders.length})
+            </button>
+            <button onClick={() => setActiveTab('licences')}
+              className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'licences' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
+              <Globe size={13} /> Export Licences ({exportLicences.length})
+            </button>
+          </div>
           <button
             onClick={fetchData}
             className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition-all"
           >
             <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
           </button>
-          {canManage && (
+          {canManage && activeTab === 'orders' && (
             <button
               onClick={handleOpenCreate}
               className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl transition-all shadow-lg shadow-blue-600/20"
@@ -331,9 +541,116 @@ const ProcurementOrders = () => {
               Draft PO
             </button>
           )}
+          {canManage && activeTab === 'licences' && (
+            <button
+              onClick={openCreateLicence}
+              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl transition-all shadow-lg shadow-indigo-600/20"
+            >
+              <Plus size={18} />
+              New Export Licence
+            </button>
+          )}
         </div>
       </div>
 
+      {activeTab === 'licences' ? (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-xs tracking-wider">
+                <tr>
+                  <th className="px-6 py-4">Licence / TAA</th>
+                  <th className="px-6 py-4">Regime &amp; Dest</th>
+                  <th className="px-6 py-4">End User Screening</th>
+                  <th className="px-6 py-4">Qty Quota</th>
+                  <th className="px-6 py-4">Value Quota</th>
+                  <th className="px-6 py-4">Expiry</th>
+                  <th className="px-6 py-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {exportLicences.map(lic => (
+                  <tr key={lic.id} className="hover:bg-slate-50/50">
+                    <td className="px-6 py-4">
+                      <div className="font-mono font-black text-slate-900">{lic.licenceNumber}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {lic.licenceType}{lic.authority ? ` · ${lic.authority}` : ''}{lic.eccnOrUsmlCategory ? ` · ${lic.eccnOrUsmlCategory}` : ''}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <span className={`px-2 py-0.5 text-[10px] font-black rounded border ${
+                        lic.regime === 'ITAR' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}>
+                        {lic.regime}
+                      </span>
+                      {lic.destinationCountry && (
+                        <span className="ml-1.5 text-xs font-mono font-bold text-slate-700">{lic.destinationCountry}</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="text-xs font-bold text-slate-800">{lic.endUserName || '—'}</div>
+                      <span className={`inline-block mt-0.5 px-2 py-0.5 text-[10px] font-black rounded-full border ${
+                        lic.screeningStatus === 'CLEAR' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                        lic.screeningStatus === 'DENIED' ? 'bg-red-100 text-red-700 border-red-200' :
+                        lic.screeningStatus === 'HOLD' ? 'bg-orange-100 text-orange-700 border-orange-200' :
+                        'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}>
+                        {lic.screeningStatus}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-xs font-mono">
+                      {lic.authorizedQty != null ? `${lic.usedQty} / ${lic.authorizedQty}` : `${lic.usedQty} / ∞`}
+                    </td>
+                    <td className="px-6 py-4 text-xs font-mono">
+                      {lic.authorizedValue != null
+                        ? `${lic.currency} ${Number(lic.usedValue).toLocaleString()} / ${Number(lic.authorizedValue).toLocaleString()}`
+                        : `${lic.currency} ${Number(lic.usedValue).toLocaleString()} / ∞`}
+                    </td>
+                    <td className="px-6 py-4 text-xs">
+                      <span className={lic.expired ? 'text-red-600 font-black' : 'text-slate-700 font-medium'}>
+                        {lic.expiryDate}{lic.expired ? ' · EXPIRED' : ''}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex justify-end gap-1.5">
+                        {canScreenEndUsers && (
+                          <>
+                            <button onClick={() => handleScreenLicence(lic, 'CLEAR')}
+                              className="px-2 py-1 text-[10px] font-black bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg">
+                              Clear
+                            </button>
+                            <button onClick={() => handleScreenLicence(lic, 'HOLD')}
+                              className="px-2 py-1 text-[10px] font-black bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg">
+                              Hold
+                            </button>
+                            <button onClick={() => handleScreenLicence(lic, 'DENIED')}
+                              className="px-2 py-1 text-[10px] font-black bg-red-50 text-red-700 hover:bg-red-100 rounded-lg">
+                              Deny
+                            </button>
+                          </>
+                        )}
+                        {canManage && (
+                          <button onClick={() => openEditLicence(lic)} title="Edit licence"
+                            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg">
+                            <Edit3 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {exportLicences.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-6 py-12 text-center text-slate-400 text-sm">
+                      No Export Licences / TAAs registered yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -357,7 +674,7 @@ const ProcurementOrders = () => {
                 <td className="px-6 py-4">
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setExpandedId(isExpanded ? null : order.id)}
+                      onClick={() => handleToggleExpand(order.id)}
                       title="View line items"
                       className="p-0.5 text-slate-400 hover:text-slate-700"
                     >
@@ -382,6 +699,16 @@ const ProcurementOrders = () => {
                     ) : order.remarks?.startsWith('AUTO-RAISED') && (
                       <span title={order.remarks} className="px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase rounded bg-violet-100 text-violet-700 border border-violet-200">
                         AUTO
+                      </span>
+                    )}
+                    {order.exportControlSummary && (
+                      <span title={order.exportControlSummary} className="px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase rounded bg-red-50 text-red-700 border border-red-200 flex items-center gap-0.5">
+                        <Lock size={9} /> Controlled
+                      </span>
+                    )}
+                    {order.exportLicenceNumber && (
+                      <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        {order.exportLicenceNumber}
                       </span>
                     )}
                   </div>
@@ -485,6 +812,14 @@ const ProcurementOrders = () => {
                       Record Material Receipt →
                     </button>
                   )}
+                  {(order.status === 'RECEIVED' || order.status === 'PARTIALLY_RECEIVED') && canManage && (
+                    <button
+                      onClick={() => handleClosePo(order)}
+                      className="ml-2 px-3 py-1.5 bg-slate-800 hover:bg-black text-white text-xs font-bold rounded-xl transition-all"
+                    >
+                      Close PO
+                    </button>
+                  )}
                 </td>
               </tr>
               {isExpanded && (
@@ -559,6 +894,85 @@ const ProcurementOrders = () => {
                         Work Order {order.sourceWoNumber} is still short — some of this PO's quantity was rejected in QA and hasn't been replaced yet.
                       </div>
                     )}
+                    <div className="mt-3 p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-1.5">
+                      <div className="font-black text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                        <ShieldCheck size={12} className="text-indigo-600" /> AS9100 §8.4 Flow-Down &amp; Trade Compliance
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {order.requireCoc && <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">CoC / MTR</span>}
+                        {order.requireCounterfeitPrevention && <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">AS5553 Counterfeit Prevention</span>}
+                        {order.requireRightOfAccess && <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">Right of Access</span>}
+                        {order.requireRecordRetention && <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">10-Yr Record Retention</span>}
+                        {order.minShelfLifePercent != null && <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-700 font-bold">Min Shelf Life ≥{order.minShelfLifePercent}%</span>}
+                        {order.exportLicenceNumber && <span className="px-2 py-0.5 rounded bg-red-50 text-red-700 font-mono font-bold">Licence: {order.exportLicenceNumber}</span>}
+                      </div>
+                      {order.endUserName && (
+                        <div className="text-slate-600">End User: <b>{order.endUserName}</b>{order.endUserCountry ? ` (${order.endUserCountry})` : ''}</div>
+                      )}
+                      {order.exportControlSummary && (
+                        <div className="text-red-700 font-semibold">Controlled Items: {order.exportControlSummary}</div>
+                      )}
+                      {order.flowDownNotes && <div className="text-slate-500">Notes: {order.flowDownNotes}</div>}
+                      {order.acknowledgedAt && (
+                        <div className="text-emerald-700 font-semibold flex items-center gap-1 pt-1 border-t border-slate-100">
+                          <CheckCircle2 size={12} /> Acknowledged by <b>{order.acknowledgedBy}</b> on {new Date(order.acknowledgedAt).toLocaleString()}
+                          {order.promisedDeliveryDate ? ` · Promised Delivery: ${order.promisedDeliveryDate}` : ''}
+                          {order.acknowledgementNotes ? ` — "${order.acknowledgementNotes}"` : ''}
+                        </div>
+                      )}
+                      {order.closedAt && (
+                        <div className="text-slate-500 pt-1 border-t border-slate-100">
+                          Closed by <b>{order.closedBy}</b> on {new Date(order.closedAt).toLocaleString()}
+                          {order.closureRemarks ? ` — "${order.closureRemarks}"` : ''}
+                        </div>
+                      )}
+                    </div>
+                    {((asnsByPo[order.id]?.length || 0) > 0 || (docsByPo[order.id]?.length || 0) > 0) && (
+                      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-2">
+                          <div className="font-black text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                            <Truck size={12} className="text-cyan-600" /> Supplier ASNs ({asnsByPo[order.id]?.length || 0})
+                          </div>
+                          {(asnsByPo[order.id] || []).length === 0 ? (
+                            <p className="text-slate-400">No ASNs submitted yet.</p>
+                          ) : (asnsByPo[order.id] || []).map(asn => (
+                            <div key={asn.id} className="p-2 bg-slate-50 rounded-lg border border-slate-100 space-y-1">
+                              <div className="flex justify-between font-bold">
+                                <span className="font-mono">{asn.asnNumber}</span>
+                                <span className="px-1.5 py-0.5 text-[9px] rounded bg-cyan-50 text-cyan-700 border border-cyan-200">{asn.status}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {asn.carrier || 'Carrier N/A'}{asn.trackingNumber ? ` · ${asn.trackingNumber}` : ''}{asn.packingSlipNumber ? ` · Slip ${asn.packingSlipNumber}` : ''}
+                              </div>
+                              {asn.lines?.map((l, idx) => (
+                                <div key={idx} className="text-[10px] font-mono text-slate-600">
+                                  {l.skuCode} ×{l.shippedQuantity}{l.batchNumber ? ` · Batch ${l.batchNumber}` : ''}{l.heatLotNumber ? ` · Heat ${l.heatLotNumber}` : ''}{l.expiryDate ? ` · Exp ${l.expiryDate}` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="p-3 bg-white border border-slate-200 rounded-xl text-xs space-y-2">
+                          <div className="font-black text-slate-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+                            <FileText size={12} className="text-indigo-600" /> Supplier Docs (CoC / 8130-3 / FAIR) ({docsByPo[order.id]?.length || 0})
+                          </div>
+                          {(docsByPo[order.id] || []).length === 0 ? (
+                            <p className="text-slate-400">No supplier documents uploaded yet.</p>
+                          ) : (docsByPo[order.id] || []).map(doc => (
+                            <div key={doc.id} className="flex items-center justify-between p-2 bg-slate-50 rounded-lg border border-slate-100">
+                              <div className="min-w-0">
+                                <div className="font-bold truncate">{doc.docNumber} · {doc.title}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">{doc.docType} · SHA256 {doc.sha256Checksum.slice(0, 10)}...</div>
+                              </div>
+                              <button type="button" onClick={() => handleDownloadSupplierDoc(doc)}
+                                className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg shrink-0" title="Download">
+                                <Download size={14} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </td>
                 </tr>
               )}
@@ -578,6 +992,7 @@ const ProcurementOrders = () => {
         </table>
         </div>
       </div>
+      )}
 
       {/* Modal */}
       {showModal && (
@@ -685,6 +1100,75 @@ const ProcurementOrders = () => {
                     <textarea rows={6} value={termsAndConditions} onChange={e => setTermsAndConditions(e.target.value)}
                       className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-mono text-xs"
                       placeholder="One clause per line — numbered automatically on the printed PO." />
+                  </div>
+                </div>
+
+                {/* Step 5B: AS9100 §8.4 Quality Flow-Downs & Export Control */}
+                <div className="border-t border-slate-100 pt-6 space-y-4">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck size={16} className="text-indigo-600" /> AS9100 §8.4 Flow-Down Clauses &amp; Trade Compliance
+                  </h3>
+                  {items.some(i => {
+                    const p = parts.find(pt => pt.serialNumber === i.skuCode);
+                    return p?.exportControlled || (p?.exportControlRegime && p.exportControlRegime !== 'NONE');
+                  }) && (
+                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-800 font-semibold">
+                      Export-controlled (ITAR/EAR) items are included on this PO. Cross-border suppliers require an active Export Licence / TAA below.
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={requireCoc} onChange={e => setRequireCoc(e.target.checked)} />
+                      Mandatory CoC / Material Test Report
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={requireCounterfeitPrevention} onChange={e => setRequireCounterfeitPrevention(e.target.checked)} />
+                      AS5553 Counterfeit Part Prevention
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={requireRightOfAccess} onChange={e => setRequireRightOfAccess(e.target.checked)} />
+                      Right of Access (Customer &amp; Authority)
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={requireRecordRetention} onChange={e => setRequireRecordRetention(e.target.checked)} />
+                      10-Year Quality Record Retention
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Min Shelf Life at Receipt (%)</label>
+                      <input type="number" min={0} max={100} placeholder="e.g. 80" value={minShelfLifePercent}
+                        onChange={e => setMinShelfLifePercent(e.target.value === '' ? '' : Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Export Licence / TAA</label>
+                      <select value={exportLicenceId} onChange={e => setExportLicenceId(e.target.value ? Number(e.target.value) : '')}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+                        <option value="">None (Domestic / Unrestricted)</option>
+                        {exportLicences.filter(l => l.status === 'ACTIVE').map(l => (
+                          <option key={l.id} value={l.id}>
+                            {l.licenceNumber} ({l.regime}{l.destinationCountry ? ` → ${l.destinationCountry}` : ''}, {l.screeningStatus}, exp {l.expiryDate})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End User Name</label>
+                      <input type="text" value={endUserName} onChange={e => setEndUserName(e.target.value)} placeholder="End-user organization"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-1">End-User Country (ISO)</label>
+                      <input type="text" value={endUserCountry} onChange={e => setEndUserCountry(e.target.value.toUpperCase())} placeholder="e.g. IN, US, GB"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono uppercase" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Additional Flow-Down Instructions</label>
+                    <input type="text" value={flowDownNotes} onChange={e => setFlowDownNotes(e.target.value)}
+                      placeholder="e.g. DPAS DO-A1 rating, NADCAP NDT cert mandatory..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
                   </div>
                 </div>
 
@@ -817,6 +1301,114 @@ const ProcurementOrders = () => {
             parts={parts}
           />
         </ReceiptModal>
+      )}
+
+      {/* Export Licence / TAA Modal (Step 5B) */}
+      {showLicenceModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-xl shadow-2xl flex flex-col max-h-[90vh]">
+            <div className="p-6 border-b border-slate-100">
+              <h2 className="text-lg font-black text-slate-900">
+                {editingLicence ? `Edit Licence ${editingLicence.licenceNumber}` : 'Register Export Licence / TAA'}
+              </h2>
+            </div>
+            <form onSubmit={handleSaveLicence} className="p-6 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Licence Number *</label>
+                  <input required value={licenceForm.licenceNumber} placeholder="DSP-5-2026-001"
+                    onChange={e => setLicenceForm({ ...licenceForm, licenceNumber: e.target.value.toUpperCase() })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Type *</label>
+                  <select value={licenceForm.licenceType} onChange={e => setLicenceForm({ ...licenceForm, licenceType: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold">
+                    <option value="DSP_5">DSP-5 (Permanent Export)</option>
+                    <option value="DSP_73">DSP-73 (Temporary Export)</option>
+                    <option value="TAA">TAA (Tech Assistance Agreement)</option>
+                    <option value="BIS_EAR">BIS EAR Licence</option>
+                    <option value="EXEMPTION">Licence Exemption</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Regime *</label>
+                  <select value={licenceForm.regime} onChange={e => setLicenceForm({ ...licenceForm, regime: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold">
+                    <option value="ITAR">ITAR</option>
+                    <option value="EAR">EAR</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Destination Country (ISO)</label>
+                  <input value={licenceForm.destinationCountry || ''} placeholder="e.g. IN, GB"
+                    onChange={e => setLicenceForm({ ...licenceForm, destinationCountry: e.target.value.toUpperCase() })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono uppercase" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Authority</label>
+                  <input value={licenceForm.authority || ''} placeholder="DDTC / BIS / DGFT"
+                    onChange={e => setLicenceForm({ ...licenceForm, authority: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">USML / ECCN Category</label>
+                  <input value={licenceForm.eccnOrUsmlCategory || ''} placeholder="USML Cat VIII(h)"
+                    onChange={e => setLicenceForm({ ...licenceForm, eccnOrUsmlCategory: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">End User Name</label>
+                  <input value={licenceForm.endUserName || ''} placeholder="Customer / Partner"
+                    onChange={e => setLicenceForm({ ...licenceForm, endUserName: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Screening Status</label>
+                  <select value={licenceForm.screeningStatus || 'PENDING'} onChange={e => setLicenceForm({ ...licenceForm, screeningStatus: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold">
+                    <option value="PENDING">PENDING</option>
+                    <option value="CLEAR">CLEAR</option>
+                    <option value="HOLD">HOLD</option>
+                    <option value="DENIED">DENIED</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Authorized Qty Cap</label>
+                  <input type="number" min={1} placeholder="Unlimited if empty" value={licenceForm.authorizedQty ?? ''}
+                    onChange={e => setLicenceForm({ ...licenceForm, authorizedQty: e.target.value ? Number(e.target.value) : undefined })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Authorized Value Cap</label>
+                  <input type="number" min={1} step="0.01" placeholder="Unlimited if empty" value={licenceForm.authorizedValue ?? ''}
+                    onChange={e => setLicenceForm({ ...licenceForm, authorizedValue: e.target.value ? Number(e.target.value) : undefined })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Issue Date</label>
+                  <input type="date" value={licenceForm.issueDate || ''}
+                    onChange={e => setLicenceForm({ ...licenceForm, issueDate: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Expiry Date *</label>
+                  <input required type="date" value={licenceForm.expiryDate}
+                    onChange={e => setLicenceForm({ ...licenceForm, expiryDate: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={() => setShowLicenceModal(false)}
+                  className="px-4 py-2 text-slate-600 font-bold text-sm">Cancel</button>
+                <button type="submit"
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl">
+                  {editingLicence ? 'Save Changes' : 'Create Licence'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

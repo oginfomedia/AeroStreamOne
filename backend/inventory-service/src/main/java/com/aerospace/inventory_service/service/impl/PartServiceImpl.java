@@ -75,6 +75,7 @@ public class PartServiceImpl implements PartService {
              dto.getMinStock(), dto.getReorderLevel(), dto.getMaxStock()
         );
         Part part = mapper.toEntity(dto);
+        normalizeAndValidateExportControl(part);
         validateSerialEffectivity(part.getEffectivitySerialFrom(), part.getEffectivitySerialTo());
         Part saved = partRepository.save(part);
 
@@ -934,11 +935,56 @@ public class PartServiceImpl implements PartService {
         }
         if (dto.getEffectivitySerialFrom() != null) part.setEffectivitySerialFrom(blankToNull(dto.getEffectivitySerialFrom()));
         if (dto.getEffectivitySerialTo() != null) part.setEffectivitySerialTo(blankToNull(dto.getEffectivitySerialTo()));
+        if (dto.getExportControlRegime() != null && !dto.getExportControlRegime().isBlank()) {
+            part.setExportControlRegime(dto.getExportControlRegime().trim().toUpperCase());
+        }
+        if (dto.getExportControlled() != null) {
+            part.setExportControlled(dto.getExportControlled());
+            if (!dto.getExportControlled() && dto.getExportControlRegime() == null) {
+                part.setExportControlRegime("NONE");
+                part.setMinimumClearanceLevel("STANDARD");
+            }
+        }
+        if (dto.getEccnOrUsmlCode() != null) part.setEccnOrUsmlCode(blankToNull(dto.getEccnOrUsmlCode()));
+        if (dto.getMinimumClearanceLevel() != null && !dto.getMinimumClearanceLevel().isBlank()) {
+            part.setMinimumClearanceLevel(dto.getMinimumClearanceLevel().trim().toUpperCase());
+        }
+        normalizeAndValidateExportControl(part);
         validateSerialEffectivity(part.getEffectivitySerialFrom(), part.getEffectivitySerialTo());
 
         Part saved = partRepository.save(part);
         checkAndPublishLowStock(saved, totalApprovedStock(saved.getId()), null, null);
         return mapWithLiveStock(saved, null);
+    }
+
+    private static void normalizeAndValidateExportControl(Part part) {
+        String regime = part.getExportControlRegime() == null || part.getExportControlRegime().isBlank()
+                ? "NONE" : part.getExportControlRegime().trim().toUpperCase();
+        if (!java.util.Set.of("NONE", "EAR", "ITAR").contains(regime)) {
+            throw new IllegalArgumentException("Invalid exportControlRegime '" + regime + "'. Allowed: NONE, EAR, ITAR.");
+        }
+        String clearance = part.getMinimumClearanceLevel() == null || part.getMinimumClearanceLevel().isBlank()
+                ? "STANDARD" : part.getMinimumClearanceLevel().trim().toUpperCase();
+        if (!java.util.Set.of("STANDARD", "EXPORT_CONTROLLED", "ITAR_RESTRICTED").contains(clearance)) {
+            throw new IllegalArgumentException(
+                    "Invalid minimumClearanceLevel '" + clearance + "'. Allowed: STANDARD, EXPORT_CONTROLLED, ITAR_RESTRICTED.");
+        }
+        if ("ITAR".equals(regime)) {
+            part.setExportControlled(true);
+            clearance = "ITAR_RESTRICTED";
+        } else if ("EAR".equals(regime)) {
+            part.setExportControlled(true);
+            if ("STANDARD".equals(clearance)) clearance = "EXPORT_CONTROLLED";
+        } else if (part.isExportControlled() && "STANDARD".equals(clearance)) {
+            clearance = "EXPORT_CONTROLLED";
+        } else if ("ITAR_RESTRICTED".equals(clearance) || "EXPORT_CONTROLLED".equals(clearance)) {
+            part.setExportControlled(true);
+        }
+        part.setExportControlRegime(regime);
+        part.setMinimumClearanceLevel(clearance);
+        if (part.getEccnOrUsmlCode() != null && part.getEccnOrUsmlCode().isBlank()) {
+            part.setEccnOrUsmlCode(null);
+        }
     }
 
     @Override

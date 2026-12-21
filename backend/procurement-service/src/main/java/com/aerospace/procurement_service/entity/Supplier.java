@@ -65,6 +65,27 @@ public class Supplier {
     @Column(name = "iso9001_expiry_date")
     private LocalDate iso9001ExpiryDate;
 
+    // Step 5B: Dedicated NADCAP special-process & DDTC ITAR vendor registration tracking
+    @Column(name = "nadcap_status", length = 40)
+    private String nadcapStatus; // CERTIFIED | PENDING | EXPIRED | NOT_APPLICABLE
+
+    @Column(name = "nadcap_certificate_number", length = 100)
+    private String nadcapCertificateNumber;
+
+    @Column(name = "nadcap_scope", length = 255)
+    private String nadcapScope; // e.g. NDT, Heat Treating, Chemical Processing
+
+    @Column(name = "nadcap_expiry_date")
+    private LocalDate nadcapExpiryDate;
+
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "itar_registered", nullable = false)
+    private boolean itarRegistered = false;
+
+    @Column(name = "itar_registration_expiry")
+    private LocalDate itarRegistrationExpiry;
+
     // Automated ASL scorecard (Step 6) — recalculated by ScarServiceImpl on every GRN,
     // QA outcome and SCAR verification. Never set from SupplierRequest.
     @Builder.Default

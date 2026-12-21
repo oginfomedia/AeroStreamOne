@@ -5,7 +5,11 @@ import com.aerospace.procurement_service.dto.POApprovalActionRequest;
 import com.aerospace.procurement_service.dto.POApprovalHistoryDTO;
 import com.aerospace.procurement_service.dto.PurchaseOrderRequest;
 import com.aerospace.procurement_service.dto.PurchaseOrderResponse;
+import com.aerospace.procurement_service.dto.SupplierPortalDTOs.AsnResponse;
+import com.aerospace.procurement_service.dto.SupplierPortalDTOs.PoDocumentResponse;
+import com.aerospace.procurement_service.entity.SupplierPoDocument;
 import com.aerospace.procurement_service.service.PurchaseOrderService;
+import com.aerospace.procurement_service.service.SupplierPortalService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,6 +29,7 @@ import java.util.stream.Collectors;
 public class PurchaseOrderController {
 
     private final PurchaseOrderService poService;
+    private final SupplierPortalService supplierPortalService;
 
     @Audited(action = "CREATE", entityType = "PurchaseOrder")
     @PostMapping
@@ -45,6 +50,12 @@ public class PurchaseOrderController {
     public ResponseEntity<List<com.aerospace.procurement_service.dto.OpenPoForSkuDTO>> openContainingSku(
             @RequestParam String skuCode) {
         return ResponseEntity.ok(poService.findOpenPurchaseOrdersContainingSku(skuCode));
+    }
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','PRODUCTION_ENGINEER','STORE_KEEPER','MANAGER','ADMIN')")
+    @GetMapping("/mrp-supply")
+    public ResponseEntity<List<java.util.Map<String, Object>>> getMrpSupply() {
+        return ResponseEntity.ok(poService.getMrpSupply());
     }
 
     // Only works while status == DRAFT — this is how a PO with a bad SKU/supplier gets fixed
@@ -112,6 +123,55 @@ public class PurchaseOrderController {
     @PostMapping("/{id}/resync-approval-status")
     public ResponseEntity<PurchaseOrderResponse> resyncApprovalStatus(@PathVariable Long id) {
         return ResponseEntity.ok(poService.resyncApprovalStatus(id));
+    }
+
+    // Step 5B: Formal PO close-out
+    @Audited(action = "CLOSE", entityType = "PurchaseOrder")
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','MANAGER','ADMIN')")
+    @PostMapping("/{id}/close")
+    public ResponseEntity<PurchaseOrderResponse> closePurchaseOrder(
+            @PathVariable Long id,
+            @RequestBody(required = false) POApprovalActionRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(poService.closePurchaseOrder(
+                id, authentication.getName(), request != null ? request.getRemarks() : null));
+    }
+
+    // Step 5C: Internal team views supplier-submitted ASNs and CoC / 8130-3 / FAIR docs per PO
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','STORE_KEEPER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/{id}/asns")
+    public ResponseEntity<List<AsnResponse>> getPoAsns(@PathVariable Long id) {
+        return ResponseEntity.ok(supplierPortalService.getAsnsForPo(id));
+    }
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','STORE_KEEPER','MANAGER','ADMIN')")
+    @PostMapping("/asns/{asnId}/status")
+    public ResponseEntity<AsnResponse> updateAsnStatus(
+            @PathVariable Long asnId, @RequestParam String status) {
+        return ResponseEntity.ok(supplierPortalService.updateAsnStatus(asnId, status));
+    }
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','STORE_KEEPER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/{id}/documents")
+    public ResponseEntity<List<PoDocumentResponse>> getPoDocuments(@PathVariable Long id) {
+        return ResponseEntity.ok(supplierPortalService.getDocumentsForPo(id, null));
+    }
+
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','STORE_KEEPER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/documents/{docId}/download")
+    public ResponseEntity<byte[]> downloadPoDocument(@PathVariable Long docId) {
+        SupplierPoDocument doc = supplierPortalService.getDocumentForDownload(docId, null);
+        org.springframework.http.MediaType mt = org.springframework.http.MediaType.APPLICATION_OCTET_STREAM;
+        if (doc.getContentType() != null && !doc.getContentType().isBlank()) {
+            try { mt = org.springframework.http.MediaType.parseMediaType(doc.getContentType()); } catch (Exception ignored) {}
+        }
+        return ResponseEntity.ok()
+                .contentType(mt)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.attachment()
+                                .filename(doc.getFileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .header("X-Document-SHA256", doc.getSha256Checksum())
+                .body(doc.getFileData());
     }
 
     private List<String> rolesOf(Authentication authentication) {

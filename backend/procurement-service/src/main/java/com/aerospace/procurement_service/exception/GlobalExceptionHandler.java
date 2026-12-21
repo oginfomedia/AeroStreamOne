@@ -4,6 +4,7 @@ import java.util.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -41,6 +42,22 @@ public class GlobalExceptionHandler {
         error.put("error", "Validation Error");
         error.put("message", ex.getMessage());
         return ResponseEntity.status(400).body(error);
+    }
+
+    @ExceptionHandler({org.springframework.orm.ObjectOptimisticLockingFailureException.class, jakarta.persistence.OptimisticLockException.class, org.springframework.dao.DataIntegrityViolationException.class})
+    public ResponseEntity<Map<String, String>> handleConcurrencyOrConstraint(Exception ex) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "Conflict");
+        error.put("message", "Concurrent update or duplicate constraint detected. Please refresh and retry.");
+        return ResponseEntity.status(409).body(error);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> handleUploadTooLarge(MaxUploadSizeExceededException ex) {
+        Map<String, String> error = new HashMap<>();
+        error.put("error", "Payload Too Large");
+        error.put("message", "File is too large. The maximum upload size is 25 MB.");
+        return ResponseEntity.status(413).body(error);
     }
 
     // Catch-all for anything not already matched by a more specific handler above (Spring

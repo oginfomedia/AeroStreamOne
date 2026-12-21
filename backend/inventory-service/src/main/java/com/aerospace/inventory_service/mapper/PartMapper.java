@@ -52,6 +52,15 @@ public class PartMapper {
         builder.maxOutTimeMinutes(dto.getMaxOutTimeMinutes());
         builder.storageTempRange(dto.getStorageTempRange());
 
+        if (dto.getExportControlled() != null) builder.exportControlled(dto.getExportControlled());
+        if (dto.getExportControlRegime() != null && !dto.getExportControlRegime().isBlank()) {
+            builder.exportControlRegime(dto.getExportControlRegime().trim().toUpperCase());
+        }
+        builder.eccnOrUsmlCode(dto.getEccnOrUsmlCode());
+        if (dto.getMinimumClearanceLevel() != null && !dto.getMinimumClearanceLevel().isBlank()) {
+            builder.minimumClearanceLevel(dto.getMinimumClearanceLevel().trim().toUpperCase());
+        }
+
         return builder.build();
     }
 
@@ -94,6 +103,10 @@ public class PartMapper {
                 .effectivityFromDate(part.getEffectivityFromDate())
                 .effectivitySerialFrom(part.getEffectivitySerialFrom())
                 .effectivitySerialTo(part.getEffectivitySerialTo())
+                .exportControlled(part.isExportControlled())
+                .exportControlRegime(part.getExportControlRegime() != null ? part.getExportControlRegime() : "NONE")
+                .eccnOrUsmlCode(part.getEccnOrUsmlCode())
+                .minimumClearanceLevel(part.getMinimumClearanceLevel() != null ? part.getMinimumClearanceLevel() : "STANDARD")
                 .version(part.getVersion())
                 .createdAt(part.getCreatedAt())
                 .updatedAt(part.getUpdatedAt())

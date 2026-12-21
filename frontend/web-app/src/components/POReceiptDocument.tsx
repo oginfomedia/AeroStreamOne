@@ -216,6 +216,31 @@ export const POReceiptDocument: React.FC<Props> = ({ po, supplier, org, parts })
         {exciseDuty && <Row label="EXCISE DUTY" value={exciseDuty} />}
       </div>
 
+      {/* Step 5B: AS9100 §8.4 Quality & Export Control Flow-Down Clauses */}
+      {(po.requireCoc || po.requireCounterfeitPrevention || po.requireRightOfAccess || po.requireRecordRetention ||
+        po.minShelfLifePercent != null || po.exportLicenceNumber || po.exportControlSummary || po.flowDownNotes) && (
+        <div className="border border-black p-2 mb-2 text-[10px]">
+          <p className="font-bold uppercase mb-1">AS9100 §8.4 Quality &amp; Export Control Flow-Down Requirements</p>
+          <ul className="list-disc list-inside space-y-0.5">
+            {po.requireCoc && <li>Mandatory Certificate of Conformance (CoC) / Material Test Report (MTR) required with shipment.</li>}
+            {po.requireCounterfeitPrevention && <li>AS5553 Counterfeit Part Prevention: Supply only authentic OEM/OCM parts with full lot traceability.</li>}
+            {po.requireRightOfAccess && <li>Right of Access: Company, Customer, and Regulatory Authorities reserve right of access to supplier facilities and records.</li>}
+            {po.requireRecordRetention && <li>Record Retention: Retain quality and traceability records for minimum 10 years unless otherwise specified.</li>}
+            {po.minShelfLifePercent != null && (
+              <li>Minimum Shelf Life at Receipt: Material must carry at least {po.minShelfLifePercent}% remaining shelf life.</li>
+            )}
+            {po.exportControlSummary && <li>Controlled Items: {po.exportControlSummary}. Unauthorized re-export or transfer is prohibited.</li>}
+            {po.exportLicenceNumber && (
+              <li>
+                Authorized Under Export Licence / TAA: <span className="font-bold font-mono">{po.exportLicenceNumber}</span>
+                {po.endUserName ? ` · End User: ${po.endUserName}${po.endUserCountry ? ` (${po.endUserCountry})` : ''}` : ''}
+              </li>
+            )}
+            {po.flowDownNotes && <li>Additional Flow-Down Instructions: {po.flowDownNotes}</li>}
+          </ul>
+        </div>
+      )}
+
       {termsList.length > 0 && (
         <div className="text-[11px]">
           <p className="font-bold uppercase mb-1">Special Terms and Conditions</p>

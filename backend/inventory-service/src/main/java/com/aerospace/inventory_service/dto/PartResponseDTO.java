@@ -93,6 +93,12 @@ public class PartResponseDTO {
     private String effectivitySerialFrom;
     private String effectivitySerialTo;
 
+    // Module 5 (Step 5A): Trade Compliance & Export Control Classification
+    private boolean exportControlled;
+    private String exportControlRegime;
+    private String eccnOrUsmlCode;
+    private String minimumClearanceLevel;
+
     private Long version;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

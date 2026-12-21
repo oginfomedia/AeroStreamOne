@@ -25,12 +25,14 @@ public class AdminUserController {
     private final AuthService authService;
     private final OperatorSignOffService operatorSignOffService;
 
-    // Set / change / clear (blank) a user's full name and shop-floor badge number
+    // Set / change / clear a user's full name, shop-floor badge number, and Step 5A trade clearance
     @PreAuthorize("hasRole('ADMIN')")
     @PatchMapping("/{id}/profile")
     public ResponseEntity<UserResponse> updateProfile(
             @PathVariable Long id, @Valid @RequestBody UpdateUserProfileRequest request) {
-        return ResponseEntity.ok(operatorSignOffService.updateProfile(id, request.getFullName(), request.getBadgeNumber()));
+        return ResponseEntity.ok(operatorSignOffService.updateProfile(
+                id, request.getFullName(), request.getBadgeNumber(),
+                request.getCitizenshipCountry(), request.getSecurityClearance(), request.getItarAuthorized()));
     }
 
     @PreAuthorize("hasRole('ADMIN')")

@@ -7,6 +7,7 @@ import com.aerospace.procurement_service.dto.VendorInvoiceResponse;
 import com.aerospace.procurement_service.entity.InvoiceStatus;
 import com.aerospace.procurement_service.entity.OrganizationProfile;
 import com.aerospace.procurement_service.entity.POLineItem;
+import com.aerospace.procurement_service.entity.POStatus;
 import com.aerospace.procurement_service.entity.PurchaseOrder;
 import com.aerospace.procurement_service.entity.VendorInvoice;
 import com.aerospace.procurement_service.entity.VendorInvoiceLineItem;
@@ -59,6 +60,13 @@ public class VendorInvoiceServiceImpl implements VendorInvoiceService {
         PurchaseOrder po = poRepository.findById(request.getPurchaseOrderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Purchase Order not found with id " + request.getPurchaseOrderId()));
 
+        if (po.getStatus() == POStatus.DRAFT || po.getStatus() == POStatus.PENDING_APPROVAL
+                || po.getStatus() == POStatus.APPROVED || po.getStatus() == POStatus.REJECTED
+                || po.getStatus() == POStatus.CANCELLED) {
+            throw new IllegalStateException("Cannot invoice PO " + po.getPoNumber()
+                    + " in status " + po.getStatus() + " — PO must be SENT_TO_VENDOR or received first.");
+        }
+
         OrganizationProfile org = organizationProfileService.getProfile();
         BigDecimal priceTolerancePercent = org.getInvoicePriceTolerancePercent() != null
                 ? org.getInvoicePriceTolerancePercent() : BigDecimal.ZERO;
@@ -77,6 +85,12 @@ public class VendorInvoiceServiceImpl implements VendorInvoiceService {
         boolean anyVariance = false;
 
         for (VendorInvoiceLineItemDTO dto : request.getItems()) {
+            if (dto.getInvoicedQuantity() == null || dto.getInvoicedQuantity() < 1) {
+                throw new IllegalArgumentException("Invoiced quantity must be at least 1.");
+            }
+            if (dto.getInvoicedUnitPrice() == null || dto.getInvoicedUnitPrice().signum() < 0) {
+                throw new IllegalArgumentException("Invoiced unit price cannot be negative.");
+            }
             BigDecimal lineTotal = dto.getInvoicedUnitPrice().multiply(BigDecimal.valueOf(dto.getInvoicedQuantity()));
             totalAmount = totalAmount.add(lineTotal);
 
@@ -157,6 +171,26 @@ public class VendorInvoiceServiceImpl implements VendorInvoiceService {
     @Override
     public VendorInvoiceResponse getById(Long id) {
         return mapper.toDTO(findOrThrow(id));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<VendorInvoiceResponse> getForSupplier(Long supplierId) {
+        return invoiceRepository.findByPurchaseOrder_Supplier_IdOrderByInvoiceDateDesc(supplierId).stream()
+                .map(mapper::toDTO)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional
+    public VendorInvoiceResponse createForSupplier(Long supplierId, VendorInvoiceRequest request) {
+        PurchaseOrder po = poRepository.findById(request.getPurchaseOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Purchase Order not found with id " + request.getPurchaseOrderId()));
+        if (po.getSupplier() == null || !po.getSupplier().getId().equals(supplierId)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Purchase Order " + po.getPoNumber() + " belongs to a different supplier.");
+        }
+        return createAndMatch(request);
     }
 
     @Override
