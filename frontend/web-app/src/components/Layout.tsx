@@ -5,8 +5,9 @@ import {
   Plane, ChevronRight, Bell, LogOut, FileMinus,
   Wrench, Factory, ShoppingCart, Users, Truck, ShieldAlert, MapPin, Building2, Receipt, Route, Send, Gauge,
   FileCheck2, ClipboardList, Database, UserCog, History, Clock, Archive, Cog, HardHat, Hammer, CalendarClock,
-  UserCheck, FileText, ShoppingBag, RotateCcw, BookOpen, ListTree, Workflow,
-  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle, GitBranch, FileDiff, FileClock
+  UserCheck, FileText, ShoppingBag, RotateCcw, BookOpen, ListTree, Workflow, Layers,
+  Landmark, Coins, Percent, HandCoins, BarChart3, Banknote, Search, UserCircle, GitBranch, FileDiff, FileClock,
+  Calculator, Briefcase
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useGlobalNotificationToasts } from '../hooks/useGlobalNotificationToasts';
@@ -35,6 +36,27 @@ const navItems = [
     icon: <Wrench size={18} />,
     description: 'Maintenance task management',
     roles: ['PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/mro-fleet',
+    label: 'MRO Fleet & Checks',
+    icon: <Plane size={18} />,
+    description: 'Tail registry, A/B/C/D checks, AD/SB & MEL',
+    roles: ['PRODUCTION_ENGINEER', 'MAINTENANCE_ENGINEER', 'QA_INSPECTOR', 'PRODUCTION_SUPERVISOR', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/mro-task-cards',
+    label: 'MRO Task Cards',
+    icon: <ClipboardList size={18} />,
+    description: 'Routine/NRC cards & Part 66 sign-off',
+    roles: ['PRODUCTION_ENGINEER', 'MAINTENANCE_ENGINEER', 'QA_INSPECTOR', 'PRODUCTION_SUPERVISOR', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/mro-commercial',
+    label: 'MRO Release & Quotes',
+    icon: <FileCheck2 size={18} />,
+    description: '8130-3 / Form 1, T&M/NTE quotes & core/warranty',
+    roles: ['PRODUCTION_ENGINEER', 'MAINTENANCE_ENGINEER', 'QA_INSPECTOR', 'PRODUCTION_SUPERVISOR', 'MANAGER', 'ADMIN']
   },
   {
     path: '/suppliers',
@@ -107,6 +129,13 @@ const navItems = [
     roles: ['STORE_KEEPER', 'PROCUREMENT_OFFICER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
   },
   {
+    path: '/mrp',
+    label: 'MRP Planning',
+    icon: <Layers size={18} />,
+    description: 'Gross-to-net shortages & forecasts',
+    roles: ['PRODUCTION_ENGINEER', 'PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']
+  },
+  {
     path: '/ecn',
     label: 'ECN / ECO',
     icon: <FileDiff size={18} />,
@@ -148,6 +177,13 @@ const navItems = [
     label: 'CAPA',
     icon: <ClipboardList size={18} />,
     description: 'Corrective & preventive actions',
+    roles: ['QA_INSPECTOR', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/audits',
+    label: 'Quality Audits',
+    icon: <ShieldCheck size={18} />,
+    description: 'Internal, customer & AS9100 audits',
     roles: ['QA_INSPECTOR', 'MANAGER', 'ADMIN']
   },
   {
@@ -214,6 +250,13 @@ const navItems = [
     roles: ['PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
   },
   {
+    path: '/costing',
+    label: 'Job Costing & WIP',
+    icon: <Calculator size={18} />,
+    description: 'Standard vs actual cost, scrap & WIP',
+    roles: ['PRODUCTION_ENGINEER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']
+  },
+  {
     path: '/customers',
     label: 'Customers',
     icon: <UserCheck size={18} />,
@@ -233,6 +276,13 @@ const navItems = [
     icon: <ShoppingBag size={18} />,
     description: 'Approval, ATP, allocation & dispatch',
     roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/contracts',
+    label: 'Contracts & EVM',
+    icon: <Briefcase size={18} />,
+    description: 'CLINs, milestones & earned value',
+    roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']
   },
   {
     path: '/returns',
@@ -292,10 +342,24 @@ const navItems = [
   },
   {
     path: '/finance-ap-ar',
-    label: 'AP / AR',
+    label: 'AP / AR & Clearing',
     icon: <HandCoins size={18} />,
-    description: 'Payable & receivable ledgers, aging',
+    description: 'Payable & receivable ledgers, aging & clearing',
     roles: ['ACCOUNTANT', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/finance-customer-invoices',
+    label: 'Customer Invoices',
+    icon: <Receipt size={18} />,
+    description: 'AR billing, due dates & cash collection',
+    roles: ['ACCOUNTANT', 'FINANCE_MANAGER', 'SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']
+  },
+  {
+    path: '/finance-cash-receipts',
+    label: 'Cash Receipts & Memos',
+    icon: <Coins size={18} />,
+    description: 'Incoming payments & AR credit memos',
+    roles: ['ACCOUNTANT', 'FINANCE_MANAGER', 'SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']
   },
   {
     path: '/finance-supplier-payments',
@@ -359,6 +423,13 @@ const navItems = [
     icon: <BarChart3 size={18} />,
     description: 'Inventory value, yield, QA & sales KPIs',
     roles: ['MANAGER', 'ADMIN']
+  },
+  {
+    path: '/aerospace-kpis',
+    label: 'Aerospace KPIs',
+    icon: <Gauge size={18} />,
+    description: 'OTIF, FPY, COPQ, PPM, Book-to-Bill & Util',
+    roles: ['MANAGER', 'ADMIN', 'PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'PROCUREMENT_OFFICER', 'SALES_MANAGER', 'FINANCE_MANAGER']
   },
   {
     path: '/audit-trail',
@@ -565,6 +636,8 @@ useEffect(() => {
               {location.pathname === '/dashboard' && 'Dashboard'}
               {location.pathname === '/inventory' && 'Inventory'}
               {location.pathname === '/bom' && 'BOM Management (eBOM / mBOM)'}
+              {location.pathname === '/bom' && 'BOM (eBOM / mBOM)'}
+              {location.pathname === '/mrp' && 'MRP Planning Workbench'}
               {location.pathname === '/ecn' && 'ECN / ECO Configuration Control'}
               {location.pathname === '/qa' && 'QA Inspection'}
               {location.pathname === '/fai' && 'First Article Inspection'}

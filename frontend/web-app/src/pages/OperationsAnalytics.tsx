@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BarChart3, Gauge, RefreshCw } from 'lucide-react';
 import reportingApi from '../api/reportingAxios';
 
 // Wires reporting-service's ReportController into the UI (no page called it before).
@@ -93,6 +94,10 @@ const OperationsAnalytics: React.FC = () => {
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm hover:bg-slate-50">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
           </button>
+          <Link to="/aerospace-kpis"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-bold hover:bg-slate-800">
+            <Gauge size={14} /> Executive Aerospace KPIs
+          </Link>
         </div>
       </div>
 
