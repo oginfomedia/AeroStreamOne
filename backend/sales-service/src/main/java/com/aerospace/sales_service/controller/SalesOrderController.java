@@ -50,6 +50,13 @@ public class SalesOrderController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.listOrders(status)));
     }
 
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','PRODUCTION_ENGINEER','PROCUREMENT_OFFICER','MANAGER','ADMIN')")
+    @GetMapping("/mrp-demand")
+    public ResponseEntity<ApiResponse<List<java.util.Map<String, Object>>>> getMrpDemand(
+            @RequestParam(defaultValue = "false") boolean includeDrafts) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.getMrpDemand(includeDrafts)));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<SalesOrderResponseDTO>> getById(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.getById(id)));

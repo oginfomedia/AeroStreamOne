@@ -93,4 +93,7 @@ public interface ProductionOrderService {
     // every active production run — used by sales-service's ATP feature. Finished/
     // cancelled orders don't count.
     Integer getPlannedQuantity(String productCode);
+
+    // Step 6A: Open production orders & dependent material demand for MRP
+    List<java.util.Map<String, Object>> getMrpSupply();
 }

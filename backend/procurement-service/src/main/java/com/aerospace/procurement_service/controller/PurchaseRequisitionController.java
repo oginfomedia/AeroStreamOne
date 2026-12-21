@@ -34,6 +34,7 @@ public class PurchaseRequisitionController {
     }
 
     @Audited(action = "CREATE", entityType = "PurchaseRequisition")
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','PRODUCTION_ENGINEER','MANAGER','ADMIN')")
     @PostMapping
     public ResponseEntity<PurchaseRequisitionResponse> createManual(
             @Valid @RequestBody CreatePurchaseRequisitionRequest request) {

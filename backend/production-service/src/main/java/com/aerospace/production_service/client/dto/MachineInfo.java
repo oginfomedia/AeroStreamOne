@@ -10,6 +10,8 @@ import lombok.Data;
 public class MachineInfo {
     private Long id;
     private String machineCode;
+    private String name;
+    private String machineType;
     private String status;
     private String occupancy;
     private boolean overdue;

@@ -69,6 +69,26 @@ public class SalesResourceClient {
         throw new IllegalStateException("Production service is currently unavailable: " + ex.getMessage());
     }
 
+    // Best-effort lookup of linked manufacturing actual cost (ACWP) for EVM calculations.
+    public java.math.BigDecimal getContractProductionActualCost(String contractNumber) {
+        if (contractNumber == null || contractNumber.isBlank()) return java.math.BigDecimal.ZERO;
+        try {
+            URI uri = UriComponentsBuilder.fromHttpUrl(
+                    productionBaseUrl + "/production/costing/by-contract/" + contractNumber.trim())
+                    .build().toUri();
+            ApiResponse<java.util.Map<String, Object>> res = exchange(
+                    uri, HttpMethod.GET,
+                    new ParameterizedTypeReference<ApiResponse<java.util.Map<String, Object>>>() {});
+            if (res != null && res.getData() != null && res.getData().get("totalActualCost") != null) {
+                return new java.math.BigDecimal(String.valueOf(res.getData().get("totalActualCost")));
+            }
+        } catch (Exception ex) {
+            log.debug("[EVM] Could not resolve production actual cost for contract {}: {}",
+                    contractNumber, ex.getMessage());
+        }
+        return java.math.BigDecimal.ZERO;
+    }
+
     // GET — every FAI ever raised for a part (any status). Used by the AS9100 shipping
     // gate and the customer traceability packet. Safe to retry.
     @Retry(name = "qaService")

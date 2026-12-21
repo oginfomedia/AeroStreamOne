@@ -64,6 +64,8 @@ services:
     base-url: http://${PRODUCTION_HOST:localhost}:8085/api/v1
   qa:
     base-url: http://${QA_HOST:localhost}:8082/api/v1
+  sales:
+    base-url: http://${SALES_HOST:localhost}:8091/api/v1
 
 app:
   jwt:

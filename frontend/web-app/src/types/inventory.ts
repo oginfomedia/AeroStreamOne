@@ -46,6 +46,12 @@ export interface Part {
   effectivitySerialFrom?: string | null;
   effectivitySerialTo?: string | null;
 
+  // Module 5 (Step 5A): Trade Compliance & Export Control Classification
+  exportControlled?: boolean;
+  exportControlRegime?: 'NONE' | 'EAR' | 'ITAR';
+  eccnOrUsmlCode?: string | null;
+  minimumClearanceLevel?: 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED';
+
   // Planning levels (ITM-BR-006: minStock <= reorderLevel <= maxStock)
   minStock: number | null;
   maxStock: number | null;
@@ -423,10 +429,14 @@ export type CapaStatus = 'OPEN' | 'ROOT_CAUSE_LOGGED' | 'ACTION_PLANNED' | 'IN_P
 export interface CapaRecord {
   id: number;
   capaNumber: string;
-  ncrId: number;
-  ncrNumber: string;
-  ncrPartName: string;
-  ncrBatchNumber: string;
+  ncrId: number | null;
+  ncrNumber: string | null;
+  ncrPartName: string | null;
+  ncrBatchNumber: string | null;
+  title?: string | null;
+  sourceType?: 'NCR' | 'STANDALONE' | 'AUDIT_FINDING' | string;
+  sourceRef?: string | null;
+  auditFindingId?: number | null;
   capaType: 'CORRECTIVE' | 'PREVENTIVE' | 'BOTH';
   status: CapaStatus;
   rootCause: string | null;
@@ -443,6 +453,11 @@ export interface CapaRecord {
   closureSignatureValid?: boolean | null;   // only from /verify-signature
   verifiedAt: string | null;
   closedAt: string | null;
+  effectivenessDueDate?: string | null;
+  effectivenessStatus?: 'PENDING' | 'EFFECTIVE' | 'INEFFECTIVE' | string | null;
+  effectivenessNotes?: string | null;
+  effectivenessCheckedBy?: string | null;
+  effectivenessCheckedAt?: string | null;
   createdBy: string | null;
   createdAt: string;
   history: CapaHistoryEntry[];
@@ -450,10 +465,48 @@ export interface CapaRecord {
 
 export interface CapaOpenRequest {
   capaType: string;
+  title?: string;
+  sourceType?: string;
+  sourceRef?: string;
   ownerName?: string;
   targetCloseDate?: string;
   remarks?: string;
   createdBy?: string;
+}
+
+export interface AuditFinding {
+  id: number;
+  auditId: number;
+  findingNumber: string;
+  clauseRef: string;
+  severity: 'MAJOR_NC' | 'MINOR_NC' | 'OFI' | 'OBSERVATION';
+  description: string;
+  objectiveEvidence?: string | null;
+  status: 'OPEN' | 'CAPA_RAISED' | 'VERIFIED_CLOSED';
+  linkedCapaId?: number | null;
+  linkedCapaNumber?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  verificationNotes?: string | null;
+  createdAt: string;
+}
+
+export interface QualityAudit {
+  id: number;
+  auditNumber: string;
+  auditType: 'INTERNAL_AS9100' | 'CUSTOMER' | 'NADCAP' | 'SUPPLIER';
+  title: string;
+  standardClauses?: string | null;
+  departmentOrScope?: string | null;
+  leadAuditor: string;
+  auditeeContact?: string | null;
+  plannedDate: string;
+  actualDate?: string | null;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+  summaryNotes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  findings: AuditFinding[];
 }
 
 export interface CapaTransitionRequest {
@@ -746,4 +799,60 @@ export interface BatchOutTime {
   retestedBy: string | null;
   retestCertRef: string | null;
   logs: OutTimeLogItem[];
+}
+
+// ============================================================
+// Step 6A: MRP Explosion Engine (Forecasts, Runs & Planned Orders)
+// ============================================================
+export interface DemandForecast {
+  id: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  periodDate: string;
+  forecastQuantity: number;
+  notes?: string | null;
+  status: 'ACTIVE' | 'CONSUMED' | 'CANCELLED';
+  createdBy?: string | null;
+  createdAt?: string | null;
+}
+
+export interface MrpPlannedOrder {
+  id: number;
+  plannedOrderNumber: string;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  procurementType: string;
+  actionType: 'PURCHASE_REQUISITION' | 'PRODUCTION_ORDER';
+  bomLevel: number;
+  parentSkuCode?: string | null;
+  grossRequirement: number;
+  safetyStock: number;
+  onHandStock: number;
+  openPoSupply: number;
+  openProductionSupply: number;
+  netRequirement: number;
+  leadTimeDays: number;
+  requiredDate: string;
+  suggestedReleaseDate: string;
+  lateFlag: boolean;
+  demandSources?: string | null;
+  status: 'PLANNED' | 'CONVERTED' | 'DISMISSED';
+  convertedRef?: string | null;
+}
+
+export interface MrpRun {
+  id: number;
+  runNumber: string;
+  horizonDays: number;
+  includeDraftSalesOrders: boolean;
+  includeForecasts: boolean;
+  bomType: 'MBOM' | 'EBOM';
+  totalPartsEvaluated: number;
+  totalShortages: number;
+  warnings?: string | null;
+  executedBy?: string | null;
+  executedAt: string;
+  plannedOrders: MrpPlannedOrder[];
 }

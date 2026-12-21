@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -45,4 +46,10 @@ public class ProductionOrderRequestDTO {
 
     private Long outputPartId;        // FK into inventory-service's Part — required before completion
     private String outputPartNumber;  // denormalized Part.skuCode, for display without a cross-service call
+
+    // Step 6C: Program / Contract Costing
+    private String programCode;
+    private String contractNumber;
+    private BigDecimal standardLabourRate;
+    private BigDecimal standardOverheadRate;
 }

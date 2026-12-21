@@ -42,7 +42,20 @@ export interface ProductionMaterial {
 // Matches: StageLogResponseDTO.java — field names corrected to match the real
 // backend response (previously operatorId/machineId/startTime/endTime/comments,
 // none of which exist on the actual DTO).
-export type OperationType = 'PRODUCTION' | 'QA_INSPECTION';
+export type OperationType = 'PRODUCTION' | 'SPECIAL_PROCESS' | 'QA_INSPECTION';
+
+export type SpecialProcessType =
+  | 'HEAT_TREATMENT'
+  | 'WELDING'
+  | 'NDT_ULTRASONIC'
+  | 'NDT_XRAY'
+  | 'NDT_MPI'
+  | 'NDT_DYE_PENETRANT'
+  | 'COMPOSITE_CURE'
+  | 'SURFACE_TREATMENT'
+  | 'OTHER';
+
+export type WitnessCouponResult = 'PASS' | 'FAIL' | 'NOT_APPLICABLE';
 
 export interface RoutingOperationParameter {
   id?: number;
@@ -103,6 +116,23 @@ export interface ProductionStageLog {
   cadFileRef?: string | null;
   cncProgramRef?: string | null;
   cncProgramRevision?: string | null;
+  specialProcessType?: SpecialProcessType | null;
+  acceptanceSpec?: string | null;
+  witnessCouponRequired?: boolean | null;
+  runBatchRef?: string | null;
+  temperatureC?: number | null;
+  pressureBar?: number | null;
+  soakDurationMinutes?: number | null;
+  ndtMethod?: string | null;
+  witnessCouponRef?: string | null;
+  witnessCouponResult?: WitnessCouponResult | null;
+  nadcapCertSnapshot?: string | null;
+  riiRequired?: boolean | null;
+  riiInspectorUsername?: string | null;
+  riiInspectorFullName?: string | null;
+  riiInspectorBadge?: string | null;
+  riiStampedAt?: string | null;
+  riiRemarks?: string | null;
   measurements?: StageMeasurement[];
   startedAt?: string | null;
   completedAt?: string | null;
@@ -212,6 +242,10 @@ export interface RoutingOperation {
   operationCode?: string;
   expectedDurationMinutes?: number | null;
   workstation?: string | null;
+  specialProcessType?: SpecialProcessType | null;
+  acceptanceSpec?: string | null;
+  witnessCouponRequired?: boolean;
+  riiRequired?: boolean;
   instructions?: string | null;
   controlledDocumentId?: number | null;
   drawingNumber?: string | null;
@@ -372,6 +406,22 @@ export interface AsBuiltGenealogy {
     drawingNumber?: string | null;
     cncProgramRef?: string | null;
     cncProgramRevision?: string | null;
+    specialProcessType?: string | null;
+    acceptanceSpec?: string | null;
+    runBatchRef?: string | null;
+    temperatureC?: number | null;
+    pressureBar?: number | null;
+    soakDurationMinutes?: number | null;
+    ndtMethod?: string | null;
+    witnessCouponRef?: string | null;
+    witnessCouponResult?: string | null;
+    nadcapCertSnapshot?: string | null;
+    riiRequired?: boolean | null;
+    riiInspectorUsername?: string | null;
+    riiInspectorFullName?: string | null;
+    riiInspectorBadge?: string | null;
+    riiStampedAt?: string | null;
+    riiRemarks?: string | null;
     measurements?: StageMeasurement[];
   }[];
 }
@@ -392,4 +442,97 @@ export interface GenealogyNode {
   nodeType: 'ASSEMBLY' | 'SERIAL_COMPONENT' | 'RAW_MATERIAL_LOT';
   operations?: AsBuiltGenealogy['operations'];
   children?: GenealogyNode[];
+}
+
+// Step 6B: Finite-Capacity Scheduling & Work-Centre Gantt
+export interface GanttTask {
+  stageLogId: number;
+  productionOrderId: number;
+  poNumber: string;
+  productName: string;
+  partNumber?: string | null;
+  stageName: string;
+  operationType: string;
+  sequenceNumber?: number | null;
+  priority: string;
+  stageStatus: string;
+  scheduleMode: 'RESERVED' | 'SCHEDULED' | 'PRELIMINARY';
+  start: string;
+  end: string;
+  durationMinutes: number;
+  orderDueDate?: string | null;
+  lateFlag: boolean;
+  machineReservationId?: number | null;
+}
+
+export interface GanttMachineLane {
+  machineId: number;
+  machineCode: string;
+  machineName: string;
+  machineType?: string | null;
+  machineStatus: string;
+  scheduledMinutes: number;
+  capacityMinutes: number;
+  utilizationPercent: number;
+  tasks: GanttTask[];
+}
+
+export interface GanttScheduleResponse {
+  windowStart: string;
+  windowEnd: string;
+  totalScheduledStages: number;
+  lateStagesCount: number;
+  peakUtilizationPercent: number;
+  machineLanes: GanttMachineLane[];
+  unassignedTasks: GanttTask[];
+  warnings?: string[] | null;
+}
+
+// Step 6C: Job & Program Costing + WIP Valuation
+export interface OrderCostBreakdown {
+  orderId: number;
+  poNumber: string;
+  productName: string;
+  productCode?: string | null;
+  status: string;
+  plannedQuantity?: number | null;
+  producedQuantity?: number | null;
+  rejectedQuantity?: number | null;
+  programCode?: string | null;
+  contractNumber?: string | null;
+  standardLabourRate: number;
+  standardOverheadRate: number;
+  standardMaterialCost: number;
+  actualMaterialCost: number;
+  scrapCost: number;
+  plannedMinutes: number;
+  actualMinutes: number;
+  standardLabourCost: number;
+  actualLabourCost: number;
+  standardOverheadCost: number;
+  actualOverheadCost: number;
+  toolingAmortizationCost: number;
+  totalStandardCost: number;
+  totalActualCost: number;
+  costVariance: number;
+  wipValuation: number;
+  unitActualCost: number;
+}
+
+export interface CostingSummary {
+  totalWipValue: number;
+  totalStandardCost: number;
+  totalActualCost: number;
+  totalVariance: number;
+  totalScrapCost: number;
+  totalToolingAmortization: number;
+  activeWipOrderCount: number;
+  orders: OrderCostBreakdown[];
+}
+
+export interface UpdateOrderCostConfig {
+  programCode?: string;
+  contractNumber?: string;
+  standardLabourRate?: number;
+  standardOverheadRate?: number;
 }

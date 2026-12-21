@@ -57,6 +57,11 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     @Query("SELECT s.partId, SUM(s.quantity) FROM StockBalance s WHERE s.status = 'APPROVED' GROUP BY s.partId")
     List<Object[]> getApprovedQuantityByPart();
 
+    // Step 6A MRP: unexpired approved stock per part
+    @Query("SELECT s.partId, COALESCE(SUM(s.quantity), 0) FROM StockBalance s " +
+           "WHERE s.status = 'APPROVED' AND (s.expiryDate IS NULL OR s.expiryDate > :now) GROUP BY s.partId")
+    List<Object[]> getUnexpiredApprovedQuantityByPart(@Param("now") LocalDateTime now);
+
     // Warehouse-wide approved stock value. StockBalance.partId is a bare Long (no
     // mapped association to Part), so this is an implicit theta-join rather than
     // "s.part.unitPrice". Parts with no unitPrice set are excluded rather than treated

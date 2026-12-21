@@ -64,6 +64,8 @@ services:
     base-url: http://${PRODUCTION_RESOURCE_HOST:localhost}:8090/api/v1
   qa:
     base-url: http://${QA_HOST:localhost}:8082/api/v1
+  inventory:
+    base-url: http://${INVENTORY_HOST:localhost}:8081/api/v1
 
 eureka:
   client:
@@ -100,6 +102,9 @@ resilience4j:
         failure-rate-threshold: 50
         wait-duration-in-open-state: 15s
         permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
+          - java.lang.IllegalStateException
       qaService:
         sliding-window-size: 10
         failure-rate-threshold: 50
