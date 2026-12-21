@@ -2,6 +2,7 @@ package com.aerospace.qa_service.dto;
 
 import lombok.Builder;
 import lombok.Data;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -17,5 +18,14 @@ public class CalibrationRecordResponseDTO {
     private String result;
     private String remarks;
     private LocalDateTime nextDueAt;
+    private String iso17025LabAccreditation;
+    private String referenceStandardId;
+    private String measurementUncertainty;
+    private BigDecimal nominalReference;
+    private BigDecimal toleranceLimit;
+    private BigDecimal asFoundReading;
+    private BigDecimal asLeftReading;
+    private Boolean asFoundInTolerance;
+    private Boolean asLeftInTolerance;
     private LocalDateTime createdAt;
 }

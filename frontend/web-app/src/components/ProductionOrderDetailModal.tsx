@@ -12,6 +12,7 @@ import productionResourceApi from '../api/productionResourceAxios';
 import qaApi from '../api/qaAxios';
 import { Equipment } from '../types/qa';
 import { useAuth } from '../context/AuthContext';
+import { authApi } from '../api/authAxios';
 import { IssueMaterialPickerModal } from './IssueMaterialPickerModal';
 import { ReceiptModal } from './ReceiptModal';
 import { DigitalTravelerDocument } from './DigitalTravelerDocument';
@@ -55,6 +56,14 @@ const stageStatusStyle: Record<string, string> = {
   FAILED:      'bg-red-100 text-red-700 border-red-300',
 };
 
+interface VerifiedRii {
+  username: string;
+  fullName: string | null;
+  badgeNumber: string | null;
+  token: string;
+  expiresAt: number;
+}
+
 interface StageForm {
   machineId: string;
   employeeId: string;
@@ -67,6 +76,20 @@ interface StageForm {
   calibratedToolTag: string;
   remarks: string;
   measurements?: Record<number, string>;
+  runBatchRef: string;
+  temperatureC: string;
+  pressureBar: string;
+  soakDurationMinutes: string;
+  ndtMethod: string;
+  witnessCouponRef: string;
+  witnessCouponResult: '' | 'PASS' | 'FAIL' | 'NOT_APPLICABLE';
+  riiMode: 'badge' | 'login';
+  riiBadge: string;
+  riiUsername: string;
+  riiPassword: string;
+  riiRemarks: string;
+  riiVerifying: boolean;
+  riiVerified: VerifiedRii | null;
 }
 
 // Roles qa-service lets read the calibration register (CalibrationController.listEquipment).
@@ -76,6 +99,8 @@ const TOOL_TAG_LIST_ID = 'calibrated-tool-tags';
 const emptyForm: StageForm = {
   machineId: '', employeeId: '',
   operatorName: '', quantityProduced: '', quantityGood: '', quantityRework: '', quantityScrap: '', inspectedBy: '', calibratedToolTag: '', remarks: '',
+  runBatchRef: '', temperatureC: '', pressureBar: '', soakDurationMinutes: '', ndtMethod: '', witnessCouponRef: '', witnessCouponResult: '',
+  riiMode: 'badge', riiBadge: '', riiUsername: '', riiPassword: '', riiRemarks: '', riiVerifying: false, riiVerified: null,
 };
 
 export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onClose, onSuccess, onEdit, onDelete, onCancel }) => {
@@ -321,28 +346,155 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
     }
   };
 
+  const verifyRiiInspector = async (stage: ProductionStageLog) => {
+    const f = getForm(stage.id);
+    const id = f.riiMode === 'badge' ? f.riiBadge.trim() : f.riiUsername.trim();
+    if (!id || !f.riiPassword) {
+      toast.error(f.riiMode === 'badge' ? 'Scan the RII inspector badge and enter password.' : 'Enter the RII inspector username and password.');
+      return;
+    }
+    setForm(stage.id, { riiVerifying: true });
+    try {
+      const res = await authApi.post<{ signOffToken: string; username: string; fullName: string | null; badgeNumber: string | null; expiresAt: string }>(
+        '/rii-cosign',
+        {
+          ...(f.riiMode === 'badge' ? { badgeNumber: id } : { username: id }),
+          password: f.riiPassword,
+          orderId: order.id,
+          stageLogId: stage.id,
+        }
+      );
+      const parsed = Date.parse(res.data.expiresAt);
+      setForm(stage.id, {
+        riiVerified: {
+          username: res.data.username,
+          fullName: res.data.fullName,
+          badgeNumber: res.data.badgeNumber,
+          token: res.data.signOffToken,
+          expiresAt: Number.isNaN(parsed) ? Date.now() + 5 * 60 * 1000 : parsed,
+        },
+        riiPassword: '',
+        riiVerifying: false,
+      });
+      toast.success(`RII Second Stamp verified: ${personLabel(res.data.fullName, res.data.username)}`);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'RII inspector verification failed.');
+      setForm(stage.id, { riiPassword: '', riiVerifying: false });
+    }
+  };
+
+  const isRiiValid = (stageId: number) => {
+    const v = getForm(stageId).riiVerified;
+    return !!v && v.expiresAt > Date.now();
+  };
+
+  const renderRiiSignOffBox = (stage: ProductionStageLog) => {
+    const f = getForm(stage.id);
+    const valid = isRiiValid(stage.id);
+    return (
+      <div className="p-2.5 bg-rose-50/70 border border-rose-200 rounded-xl space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-black text-rose-700 uppercase">
+            RII Independent 2nd Stamp Required *
+          </span>
+          {!valid && (
+            <div className="flex bg-white rounded-lg border border-rose-200 p-0.5 text-[9px] font-black">
+              {(['badge', 'login'] as const).map(mode => (
+                <button key={mode} type="button" onClick={() => setForm(stage.id, { riiMode: mode })}
+                  className={`px-2 py-0.5 rounded ${f.riiMode === mode ? 'bg-rose-600 text-white' : 'text-slate-500'}`}>
+                  {mode === 'badge' ? 'SCAN BADGE' : 'LOGIN'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {valid && f.riiVerified ? (
+          <div className="flex items-center justify-between p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px]">
+            <span className="font-bold text-emerald-700">
+              Verified: {personLabel(f.riiVerified.fullName, f.riiVerified.username)}
+              {f.riiVerified.badgeNumber ? ` (${f.riiVerified.badgeNumber})` : ''}
+              <span className="text-emerald-600/70 font-medium"> · until {new Date(f.riiVerified.expiresAt).toLocaleTimeString()}</span>
+            </span>
+            <button type="button" onClick={() => setForm(stage.id, { riiVerified: null })}
+              className="text-[10px] font-black text-slate-500 hover:text-red-600">CHANGE</button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5"
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); verifyRiiInspector(stage); } }}>
+            {f.riiMode === 'badge' ? (
+              <input placeholder="Scan RII badge..." value={f.riiBadge} autoComplete="off"
+                onChange={e => setForm(stage.id, { riiBadge: e.target.value.toUpperCase() })}
+                className="px-2 py-1.5 bg-white border border-rose-200 rounded-lg text-xs font-mono" />
+            ) : (
+              <input placeholder="RII inspector username" value={f.riiUsername} autoComplete="off"
+                onChange={e => setForm(stage.id, { riiUsername: e.target.value })}
+                className="px-2 py-1.5 bg-white border border-rose-200 rounded-lg text-xs" />
+            )}
+            <input type="password" placeholder="Password *" value={f.riiPassword} autoComplete="new-password"
+              onChange={e => setForm(stage.id, { riiPassword: e.target.value })}
+              className="px-2 py-1.5 bg-white border border-rose-200 rounded-lg text-xs" />
+            <button type="button" disabled={f.riiVerifying} onClick={() => verifyRiiInspector(stage)}
+              className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-[10px] font-black disabled:opacity-50">
+              {f.riiVerifying ? '...' : 'Verify RII'}
+            </button>
+          </div>
+        )}
+        <input placeholder="RII Buy-Off Remarks (optional)" value={f.riiRemarks}
+          onChange={e => setForm(stage.id, { riiRemarks: e.target.value })}
+          className="w-full px-2 py-1 bg-white border border-rose-100 rounded-lg text-[11px]" />
+      </div>
+    );
+  };
+
   // PRODUCTION stages just report quantity produced — no accept/reject decision;
   // that's the following QA_INSPECTION stage's job.
   const handleCompleteProductionStage = async (materialId: number, stage: ProductionStageLog) => {
     const f = getForm(stage.id);
-    const produced = Number(f.quantityProduced || 0);
-    if (produced <= 0 || produced > (stage.quantityIn || 0)) {
+    const isSpecial = stage.operationType === 'SPECIAL_PROCESS';
+    const isCouponFail = isSpecial && f.witnessCouponResult === 'FAIL';
+    if (isSpecial && !f.runBatchRef.trim()) {
+      toast.error('Furnace / Autoclave / NDT Run Batch # is required.');
+      return;
+    }
+    if (isSpecial && stage.witnessCouponRequired && !f.witnessCouponResult) {
+      toast.error('Witness Coupon Result (PASS or FAIL) is mandatory.');
+      return;
+    }
+    const produced = isCouponFail ? 0 : Number(f.quantityProduced || 0);
+    if (!isCouponFail && (produced <= 0 || produced > (stage.quantityIn || 0))) {
       toast.error(`Quantity produced must be between 1 and quantity in (${stage.quantityIn}).`);
+      return;
+    }
+    if (stage.riiRequired && !isCouponFail && !isRiiValid(stage.id)) {
+      toast.error('RII Second Stamp is required — verify the independent inspector first.');
       return;
     }
     setStageBusy(stage.id);
     try {
       await toast.promise(
         productionApi.post(`/production/${order.id}/materials/${materialId}/stages/${stage.id}/complete-production`, {
-          quantityProduced: produced, operatorName: f.operatorName, remarks: f.remarks,
+          quantityProduced: produced,
+          operatorName: f.operatorName,
+          remarks: f.remarks,
           calibratedToolTag: f.calibratedToolTag.trim() || null,
+          runBatchRef: isSpecial ? (f.runBatchRef.trim() || null) : null,
+          temperatureC: isSpecial && f.temperatureC !== '' ? Number(f.temperatureC) : null,
+          pressureBar: isSpecial && f.pressureBar !== '' ? Number(f.pressureBar) : null,
+          soakDurationMinutes: isSpecial && f.soakDurationMinutes !== '' ? Number(f.soakDurationMinutes) : null,
+          ndtMethod: isSpecial ? (f.ndtMethod.trim() || null) : null,
+          witnessCouponRef: isSpecial ? (f.witnessCouponRef.trim() || null) : null,
+          witnessCouponResult: isSpecial && f.witnessCouponResult ? f.witnessCouponResult : null,
+          riiSignOffToken: stage.riiRequired && !isCouponFail ? f.riiVerified?.token : null,
+          riiRemarks: stage.riiRequired && !isCouponFail ? (f.riiRemarks.trim() || null) : null,
           measurements: (stage.measurements || [])
             .filter(m => f.measurements?.[m.id] != null && f.measurements[m.id] !== '')
             .map(m => ({ measurementId: m.id, actualValue: Number(f.measurements![m.id]) })),
         }),
         {
           loading: `Completing ${stage.stageName}...`,
-          success: `${stage.stageName} completed`,
+          success: isCouponFail
+            ? `${stage.stageName} marked FAILED — Shop-Floor NCR & rework attempt raised`
+            : `${stage.stageName} completed`,
           error: (err) => err.response?.data?.message || `Failed to complete ${stage.stageName}`,
         }
       );
@@ -365,6 +517,10 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
       toast.error(`Good + Rework + Scrap must equal quantity in (${stage.quantityIn}).`);
       return;
     }
+    if (stage.riiRequired && good > 0 && !isRiiValid(stage.id)) {
+      toast.error('RII Second Stamp is required to accept parts — verify the independent inspector first.');
+      return;
+    }
     setStageBusy(stage.id);
     try {
       await toast.promise(
@@ -372,6 +528,8 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
           quantityGood: good, quantityRework: rework, quantityScrap: scrap,
           inspectedBy: user?.fullName?.trim() || user?.username || currentInspectorLabel, remarks: f.remarks,
           calibratedToolTag: f.calibratedToolTag.trim() || null,
+          riiSignOffToken: stage.riiRequired && good > 0 ? f.riiVerified?.token : null,
+          riiRemarks: stage.riiRequired && good > 0 ? (f.riiRemarks.trim() || null) : null,
           measurements: (stage.measurements || [])
             .filter(m => f.measurements?.[m.id] != null && f.measurements[m.id] !== '')
             .map(m => ({ measurementId: m.id, actualValue: Number(f.measurements![m.id]) })),
@@ -912,11 +1070,14 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                             const attempts = bySequence.get(seq)!;
                             const latest = attempts[attempts.length - 1];
                             const isQA = latest.operationType === 'QA_INSPECTION';
+                            const isSpecial = latest.operationType === 'SPECIAL_PROCESS';
                             return (
                               <React.Fragment key={seq}>
-                                <div className="flex flex-col items-center gap-1 min-w-[84px]">
+                                <div className="flex flex-col items-center gap-1 min-w-[96px]">
                                   <div className={`w-full text-center px-1.5 py-1 rounded-lg border text-[9px] font-black uppercase flex items-center justify-center gap-1 ${stageStatusStyle[latest.status]}`}>
                                     {isQA && <ShieldAlert size={10} />}
+                                    {isSpecial && <span className="px-1 rounded bg-violet-600 text-white text-[7px]">SP</span>}
+                                    {latest.riiRequired && <span className="px-1 rounded bg-rose-600 text-white text-[7px]">RII</span>}
                                     {latest.stageName}
                                   </div>
                                   <span className="text-[8px] text-slate-400 font-bold">
@@ -932,6 +1093,21 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                       ) : (
                                         <span className='text-slate-500'>Produced {latest.quantityOut ?? 0} </span>
                                       )}
+                                    </span>
+                                  )}
+                                  {isSpecial && latest.runBatchRef && (
+                                    <span className="text-[8px] font-mono text-violet-700 bg-violet-50 px-1.5 py-0.5 rounded text-center">
+                                      Run {latest.runBatchRef}{latest.witnessCouponResult ? ` · ${latest.witnessCouponResult}` : ''}
+                                    </span>
+                                  )}
+                                  {latest.nadcapCertSnapshot && (
+                                    <span className="text-[8px] font-mono text-emerald-700 text-center leading-tight">
+                                      {latest.nadcapCertSnapshot}
+                                    </span>
+                                  )}
+                                  {latest.riiInspectorUsername && (
+                                    <span className="text-[8px] font-mono text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded text-center leading-tight">
+                                      RII: @{latest.riiInspectorUsername}{latest.riiInspectorBadge ? ` (${latest.riiInspectorBadge})` : ''}
                                     </span>
                                   )}
                                   {latest.status !== 'PENDING' && renderEdhr(latest)}
@@ -1044,6 +1220,7 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                                 </div>
                                 {renderDigitalWorkInstructions(actionable)}
                                 {renderToolTagInput(actionable.id)}
+                                {actionable.riiRequired && Number(getForm(actionable.id).quantityGood || 0) > 0 && renderRiiSignOffBox(actionable)}
                                 <input placeholder="Remarks (reason for rework/scrap, if any)" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                                   value={getForm(actionable.id).remarks}
                                   onChange={e => setForm(actionable!.id, { remarks: e.target.value })} />
@@ -1066,30 +1243,125 @@ export const ProductionOrderDetailModal: React.FC<Props> = ({ order, isOpen, onC
                           {actionable.status === 'IN_PROGRESS' && actionable.operationType !== 'QA_INSPECTION' && (
                             openStageId === actionable.id ? (
                               <div className="space-y-2 bg-white p-3 rounded-xl border border-slate-200">
-                                <p className="text-[10px] font-black text-slate-500 uppercase">Quantity In: {actionable.quantityIn}</p>
-                                <div>
-                                  <label className="text-[9px] font-bold text-slate-400 uppercase">Quantity Produced</label>
-                                  <input type="number" placeholder="Qty produced" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                                    value={getForm(actionable.id).quantityProduced}
-                                    onChange={e => setForm(actionable!.id, { quantityProduced: e.target.value })} />
-                                </div>
-                                {renderDigitalWorkInstructions(actionable)}
-                                {renderToolTagInput(actionable.id)}
-                                <input placeholder="Remarks" className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                                  value={getForm(actionable.id).remarks}
-                                  onChange={e => setForm(actionable!.id, { remarks: e.target.value })} />
-                                <div className="flex gap-2">
-                                  <button disabled={stageBusy === actionable.id}
-                                    onClick={() => handleCompleteProductionStage(m.id, actionable!)}
-                                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold">
-                                    {stageBusy === actionable.id ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />} Complete Stage
-                                  </button>
-                                  <button onClick={() => setOpenStageId(null)} className="text-slate-400 text-[11px] font-bold px-2">Cancel</button>
-                                </div>
+                                {(() => {
+                                  const f = getForm(actionable!.id);
+                                  const isSpecial = actionable!.operationType === 'SPECIAL_PROCESS';
+                                  const isCouponFail = isSpecial && f.witnessCouponResult === 'FAIL';
+                                  return (
+                                    <>
+                                      <div className="flex items-center justify-between">
+                                        <p className="text-[10px] font-black text-slate-500 uppercase">
+                                          {isSpecial ? `NADCAP Special Process (${actionable!.specialProcessType || 'PROCESS'}) · ` : ''}
+                                          Quantity In: {actionable!.quantityIn}
+                                        </p>
+                                        {actionable!.acceptanceSpec && (
+                                          <span className="text-[10px] font-mono font-bold text-violet-700 bg-violet-50 px-2 py-0.5 rounded">
+                                            Spec: {actionable!.acceptanceSpec}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {actionable!.nadcapCertSnapshot && (
+                                        <div className="text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                          NADCAP Gate Verified: <b>{actionable!.nadcapCertSnapshot}</b>
+                                        </div>
+                                      )}
+                                      {isSpecial && (
+                                        <div className="p-2.5 bg-violet-50/70 border border-violet-200 rounded-xl space-y-2">
+                                          <div className="text-[10px] font-black text-violet-700 uppercase">
+                                            Special Process Run Log (Furnace / Autoclave / NDT)
+                                          </div>
+                                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                            <input placeholder="Run / Lot # * (e.g. HT-2026-09)"
+                                              value={f.runBatchRef}
+                                              onChange={e => setForm(actionable!.id, { runBatchRef: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-violet-300 rounded-lg text-xs font-mono" />
+                                            <input type="number" step="0.1" placeholder="Temp (°C)"
+                                              value={f.temperatureC}
+                                              onChange={e => setForm(actionable!.id, { temperatureC: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                                            <input type="number" step="0.01" placeholder="Pressure (bar)"
+                                              value={f.pressureBar}
+                                              onChange={e => setForm(actionable!.id, { pressureBar: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                                            <input type="number" placeholder="Soak (mins)"
+                                              value={f.soakDurationMinutes}
+                                              onChange={e => setForm(actionable!.id, { soakDurationMinutes: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                                            <input placeholder="NDT Method (if NDT)"
+                                              value={f.ndtMethod}
+                                              onChange={e => setForm(actionable!.id, { ndtMethod: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
+                                            <input placeholder="Witness Coupon Ref #"
+                                              value={f.witnessCouponRef}
+                                              onChange={e => setForm(actionable!.id, { witnessCouponRef: e.target.value })}
+                                              className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono" />
+                                          </div>
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-[10px] font-black text-violet-700 uppercase">
+                                              Witness Coupon{actionable!.witnessCouponRequired ? ' *' : ''}:
+                                            </span>
+                                            {(['PASS', 'FAIL', 'NOT_APPLICABLE'] as const)
+                                              .filter(opt => !(actionable!.witnessCouponRequired && opt === 'NOT_APPLICABLE'))
+                                              .map(opt => (
+                                                <button key={opt} type="button"
+                                                  onClick={() => setForm(actionable!.id, {
+                                                    witnessCouponResult: opt,
+                                                    ...(opt === 'FAIL' ? { quantityProduced: '0' } : {}),
+                                                  })}
+                                                  className={`px-2.5 py-1 rounded-lg text-[10px] font-black border ${
+                                                    f.witnessCouponResult === opt
+                                                      ? (opt === 'FAIL' ? 'bg-red-600 text-white border-red-600'
+                                                          : opt === 'PASS' ? 'bg-emerald-600 text-white border-emerald-600'
+                                                          : 'bg-slate-700 text-white border-slate-700')
+                                                      : 'bg-white text-slate-600 border-slate-200'
+                                                  }`}>
+                                                  {opt === 'NOT_APPLICABLE' ? 'N/A' : opt}
+                                                </button>
+                                              ))}
+                                          </div>
+                                          {isCouponFail && (
+                                            <p className="text-[10px] font-bold text-red-600">
+                                              Witness coupon FAILED — submitting will mark this stage FAILED (0 output), raise a Shop-Floor NCR (REWORK), and queue an automatic redo attempt.
+                                            </p>
+                                          )}
+                                        </div>
+                                      )}
+                                      <div>
+                                        <label className="text-[9px] font-bold text-slate-400 uppercase">Quantity Produced</label>
+                                        <input type="number" disabled={isCouponFail} placeholder="Qty produced"
+                                          className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs disabled:opacity-50"
+                                          value={isCouponFail ? '0' : f.quantityProduced}
+                                          onChange={e => setForm(actionable!.id, { quantityProduced: e.target.value })} />
+                                      </div>
+                                      {renderDigitalWorkInstructions(actionable!)}
+                                      {renderToolTagInput(actionable!.id)}
+                                      {actionable!.riiRequired && !isCouponFail && renderRiiSignOffBox(actionable!)}
+                                      <input placeholder={isCouponFail ? 'Remarks (deviation / coupon failure details)' : 'Remarks'}
+                                        className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                                        value={f.remarks}
+                                        onChange={e => setForm(actionable!.id, { remarks: e.target.value })} />
+                                      <div className="flex gap-2">
+                                        <button disabled={stageBusy === actionable!.id}
+                                          onClick={() => handleCompleteProductionStage(m.id, actionable!)}
+                                          className={`flex items-center gap-1.5 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                                            isCouponFail ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                                          }`}>
+                                          {stageBusy === actionable!.id ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
+                                          {isCouponFail ? 'Record Coupon FAIL & NCR' : 'Complete Stage'}
+                                        </button>
+                                        <button onClick={() => setOpenStageId(null)} className="text-slate-400 text-[11px] font-bold px-2">Cancel</button>
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                               </div>
                             ) : (
                               <button onClick={() => setOpenStageId(actionable!.id)}
-                                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold">
+                                className={`flex items-center gap-1.5 text-white px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                                  actionable.operationType === 'SPECIAL_PROCESS'
+                                    ? 'bg-violet-600 hover:bg-violet-700'
+                                    : 'bg-indigo-600 hover:bg-indigo-700'
+                                }`}>
                                 <Wrench size={12} /> Complete {actionable.stageName}
                               </button>
                             )

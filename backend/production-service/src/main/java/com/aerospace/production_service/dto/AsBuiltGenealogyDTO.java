@@ -3,6 +3,7 @@ package com.aerospace.production_service.dto;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -104,6 +105,22 @@ public class AsBuiltGenealogyDTO {
         private String drawingNumber;
         private String cncProgramRef;
         private String cncProgramRevision;
+        private String specialProcessType;
+        private String acceptanceSpec;
+        private String runBatchRef;
+        private BigDecimal temperatureC;
+        private BigDecimal pressureBar;
+        private Integer soakDurationMinutes;
+        private String ndtMethod;
+        private String witnessCouponRef;
+        private String witnessCouponResult;
+        private String nadcapCertSnapshot;
+        private Boolean riiRequired;
+        private String riiInspectorUsername;
+        private String riiInspectorFullName;
+        private String riiInspectorBadge;
+        private LocalDateTime riiStampedAt;
+        private String riiRemarks;
         private List<StageMeasurementResponseDTO> measurements;
     }
 }

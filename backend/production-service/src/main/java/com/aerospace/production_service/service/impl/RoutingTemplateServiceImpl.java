@@ -1,5 +1,7 @@
 package com.aerospace.production_service.service.impl;
 
+import com.aerospace.production_service.client.ProductionResourceClient;
+import com.aerospace.production_service.client.dto.SkillInfo;
 import com.aerospace.production_service.dto.RoutingOperationDTO;
 import com.aerospace.production_service.dto.RoutingOperationParameterDTO;
 import com.aerospace.production_service.dto.RoutingTemplateRequestDTO;
@@ -28,6 +30,7 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
 
     private final RoutingTemplateRepository repository;
     private final RoutingTemplateMapper mapper;
+    private final ProductionResourceClient productionResourceClient;
 
     @Override
     @Transactional
@@ -137,14 +140,37 @@ public class RoutingTemplateServiceImpl implements RoutingTemplateService {
         List<RoutingOperation> ops = new ArrayList<>();
         if (dtos == null) return ops;
         for (RoutingOperationDTO d : dtos) {
+            OperationType opType = d.getOperationType() != null ? d.getOperationType() : OperationType.PRODUCTION;
+            if (opType == OperationType.SPECIAL_PROCESS) {
+                if (d.getSpecialProcessType() == null) {
+                    throw new IllegalArgumentException("Operation " + d.getSequenceNumber()
+                            + " (" + d.getOperationName() + "): Special Process type is required (e.g. HEAT_TREATMENT, NDT_ULTRASONIC).");
+                }
+                if (d.getRequiredSkillId() == null) {
+                    throw new IllegalArgumentException("Operation " + d.getSequenceNumber()
+                            + " (" + d.getOperationName() + "): Special Process requires selecting a Required Skill / Qualification for the NADCAP gate.");
+                }
+                if (productionResourceClient != null) {
+                    SkillInfo skill = productionResourceClient.getSkill(d.getRequiredSkillId());
+                    if (skill != null && !skill.isNadcapAccredited()) {
+                        throw new IllegalArgumentException("Operation " + d.getSequenceNumber()
+                                + " (" + d.getOperationName() + "): Special Process requires a NADCAP-accredited skill ('"
+                                + skill.getName() + "' is not NADCAP-accredited).");
+                    }
+                }
+            }
             RoutingOperation op = RoutingOperation.builder()
                     .routingTemplate(template)
                     .sequenceNumber(d.getSequenceNumber())
                     .operationName(d.getOperationName())
-                    .operationType(d.getOperationType() != null ? d.getOperationType() : OperationType.PRODUCTION)
+                    .operationType(opType)
                     .operationCode(d.getOperationCode())
                     .expectedDurationMinutes(d.getExpectedDurationMinutes())
                     .workstation(d.getWorkstation())
+                    .specialProcessType(d.getSpecialProcessType())
+                    .acceptanceSpec(d.getAcceptanceSpec())
+                    .witnessCouponRequired(Boolean.TRUE.equals(d.getWitnessCouponRequired()))
+                    .riiRequired(Boolean.TRUE.equals(d.getRiiRequired()))
                     .instructions(d.getInstructions())
                     .controlledDocumentId(d.getControlledDocumentId())
                     .drawingNumber(d.getDrawingNumber())

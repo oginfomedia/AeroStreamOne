@@ -1,5 +1,7 @@
 package com.aerospace.production_resource_service.service;
 
+import com.aerospace.production_resource_service.dto.ToolingLifeLogResponseDTO;
+import com.aerospace.production_resource_service.dto.ToolingRegrindRequestDTO;
 import com.aerospace.production_resource_service.dto.ToolingRequestDTO;
 import com.aerospace.production_resource_service.dto.ToolingResponseDTO;
 
@@ -12,5 +14,11 @@ public interface ToolingService {
     ToolingResponseDTO getToolingById(Long id);
     void deleteTooling(Long id);
     ToolingResponseDTO occupyTooling(Long id, Long stageLogId);
-    ToolingResponseDTO releaseTooling(Long id);
+    default ToolingResponseDTO releaseTooling(Long id) {
+        return releaseTooling(id, null);
+    }
+    ToolingResponseDTO releaseTooling(Long id, Integer shotsUsed);
+    ToolingResponseDTO forceReleaseTooling(Long id, String performedBy);
+    ToolingResponseDTO regrindTooling(Long id, ToolingRegrindRequestDTO dto);
+    List<ToolingLifeLogResponseDTO> getLifeLogs(Long id);
 }

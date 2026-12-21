@@ -2,7 +2,10 @@ package com.aerospace.production_service.dto;
 
 import com.aerospace.production_service.entity.OperationType;
 import com.aerospace.production_service.entity.ProductionStageLog.StageStatus;
+import com.aerospace.production_service.entity.SpecialProcessType;
+import com.aerospace.production_service.entity.WitnessCouponResult;
 import lombok.*;
+import java.math.BigDecimal;
 import java.util.*;
 
 import java.time.LocalDateTime;
@@ -38,8 +41,31 @@ public class StageLogResponseDTO {
     private String cadFileRef;
     private String cncProgramRef;
     private String cncProgramRevision;
+    private SpecialProcessType specialProcessType;
+    private String acceptanceSpec;
+    private Boolean witnessCouponRequired;
+    private String runBatchRef;
+    private BigDecimal temperatureC;
+    private BigDecimal pressureBar;
+    private Integer soakDurationMinutes;
+    private String ndtMethod;
+    private String witnessCouponRef;
+    private WitnessCouponResult witnessCouponResult;
+    private String nadcapCertSnapshot;
+    private Boolean riiRequired;
+    private String riiInspectorUsername;
+    private String riiInspectorFullName;
+    private String riiInspectorBadge;
+    private LocalDateTime riiStampedAt;
+    private String riiRemarks;
     private List<StageMeasurementResponseDTO> measurements;
     private LocalDateTime startedAt;
     private LocalDateTime completedAt;
+    private LocalDateTime scheduledStart;
+    private LocalDateTime scheduledEnd;
+    private Long scheduledMachineId;
+    private String scheduledMachineCode;
+    private Integer durationMinutes;
+    private Long machineReservationId;
     private LocalDateTime loggedAt;
 }

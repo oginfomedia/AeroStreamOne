@@ -32,13 +32,19 @@ const CapaPage = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const [showOpenModal, setShowOpenModal] = useState(false);
+  const [openMode, setOpenMode] = useState<'NCR' | 'STANDALONE'>('STANDALONE');
   const [ncrs, setNcrs] = useState<NonConformanceReport[]>([]);
   const [newNcrId, setNewNcrId] = useState<number | ''>('');
-  const [capaType, setCapaType] = useState<'CORRECTIVE' | 'PREVENTIVE'>('CORRECTIVE');
+  const [standaloneTitle, setStandaloneTitle] = useState('');
+  const [standaloneSourceRef, setStandaloneSourceRef] = useState('');
+  const [capaType, setCapaType] = useState<'CORRECTIVE' | 'PREVENTIVE'>('PREVENTIVE');
   const [ownerName, setOwnerName] = useState('');
   const [targetCloseDate, setTargetCloseDate] = useState('');
   const [openRemarks, setOpenRemarks] = useState('');
   const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [effEffective, setEffEffective] = useState(true);
+  const [effNotes, setEffNotes] = useState('');
+  const [effSubmitting, setEffSubmitting] = useState(false);
 
   const [rootCause, setRootCause] = useState('');
   const [correctiveAction, setCorrectiveAction] = useState('');
@@ -67,6 +73,8 @@ const CapaPage = () => {
       if (res.data.data.length > 0) {
         setNewNcrId(res.data.data[0].id);
       }
+      setOpenMode(res.data.data.length > 0 ? 'NCR' : 'STANDALONE');
+      setCapaType(res.data.data.length > 0 ? 'CORRECTIVE' : 'PREVENTIVE');
       setShowOpenModal(true);
     } catch {
       toast.error('Failed to fetch open NCRs.');
@@ -75,8 +83,12 @@ const CapaPage = () => {
 
   const handleCreateCapa = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newNcrId) {
+    if (openMode === 'NCR' && !newNcrId) {
       toast.error('Select an NCR');
+      return;
+    }
+    if (openMode === 'STANDALONE' && !standaloneTitle.trim()) {
+      toast.error('Title / preventive objective is required');
       return;
     }
     if (!ownerName.trim()) {
@@ -86,9 +98,13 @@ const CapaPage = () => {
 
     setCreateSubmitting(true);
     try {
+      const endpoint = openMode === 'NCR' ? `/inventory/ncr/${newNcrId}/capa` : '/inventory/capa/standalone';
       await toast.promise(
-        api.post(`/inventory/ncr/${newNcrId}/capa`, {
+        api.post(endpoint, {
           capaType,
+          title: openMode === 'STANDALONE' ? standaloneTitle.trim() : undefined,
+          sourceType: openMode === 'STANDALONE' ? 'STANDALONE' : 'NCR',
+          sourceRef: openMode === 'STANDALONE' ? (standaloneSourceRef.trim() || 'PREVENTIVE_INITIATIVE') : undefined,
           ownerName,
           targetCloseDate: targetCloseDate ? `${targetCloseDate}T00:00:00` : null,
           remarks: openRemarks
@@ -100,11 +116,38 @@ const CapaPage = () => {
         }
       );
       setShowOpenModal(false);
-      setNewNcrId(''); setOwnerName(''); setTargetCloseDate(''); setOpenRemarks('');
+      setNewNcrId(''); setStandaloneTitle(''); setStandaloneSourceRef('');
+      setOwnerName(''); setTargetCloseDate(''); setOpenRemarks('');
       fetchAll();
     } catch {
     } finally {
       setCreateSubmitting(false);
+    }
+  };
+
+  const handleEffectivenessCheck = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    if (!effNotes.trim()) { toast.error('Effectiveness verification notes are required.'); return; }
+    setEffSubmitting(true);
+    try {
+      const res = await toast.promise(
+        api.post<ApiResponse<CapaRecord>>(`/inventory/capa/${selected.id}/effectiveness-check`, {
+          effective: effEffective,
+          notes: effNotes,
+        }),
+        {
+          loading: 'Recording effectiveness check...',
+          success: effEffective ? 'CAPA marked EFFECTIVE' : 'CAPA flagged INEFFECTIVE',
+          error: (err) => err.response?.data?.message || 'Failed to record effectiveness check.',
+        }
+      );
+      setSelected(res.data.data);
+      setEffNotes('');
+      fetchAll();
+    } catch {
+    } finally {
+      setEffSubmitting(false);
     }
   };
 
@@ -178,9 +221,9 @@ const CapaPage = () => {
             <ClipboardList size={24} />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">CAPA — Corrective & Preventive Actions</h1>
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">CAPA — Corrective &amp; Preventive Actions</h1>
             <p className="text-slate-500 text-sm font-medium">
-              Root cause → action plan → implementation → verification, tracked per NCR.
+              NCR-driven, Standalone Preventive &amp; Audit-linked CAPAs with effectiveness checks.
             </p>
           </div>
         </div>
@@ -216,20 +259,36 @@ const CapaPage = () => {
                   }`}>
                   <div className="flex justify-between items-start">
                     <div>
-                      <div className="font-black text-slate-900 group-hover:text-purple-600 transition-colors">{capa.capaNumber}</div>
+                      <div className="font-black text-slate-900 group-hover:text-purple-600 transition-colors">
+                        {capa.capaNumber} <span className="text-[10px] font-bold text-slate-400">· {capa.capaType}</span>
+                      </div>
+                      {capa.title && <div className="text-xs font-semibold text-slate-700 mt-0.5 line-clamp-1">{capa.title}</div>}
                       <div className="text-[10px] text-slate-400 font-bold uppercase mt-0.5">
-                        NCR {capa.ncrNumber} · {capa.ncrPartName}
+                        {capa.ncrNumber
+                          ? `NCR ${capa.ncrNumber} · ${capa.ncrPartName}`
+                          : `${capa.sourceType || 'STANDALONE'}${capa.sourceRef ? ` · ${capa.sourceRef}` : ''}`}
                       </div>
                     </div>
                     <ChevronRight size={16} className="text-slate-300 group-hover:text-purple-500 transition-colors" />
                   </div>
-                  <span className={`inline-block mt-2 text-[10px] font-black px-2.5 py-1 rounded-full border ${
-                    capa.status === 'CLOSED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : capa.status === 'REJECTED' ? 'bg-red-50 text-red-700 border-red-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}>
-                    {capa.status.replace(/_/g, ' ')}
-                  </span>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
+                      capa.status === 'CLOSED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : capa.status === 'REJECTED' ? 'bg-red-50 text-red-700 border-red-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}>
+                      {capa.status.replace(/_/g, ' ')}
+                    </span>
+                    {capa.status === 'CLOSED' && capa.effectivenessStatus && (
+                      <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
+                        capa.effectivenessStatus === 'EFFECTIVE' ? 'bg-teal-50 text-teal-700 border-teal-200'
+                        : capa.effectivenessStatus === 'INEFFECTIVE' ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}>
+                        EFF: {capa.effectivenessStatus}
+                      </span>
+                    )}
+                  </div>
                 </button>
               ))}
             </div>
@@ -277,7 +336,7 @@ const CapaPage = () => {
                   is not a verified signature.
                 </div>
               )}
-              <div className="space-y-2">
+              <div className="space-y-2 mb-4">
                 {selected.history.map((h, i) => (
                   <div key={i} className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-xs">
                     <div className="font-bold text-slate-700">{h.fromStatus ?? '—'} → {h.toStatus}</div>
@@ -286,6 +345,45 @@ const CapaPage = () => {
                   </div>
                 ))}
               </div>
+              {selected.status === 'CLOSED' && (
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase text-slate-700">AS9100 Effectiveness Check</span>
+                    <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
+                      selected.effectivenessStatus === 'EFFECTIVE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : selected.effectivenessStatus === 'INEFFECTIVE' ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}>
+                      {selected.effectivenessStatus || 'PENDING'}
+                    </span>
+                  </div>
+                  {selected.effectivenessCheckedAt && (
+                    <div className="text-xs text-slate-600">
+                      Checked by <b>{selected.effectivenessCheckedBy}</b> on {new Date(selected.effectivenessCheckedAt).toLocaleString()}:
+                      <div className="italic mt-0.5">{selected.effectivenessNotes}</div>
+                    </div>
+                  )}
+                  <form onSubmit={handleEffectivenessCheck} className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => setEffEffective(true)}
+                        className={`py-2 rounded-xl text-xs font-black border ${effEffective ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}`}>
+                        EFFECTIVE (Verified)
+                      </button>
+                      <button type="button" onClick={() => setEffEffective(false)}
+                        className={`py-2 rounded-xl text-xs font-black border ${!effEffective ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-600 border-slate-200'}`}>
+                        INEFFECTIVE (Action Needed)
+                      </button>
+                    </div>
+                    <input placeholder="Evidence / audit verification notes *" value={effNotes}
+                      onChange={e => setEffNotes(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                    <button type="submit" disabled={effSubmitting}
+                      className="w-full py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-black rounded-xl disabled:opacity-60">
+                      {effSubmitting ? 'Saving...' : 'Record Effectiveness Check'}
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           ) : (
             <form onSubmit={handleAdvance} className="p-5 space-y-4">
@@ -376,32 +474,54 @@ const CapaPage = () => {
               </button>
             </div>
 
-            {ncrs.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">
-                <p className="font-bold text-sm">No open NCRs available to link a CAPA against.</p>
-                <button
-                  type="button" onClick={() => setShowOpenModal(false)}
-                  className="mt-4 px-4 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs"
-                >
-                  Close
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => { setOpenMode('STANDALONE'); setCapaType('PREVENTIVE'); }}
+                  className={`py-2 rounded-xl text-xs font-black border ${openMode === 'STANDALONE' ? 'bg-purple-600 text-white border-purple-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                  Standalone Preventive
+                </button>
+                <button type="button" onClick={() => { setOpenMode('NCR'); setCapaType('CORRECTIVE'); }}
+                  className={`py-2 rounded-xl text-xs font-black border ${openMode === 'NCR' ? 'bg-purple-600 text-white border-purple-600' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>
+                  NCR-Driven ({ncrs.length} open)
                 </button>
               </div>
-            ) : (
-              <form onSubmit={handleCreateCapa} className="space-y-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Select NCR *</label>
-                  <select
-                    value={newNcrId}
-                    onChange={e => setNewNcrId(Number(e.target.value))}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium"
-                  >
-                    {ncrs.map(ncr => (
-                      <option key={ncr.id} value={ncr.id}>
-                        {ncr.ncrNumber} — {ncr.partName} (Batch {ncr.batchNumber})
-                      </option>
-                    ))}
-                  </select>
+
+              {openMode === 'NCR' && ncrs.length === 0 ? (
+                <div className="p-6 text-center text-slate-400">
+                  <p className="font-bold text-sm">No open NCRs available. Switch to Standalone Preventive above to raise a proactive CAPA.</p>
                 </div>
+              ) : (
+              <form onSubmit={handleCreateCapa} className="space-y-4">
+                {openMode === 'NCR' ? (
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Select NCR *</label>
+                    <select
+                      value={newNcrId}
+                      onChange={e => setNewNcrId(Number(e.target.value))}
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium"
+                    >
+                      {ncrs.map(ncr => (
+                        <option key={ncr.id} value={ncr.id}>
+                          {ncr.ncrNumber} — {ncr.partName} (Batch {ncr.batchNumber})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Title / Risk / Preventive Objective *</label>
+                      <input type="text" required placeholder="e.g. Preventive calibration trend audit on CNC Cell B"
+                        value={standaloneTitle} onChange={e => setStandaloneTitle(e.target.value)}
+                        className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase block mb-1">Source Reference (optional)</label>
+                      <input type="text" placeholder="e.g. MGMT_REVIEW_2026, SPC_TREND"
+                        value={standaloneSourceRef} onChange={e => setStandaloneSourceRef(e.target.value)}
+                        className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+                    </div>
+                  </>
+                )}
 
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase block mb-1.5">CAPA Type</label>

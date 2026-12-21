@@ -10,4 +10,6 @@ public class SkillResponseDTO {
     private String name;
     private String description;
     private boolean certificationRequired;
+    private boolean nadcapAccredited;
+    private String nadcapProcessCode;
 }

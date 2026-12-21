@@ -7,6 +7,8 @@ import com.aerospace.qa_service.dto.CalibrationRequestDTO;
 import com.aerospace.qa_service.dto.CalibrationUsabilityDTO;
 import com.aerospace.qa_service.dto.EquipmentRequestDTO;
 import com.aerospace.qa_service.dto.EquipmentResponseDTO;
+import com.aerospace.qa_service.dto.GageRrRequestDTO;
+import com.aerospace.qa_service.dto.GageRrResponseDTO;
 import com.aerospace.qa_service.dto.OutOfToleranceImpactDTO;
 import com.aerospace.qa_service.service.CalibrationService;
 import jakarta.validation.Valid;
@@ -104,5 +106,23 @@ public class CalibrationController {
     @GetMapping("/impact-report")
     public ResponseEntity<ApiResponse<OutOfToleranceImpactDTO>> getImpactByAssetTag(@RequestParam String assetTag) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", calibrationService.getOutOfToleranceImpactByAssetTag(assetTag)));
+    }
+
+    // Step 3C: AIAG MSA Gage R&R Studies per gauge
+    @Audited(action = "GAGE_RR", entityType = "Equipment")
+    @PostMapping("/equipment/{id}/gage-rr")
+    public ResponseEntity<ApiResponse<GageRrResponseDTO>> recordGageRrStudy(
+            @PathVariable Long id,
+            @Valid @RequestBody GageRrRequestDTO dto,
+            Authentication authentication) {
+        String actor = authentication != null ? authentication.getName() : "system";
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(new ApiResponse<>("GAGE_RR_RECORDED", calibrationService.recordGageRrStudy(id, dto, actor)));
+    }
+
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','PRODUCTION_ENGINEER','MANAGER','ADMIN')")
+    @GetMapping("/equipment/{id}/gage-rr")
+    public ResponseEntity<ApiResponse<List<GageRrResponseDTO>>> getGageRrStudies(@PathVariable Long id) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", calibrationService.getGageRrStudies(id)));
     }
 }

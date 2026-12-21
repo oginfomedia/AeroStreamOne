@@ -5,7 +5,7 @@ import {
   Gauge, Clock, CheckCircle2, Loader2, ChevronRight, AlertTriangle, PlusCircle, History,
 } from 'lucide-react';
 import { ApiResponse } from '../types/inventory';
-import { Equipment, CalibrationRecord, CalibrationRequest, OutOfToleranceImpact } from '../types/qa';
+import { Equipment, CalibrationRecord, CalibrationRequest, OutOfToleranceImpact, GageRrStudy, GageRrRequest } from '../types/qa';
 import { RegisterEquipmentModal } from '../components/RegisterEquipmentModal';
 import { useAuth } from '../context/AuthContext';
 import { personLabel } from '../utils/personLabel';
@@ -26,7 +26,14 @@ const CalibrationPage = () => {
 
   const [form, setForm] = useState<CalibrationRequest>({
     certificateNumber: '', result: 'PASS', remarks: '',
+    iso17025LabAccreditation: '', referenceStandardId: '', measurementUncertainty: '',
   });
+  const [gageRrStudies, setGageRrStudies] = useState<GageRrStudy[]>([]);
+  const [gageRrForm, setGageRrForm] = useState<GageRrRequest>({
+    partCharacteristic: '', toleranceWidth: 0.1, numOperators: 3, numParts: 10, numTrials: 2,
+    repeatabilityEv: 0.005, reproducibilityAv: 0.003, partVariationPv: undefined, remarks: '',
+  });
+  const [submittingGageRr, setSubmittingGageRr] = useState(false);
 
   const fetchEquipment = async (): Promise<Equipment[]> => {
     setLoading(true);
@@ -49,15 +56,48 @@ const CalibrationPage = () => {
   const handleSelect = async (eq: Equipment) => {
     setSelected(eq);
     setImpactReport(null);
-    setForm({ certificateNumber: '', result: 'PASS', remarks: '' });
+    setForm({
+      certificateNumber: '', result: 'PASS', remarks: '',
+      iso17025LabAccreditation: '', referenceStandardId: '', measurementUncertainty: '',
+    });
     setHistoryLoading(true);
     try {
-      const res = await qaApi.get<ApiResponse<CalibrationRecord[]>>(`/qa/calibration/equipment/${eq.id}/history`);
-      setHistory(res.data.data);
+      const [histRes, grrRes] = await Promise.all([
+        qaApi.get<ApiResponse<CalibrationRecord[]>>(`/qa/calibration/equipment/${eq.id}/history`),
+        qaApi.get<ApiResponse<GageRrStudy[]>>(`/qa/calibration/equipment/${eq.id}/gage-rr`),
+      ]);
+      setHistory(histRes.data.data);
+      setGageRrStudies(grrRes.data.data);
     } catch {
       setHistory([]);
+      setGageRrStudies([]);
     } finally {
       setHistoryLoading(false);
+    }
+  };
+
+  const handleRecordGageRr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    if (!gageRrForm.partCharacteristic.trim()) {
+      toast.error('Characteristic name is required for Gage R&R.');
+      return;
+    }
+    setSubmittingGageRr(true);
+    try {
+      await toast.promise(
+        qaApi.post(`/qa/calibration/equipment/${selected.id}/gage-rr`, gageRrForm),
+        {
+          loading: 'Running Gage R&R calculation...',
+          success: `Gage R&R study recorded for ${selected.assetTag}`,
+          error: (err) => err.response?.data?.message || 'Failed to record Gage R&R.',
+        }
+      );
+      const res = await qaApi.get<ApiResponse<GageRrStudy[]>>(`/qa/calibration/equipment/${selected.id}/gage-rr`);
+      setGageRrStudies(res.data.data);
+    } catch {
+    } finally {
+      setSubmittingGageRr(false);
     }
   };
 
@@ -239,6 +279,41 @@ const CalibrationPage = () => {
                   </div>
                 </div>
 
+                <div className="p-3 bg-indigo-50/50 border border-indigo-100 rounded-2xl space-y-2.5">
+                  <div className="text-[10px] font-black text-indigo-700 uppercase tracking-wider">
+                    ISO 17025 Traceability & As-Found / As-Left Readings
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input placeholder="Lab Accred. (e.g. NABL CC-2104)" value={form.iso17025LabAccreditation || ''}
+                      onChange={e => setForm({ ...form, iso17025LabAccreditation: e.target.value })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                    <input placeholder="Ref Standard ID (NIST-...)" value={form.referenceStandardId || ''}
+                      onChange={e => setForm({ ...form, referenceStandardId: e.target.value })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                    <input placeholder="Uncertainty (±0.002mm k=2)" value={form.measurementUncertainty || ''}
+                      onChange={e => setForm({ ...form, measurementUncertainty: e.target.value })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    <input type="number" step="0.0001" placeholder="Nominal"
+                      value={form.nominalReference ?? ''}
+                      onChange={e => setForm({ ...form, nominalReference: e.target.value !== '' ? Number(e.target.value) : undefined })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                    <input type="number" step="0.0001" placeholder="Tol ±"
+                      value={form.toleranceLimit ?? ''}
+                      onChange={e => setForm({ ...form, toleranceLimit: e.target.value !== '' ? Number(e.target.value) : undefined })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                    <input type="number" step="0.0001" placeholder="As-Found"
+                      value={form.asFoundReading ?? ''}
+                      onChange={e => setForm({ ...form, asFoundReading: e.target.value !== '' ? Number(e.target.value) : undefined })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                    <input type="number" step="0.0001" placeholder="As-Left"
+                      value={form.asLeftReading ?? ''}
+                      onChange={e => setForm({ ...form, asLeftReading: e.target.value !== '' ? Number(e.target.value) : undefined })}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                </div>
+
                 <div>
                   <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block tracking-wider">
                     Remarks * <span className="text-slate-400 font-normal normal-case">(required for traceability)</span>
@@ -283,6 +358,19 @@ const CalibrationPage = () => {
                         <span className="text-[10px] text-slate-400 font-bold">{new Date(r.calibratedAt).toLocaleString()}</span>
                       </div>
                       <p className="text-xs text-slate-600 font-medium italic">{r.remarks}</p>
+                      {(r.asFoundReading != null || r.iso17025LabAccreditation || r.referenceStandardId) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-mono">
+                          {r.asFoundReading != null && (
+                            <span className={`px-2 py-0.5 rounded border ${r.asFoundInTolerance === false ? 'bg-red-50 text-red-700 border-red-200' : 'bg-slate-50 text-slate-700 border-slate-200'}`}>
+                              As-Found: {r.asFoundReading}{r.asLeftReading != null ? ` → As-Left: ${r.asLeftReading}` : ''}
+                              {r.asFoundInTolerance != null ? ` (${r.asFoundInTolerance ? 'IN TOL' : 'OOT'})` : ''}
+                            </span>
+                          )}
+                          {r.iso17025LabAccreditation && <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">{r.iso17025LabAccreditation}</span>}
+                          {r.referenceStandardId && <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">Std: {r.referenceStandardId}</span>}
+                          {r.measurementUncertainty && <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600">U: {r.measurementUncertainty}</span>}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-[10px] text-slate-400 font-bold">
                           {personLabel(r.performedBy, r.performedByUsername)}{r.certificateNumber && ` · ${r.certificateNumber}`}
@@ -293,6 +381,66 @@ const CalibrationPage = () => {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {selected && (
+            <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex items-center gap-2">
+                <Gauge size={16} className="text-violet-500" />
+                <h2 className="font-black text-slate-800 uppercase tracking-wider text-sm">
+                  Gage R&amp;R (MSA) Studies — {selected.assetTag}
+                </h2>
+              </div>
+              <form onSubmit={handleRecordGageRr} className="p-5 border-b border-slate-100 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <input placeholder="Characteristic * (e.g. Bore OD)" value={gageRrForm.partCharacteristic}
+                    onChange={e => setGageRrForm({ ...gageRrForm, partCharacteristic: e.target.value })}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                  <input type="number" step="0.0001" placeholder="Tolerance Width *" value={gageRrForm.toleranceWidth}
+                    onChange={e => setGageRrForm({ ...gageRrForm, toleranceWidth: Number(e.target.value) })}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input type="number" step="0.0001" placeholder="Repeatability EV *" value={gageRrForm.repeatabilityEv}
+                    onChange={e => setGageRrForm({ ...gageRrForm, repeatabilityEv: Number(e.target.value) })}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" />
+                  <input type="number" step="0.0001" placeholder="Reproducibility AV *" value={gageRrForm.reproducibilityAv}
+                    onChange={e => setGageRrForm({ ...gageRrForm, reproducibilityAv: Number(e.target.value) })}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" />
+                  <input type="number" step="0.0001" placeholder="Part Var PV (opt)" value={gageRrForm.partVariationPv ?? ''}
+                    onChange={e => setGageRrForm({ ...gageRrForm, partVariationPv: e.target.value !== '' ? Number(e.target.value) : undefined })}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div className="flex gap-2">
+                  <input placeholder="Study remarks" value={gageRrForm.remarks || ''}
+                    onChange={e => setGageRrForm({ ...gageRrForm, remarks: e.target.value })}
+                    className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                  <button type="submit" disabled={submittingGageRr}
+                    className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-xs font-black rounded-xl disabled:opacity-60">
+                    {submittingGageRr ? '...' : 'Run %GRR'}
+                  </button>
+                </div>
+              </form>
+              <div className="divide-y divide-slate-50">
+                {gageRrStudies.length === 0 ? (
+                  <div className="p-6 text-center text-xs font-bold text-slate-300 uppercase">No Gage R&amp;R studies recorded yet</div>
+                ) : gageRrStudies.map(s => (
+                  <div key={s.id} className="p-4 text-xs flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-slate-900">{s.partCharacteristic} · %GRR = {s.grrPercentTolerance}%</div>
+                      <div className="text-[10px] font-mono text-slate-500">
+                        EV={s.repeatabilityEv} · AV={s.reproducibilityAv} · GRR={s.grrCombined}{s.ndc != null ? ` · ndc=${s.ndc}` : ''}
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-black border ${
+                      s.status === 'ACCEPTABLE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : s.status === 'MARGINAL' ? 'bg-amber-50 text-amber-700 border-amber-200'
+                      : 'bg-red-50 text-red-700 border-red-200'
+                    }`}>{s.status}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

@@ -26,10 +26,14 @@ public class SkillServiceImpl implements SkillService {
         if (skillRepository.existsByName(dto.getName())) {
             throw new IllegalStateException("A skill named '" + dto.getName() + "' already exists");
         }
+        boolean nadcap = dto.isNadcapAccredited();
         Skill skill = Skill.builder()
                 .name(dto.getName())
                 .description(dto.getDescription())
-                .certificationRequired(dto.isCertificationRequired())
+                .certificationRequired(dto.isCertificationRequired() || nadcap)
+                .nadcapAccredited(nadcap)
+                .nadcapProcessCode(dto.getNadcapProcessCode() != null && !dto.getNadcapProcessCode().isBlank()
+                        ? dto.getNadcapProcessCode().trim() : null)
                 .build();
         Skill saved = skillRepository.save(skill);
         log.info("Skill created — name: {}", saved.getName());
@@ -57,6 +61,8 @@ public class SkillServiceImpl implements SkillService {
                 .name(s.getName())
                 .description(s.getDescription())
                 .certificationRequired(s.isCertificationRequired())
+                .nadcapAccredited(s.isNadcapAccredited())
+                .nadcapProcessCode(s.getNadcapProcessCode())
                 .build();
     }
 }

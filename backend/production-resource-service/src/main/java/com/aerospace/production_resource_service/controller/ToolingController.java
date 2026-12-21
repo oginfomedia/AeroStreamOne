@@ -3,6 +3,8 @@ package com.aerospace.production_resource_service.controller;
 import com.aerospace.common.audit.Audited;
 import com.aerospace.production_resource_service.common.ApiResponse;
 import com.aerospace.production_resource_service.dto.OccupyRequestDTO;
+import com.aerospace.production_resource_service.dto.ToolingLifeLogResponseDTO;
+import com.aerospace.production_resource_service.dto.ToolingRegrindRequestDTO;
 import com.aerospace.production_resource_service.dto.ToolingRequestDTO;
 import com.aerospace.production_resource_service.dto.ToolingResponseDTO;
 import com.aerospace.production_resource_service.service.ToolingService;
@@ -11,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -80,15 +83,41 @@ public class ToolingController {
     @Audited(action = "RELEASE", entityType = "Tooling")
     @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','MANAGER','ADMIN')")
     @PostMapping("/{id}/release")
-    public ResponseEntity<ApiResponse<ToolingResponseDTO>> releaseTooling(@PathVariable Long id) {
-        return ResponseEntity.ok(new ApiResponse<>("TOOLING_RELEASED", toolingService.releaseTooling(id)));
+    public ResponseEntity<ApiResponse<ToolingResponseDTO>> releaseTooling(
+            @PathVariable Long id, @RequestParam(required = false) Integer shotsUsed) {
+        return ResponseEntity.ok(new ApiResponse<>("TOOLING_RELEASED", toolingService.releaseTooling(id, shotsUsed)));
+    }
+
+    // Regrind / resharpen a worn cutting tool (resets shot counter & increments regrind count,
+    // or permanently retires if maxRegrindLimit is reached).
+    @Audited(action = "REGRIND", entityType = "Tooling")
+    @PreAuthorize("hasAnyRole('PRODUCTION_SUPERVISOR','MAINTENANCE_ENGINEER','MANAGER','ADMIN')")
+    @PostMapping("/{id}/regrind")
+    public ResponseEntity<ApiResponse<ToolingResponseDTO>> regrindTooling(
+            @PathVariable Long id,
+            @RequestBody(required = false) ToolingRegrindRequestDTO dto,
+            Authentication authentication) {
+        ToolingRegrindRequestDTO req = dto != null ? dto : new ToolingRegrindRequestDTO();
+        if ((req.getPerformedBy() == null || req.getPerformedBy().isBlank()) && authentication != null) {
+            req.setPerformedBy(authentication.getName());
+        }
+        return ResponseEntity.ok(new ApiResponse<>("TOOLING_REGROUND", toolingService.regrindTooling(id, req)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_SUPERVISOR','MAINTENANCE_ENGINEER','PRODUCTION_ENGINEER','MANAGER','ADMIN')")
+    @GetMapping("/{id}/life-logs")
+    public ResponseEntity<ApiResponse<List<ToolingLifeLogResponseDTO>>> getLifeLogs(@PathVariable Long id) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", toolingService.getLifeLogs(id)));
     }
 
     // Supervisor-only escape hatch for a stuck/forgotten release.
     @Audited(action = "FORCE_RELEASE", entityType = "Tooling")
     @PreAuthorize("hasAnyRole('PRODUCTION_SUPERVISOR','MANAGER','ADMIN')")
     @PostMapping("/{id}/force-release")
-    public ResponseEntity<ApiResponse<ToolingResponseDTO>> forceReleaseTooling(@PathVariable Long id) {
-        return ResponseEntity.ok(new ApiResponse<>("TOOLING_RELEASED", toolingService.releaseTooling(id)));
+    public ResponseEntity<ApiResponse<ToolingResponseDTO>> forceReleaseTooling(
+            @PathVariable Long id,
+            org.springframework.security.core.Authentication authentication) {
+        String actor = authentication != null ? authentication.getName() : "supervisor";
+        return ResponseEntity.ok(new ApiResponse<>("TOOLING_RELEASED", toolingService.forceReleaseTooling(id, actor)));
     }
 }

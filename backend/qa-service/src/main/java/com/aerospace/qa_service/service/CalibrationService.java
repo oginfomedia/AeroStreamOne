@@ -5,6 +5,8 @@ import com.aerospace.qa_service.dto.CalibrationRequestDTO;
 import com.aerospace.qa_service.dto.EquipmentRequestDTO;
 import com.aerospace.qa_service.dto.CalibrationUsabilityDTO;
 import com.aerospace.qa_service.dto.EquipmentResponseDTO;
+import com.aerospace.qa_service.dto.GageRrRequestDTO;
+import com.aerospace.qa_service.dto.GageRrResponseDTO;
 import com.aerospace.qa_service.dto.OutOfToleranceImpactDTO;
 
 import java.util.List;
@@ -34,4 +36,8 @@ public interface CalibrationService {
     OutOfToleranceImpactDTO getOutOfToleranceImpact(Long equipmentId);
 
     OutOfToleranceImpactDTO getOutOfToleranceImpactByAssetTag(String assetTag);
+
+    GageRrResponseDTO recordGageRrStudy(Long equipmentId, GageRrRequestDTO dto, String conductedBy);
+
+    List<GageRrResponseDTO> getGageRrStudies(Long equipmentId);
 }

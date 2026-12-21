@@ -2,6 +2,7 @@ package com.aerospace.qa_service.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 // Append-only — one row per calibration event, never edited after the fact
@@ -44,6 +45,31 @@ public class CalibrationRecord {
     // never trust a client-sent due date.
     @Column(nullable = false)
     private LocalDateTime nextDueAt;
+
+    // Step 3C: ISO 17025 traceability & As-Found / As-Left readings
+    @Column(name = "iso17025_lab_accreditation", length = 120)
+    private String iso17025LabAccreditation;
+
+    @Column(name = "reference_standard_id", length = 120)
+    private String referenceStandardId;
+
+    @Column(name = "measurement_uncertainty", length = 80)
+    private String measurementUncertainty;
+
+    @Column(precision = 14, scale = 4)
+    private BigDecimal nominalReference;
+
+    @Column(precision = 14, scale = 4)
+    private BigDecimal toleranceLimit;
+
+    @Column(precision = 14, scale = 4)
+    private BigDecimal asFoundReading;
+
+    @Column(precision = 14, scale = 4)
+    private BigDecimal asLeftReading;
+
+    private Boolean asFoundInTolerance;
+    private Boolean asLeftInTolerance;
 
     private LocalDateTime createdAt;
 

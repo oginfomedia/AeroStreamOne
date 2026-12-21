@@ -1,6 +1,7 @@
 package com.aerospace.production_service.dto;
 
 import com.aerospace.production_service.entity.OperationType;
+import com.aerospace.production_service.entity.SpecialProcessType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,6 +21,10 @@ public class RoutingOperationDTO {
     private String operationCode;
     private Integer expectedDurationMinutes;
     private String workstation;
+    private SpecialProcessType specialProcessType;
+    private String acceptanceSpec;
+    private Boolean witnessCouponRequired;
+    private Boolean riiRequired;
     private String instructions;
     private Long controlledDocumentId;
     private String drawingNumber;

@@ -180,8 +180,34 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
                   {op.sequenceNumber ?? '—'}{(op.attemptNumber ?? 1) > 1 ? ` (attempt ${op.attemptNumber})` : ''}
                 </td>
                 <td className="border border-black p-1.5">
-                  <b>{op.stageName}</b>{op.operationType === 'QA_INSPECTION' ? ' [QA]' : ''}
+                  <b>{op.stageName}</b>
+                  {op.operationType === 'QA_INSPECTION' ? ' [QA]' : op.operationType === 'SPECIAL_PROCESS' ? ' [SPECIAL PROCESS]' : ''}
+                  {op.riiRequired ? ' [RII]' : ''}
                   {op.remarks && <div className="text-[9px] italic">{op.remarks}</div>}
+                  {op.riiRemarks && <div className="text-[9px] text-rose-700">RII Note: {op.riiRemarks}</div>}
+                  {op.operationType === 'SPECIAL_PROCESS' && (
+                    <div className="text-[9px] font-mono text-slate-800 mt-0.5 space-y-0.5">
+                      <div>
+                        {op.specialProcessType || 'SPECIAL_PROCESS'}
+                        {op.acceptanceSpec ? ` · Spec: ${op.acceptanceSpec}` : ''}
+                        {op.runBatchRef ? ` · Run: ${op.runBatchRef}` : ''}
+                      </div>
+                      {(op.temperatureC != null || op.pressureBar != null || op.soakDurationMinutes != null || op.ndtMethod) && (
+                        <div>
+                          {op.temperatureC != null ? `Temp: ${op.temperatureC}°C ` : ''}
+                          {op.pressureBar != null ? `Press: ${op.pressureBar} bar ` : ''}
+                          {op.soakDurationMinutes != null ? `Soak: ${op.soakDurationMinutes} min ` : ''}
+                          {op.ndtMethod ? `NDT: ${op.ndtMethod}` : ''}
+                        </div>
+                      )}
+                      {(op.witnessCouponRef || op.witnessCouponResult || op.nadcapCertSnapshot) && (
+                        <div>
+                          {op.witnessCouponResult ? `Coupon${op.witnessCouponRef ? ` #${op.witnessCouponRef}` : ''}: [${op.witnessCouponResult}] ` : ''}
+                          {op.nadcapCertSnapshot ? `· ${op.nadcapCertSnapshot}` : ''}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {(op.drawingNumber || op.cncProgramRef) && (
                     <div className="text-[9px] font-mono text-slate-700">
                       {op.drawingNumber ? `DWG: ${op.drawingNumber} ` : ''}
@@ -211,6 +237,13 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
                   {op.operatorName || '—'}
                   {employeeLabel(op.employeeId) && <span className="font-mono"> ({employeeLabel(op.employeeId)})</span>}
                   {op.operatorUsername && <div className="text-[9px] font-mono">@{op.operatorUsername}</div>}
+                  {op.riiRequired && (
+                    <div className="text-[9px] font-mono text-rose-700 mt-0.5">
+                      RII 2nd: {op.riiInspectorUsername
+                        ? `${op.riiInspectorFullName || op.riiInspectorUsername} (@${op.riiInspectorUsername}${op.riiInspectorBadge ? ` · ${op.riiInspectorBadge}` : ''})`
+                        : 'PENDING'}
+                    </div>
+                  )}
                 </td>
                 <td className="border border-black p-1.5 font-mono">{op.calibratedToolTag || '—'}</td>
                 <td className="border border-black p-1.5 whitespace-nowrap">

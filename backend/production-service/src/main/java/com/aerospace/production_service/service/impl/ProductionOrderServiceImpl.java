@@ -4,6 +4,7 @@ import com.aerospace.production_service.client.ProductionResourceClient;
 import com.aerospace.production_service.client.QaServiceClient;
 import com.aerospace.production_service.client.dto.CalibrationUsabilityInfo;
 import com.aerospace.production_service.client.dto.EmployeeInfo;
+import com.aerospace.production_service.client.dto.EmployeeSkillInfo;
 import com.aerospace.production_service.client.dto.MachineInfo;
 import com.aerospace.production_service.client.dto.ReservationConflictInfo;
 import com.aerospace.production_service.client.dto.ToolingInfo;
@@ -19,6 +20,7 @@ import com.aerospace.production_service.exception.ResourceNotFoundException;
 import com.aerospace.production_service.mapper.ProductionOrderMapper;
 import com.aerospace.production_service.mapper.ShopFloorNcrMapper;
 import com.aerospace.production_service.repository.*;
+import com.aerospace.production_service.security.RiiSignOffVerifier;
 import com.aerospace.production_service.service.ProductionOrderService;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import lombok.RequiredArgsConstructor;
@@ -27,10 +29,14 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -56,6 +62,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     private final DocumentSequenceService documentSequenceService;
     private final ProductionResourceClient productionResourceClient;
     private final QaServiceClient qaServiceClient;
+    private final RiiSignOffVerifier riiSignOffVerifier;
 
     // ── CREATE ────────────────────────────────────────────────────────────────
 
@@ -389,6 +396,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                         .cadFileRef(op.getCadFileRef())
                         .cncProgramRef(op.getCncProgramRef())
                         .cncProgramRevision(op.getCncProgramRevision())
+                        .specialProcessType(op.getSpecialProcessType())
+                        .acceptanceSpec(op.getAcceptanceSpec())
+                        .witnessCouponRequired(Boolean.TRUE.equals(op.getWitnessCouponRequired()))
+                        .riiRequired(Boolean.TRUE.equals(op.getRiiRequired()))
                         .build();
                 if (op.getParameters() != null) {
                     for (RoutingOperationParameter p : op.getParameters()) {
@@ -695,7 +706,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     public StageLogResponseDTO startStage(Long orderId, Long materialId, Long stageId, StartStageRequestDTO dto) {
         findOrThrow(orderId); // validate order exists
         ProductionMaterial material = findMaterialOrThrow(materialId);
-        ProductionStageLog stage = findStageOrThrow(stageId);
+        ProductionStageLog stage = findStageForUpdateOrThrow(stageId);
 
         if (stage.getProductionMaterial() == null || !stage.getProductionMaterial().getId().equals(materialId)) {
             throw new IllegalStateException("Stage " + stageId + " does not belong to material " + materialId);
@@ -766,16 +777,58 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 ? routingOperationRepository.findById(stage.getRoutingOperationId()).orElse(null)
                 : null;
 
+        if (stage.getOperationType() == OperationType.SPECIAL_PROCESS
+                && (routingOp == null || routingOp.getRequiredSkillId() == null)) {
+            throw new IllegalStateException(
+                    "Special process stage '" + stage.getStageName()
+                            + "' has no required NADCAP skill configured on its routing step.");
+        }
+
         if (routingOp != null && routingOp.getRequiredSkillId() != null) {
             int minLevel = routingOp.getMinimumSkillLevel() != null ? routingOp.getMinimumSkillLevel() : 1;
-            boolean qualified = employee.getSkills() != null && employee.getSkills().stream().anyMatch(s ->
-                    routingOp.getRequiredSkillId().equals(s.getSkillId())
-                            && !"EXPIRED".equals(s.getStatus()) && !"REVOKED".equals(s.getStatus())
-                            && s.getLevel() != null && s.getLevel() >= minLevel);
-            if (!qualified) {
+            EmployeeSkillInfo matchedSkill = employee.getSkills() == null ? null : employee.getSkills().stream()
+                    .filter(s -> routingOp.getRequiredSkillId().equals(s.getSkillId()))
+                    .findFirst().orElse(null);
+
+            boolean notExpired = matchedSkill != null
+                    && !"EXPIRED".equals(matchedSkill.getStatus())
+                    && !"REVOKED".equals(matchedSkill.getStatus())
+                    && (matchedSkill.getExpiryDate() == null || matchedSkill.getExpiryDate().isBlank()
+                            || !LocalDate.parse(matchedSkill.getExpiryDate()).isBefore(LocalDate.now()));
+
+            String skillLabel = (routingOp.getRequiredSkillName() != null && !routingOp.getRequiredSkillName().isBlank())
+                    ? routingOp.getRequiredSkillName()
+                    : (matchedSkill != null && matchedSkill.getSkillName() != null && !matchedSkill.getSkillName().isBlank()
+                            ? matchedSkill.getSkillName()
+                            : "Skill #" + routingOp.getRequiredSkillId());
+
+            if (matchedSkill == null || !notExpired
+                    || matchedSkill.getLevel() == null || matchedSkill.getLevel() < minLevel) {
                 throw new IllegalStateException(
-                        "Employee " + employee.getEmployeeCode() + " does not hold '" + routingOp.getRequiredSkillName()
-                                + "' at level " + minLevel + " or higher (required for this operation)");
+                        "Employee " + employee.getEmployeeCode() + " does not hold an ACTIVE, non-expired '"
+                                + skillLabel
+                                + "' qualification at level " + minLevel + " or higher (required for this operation)");
+            }
+
+            if (stage.getOperationType() == OperationType.SPECIAL_PROCESS && !matchedSkill.isNadcapAccredited()) {
+                throw new IllegalStateException(
+                        "NADCAP qualification gate: Skill '" + skillLabel
+                                + "' held by " + employee.getEmployeeCode() + " is not NADCAP-accredited.");
+            }
+
+            boolean certRequired = stage.getOperationType() == OperationType.SPECIAL_PROCESS
+                    || matchedSkill.isCertificationRequired()
+                    || matchedSkill.isNadcapAccredited();
+            if (certRequired && (matchedSkill.getCertificateNumber() == null || matchedSkill.getCertificateNumber().isBlank())) {
+                throw new IllegalStateException(
+                        "NADCAP qualification gate: Employee " + employee.getEmployeeCode()
+                                + " has no active Certificate Number recorded for '" + skillLabel + "'");
+            }
+            if (matchedSkill.getCertificateNumber() != null && !matchedSkill.getCertificateNumber().isBlank()) {
+                String snap = "Cert #" + matchedSkill.getCertificateNumber().trim()
+                        + (matchedSkill.getExpiryDate() != null ? " (exp " + matchedSkill.getExpiryDate() + ")" : "")
+                        + (matchedSkill.getNadcapProcessCode() != null ? " [" + matchedSkill.getNadcapProcessCode() + "]" : "");
+                stage.setNadcapCertSnapshot(snap);
             }
         }
 
@@ -792,6 +845,19 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             if ("IN_OPERATION".equals(tooling.getOccupancy())) {
                 throw new IllegalStateException(
                         "Tool " + tooling.getToolCode() + " (required for this operation) is currently in use on another operation");
+            }
+            if (tooling.getMaxShotLimit() != null && tooling.getCurrentShotCount() != null
+                    && tooling.getCurrentShotCount() >= tooling.getMaxShotLimit()) {
+                throw new IllegalStateException(
+                        "Tool " + tooling.getToolCode() + " has reached its shot limit (" + tooling.getMaxShotLimit()
+                                + ") — send for regrind before assigning");
+            }
+            ReservationConflictInfo toolingConflict = productionResourceClient.getToolingReservationConflict(requiredToolingId, orderId);
+            if (toolingConflict != null) {
+                throw new IllegalStateException(
+                        "Tool " + tooling.getToolCode() + " is reserved by another order ("
+                                + toolingConflict.getReservedFrom() + " to " + toolingConflict.getReservedTo()
+                                + ", booked by " + toolingConflict.getCreatedBy() + ")");
             }
         }
 
@@ -844,11 +910,13 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
     @Transactional
     public StageLogResponseDTO completeProductionStage(Long orderId, Long materialId, Long stageId,
                                                         CompleteProductionStageRequestDTO dto) {
-        findOrThrow(orderId);
-        findMaterialOrThrow(materialId);
-        ProductionStageLog stage = findStageOrThrow(stageId);
+        ProductionOrder order = findOrThrow(orderId);
+        ProductionMaterial material = findMaterialOrThrow(materialId);
+        ProductionStageLog stage = findStageForUpdateOrThrow(stageId);
 
-        if (stage.getOperationType() != null && stage.getOperationType() != OperationType.PRODUCTION) {
+        if (stage.getOperationType() != null
+                && stage.getOperationType() != OperationType.PRODUCTION
+                && stage.getOperationType() != OperationType.SPECIAL_PROCESS) {
             throw new IllegalArgumentException("Stage " + stageId + " is a " + stage.getOperationType()
                     + " stage — use complete-inspection instead.");
         }
@@ -856,13 +924,86 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             throw new IllegalStateException("Stage must be IN_PROGRESS to complete (current: " + stage.getStatus() + ")");
         }
 
-        int quantityProduced = dto.getQuantityProduced() != null ? dto.getQuantityProduced() : 0;
+        int rawQtyProduced = dto.getQuantityProduced() != null ? dto.getQuantityProduced() : 0;
+        if (rawQtyProduced < 0) {
+            throw new IllegalArgumentException("Quantity produced cannot be negative.");
+        }
+        if (stage.getQuantityIn() != null && rawQtyProduced > stage.getQuantityIn()) {
+            throw new IllegalArgumentException("Quantity produced (" + rawQtyProduced
+                    + ") cannot exceed stage input quantity (" + stage.getQuantityIn() + ").");
+        }
+
+        boolean isSpecial = stage.getOperationType() == OperationType.SPECIAL_PROCESS;
+        boolean couponFailed = false;
+        if (isSpecial) {
+            if (dto.getRunBatchRef() == null || dto.getRunBatchRef().isBlank()) {
+                throw new IllegalArgumentException(
+                        "Furnace / Autoclave / NDT Run Batch # is required to complete a SPECIAL_PROCESS stage.");
+            }
+            if (dto.getTemperatureC() != null && dto.getTemperatureC().compareTo(new BigDecimal("-273.15")) < 0) {
+                throw new IllegalArgumentException("Temperature cannot be below absolute zero (-273.15 °C).");
+            }
+            if (dto.getPressureBar() != null && dto.getPressureBar().signum() < 0) {
+                throw new IllegalArgumentException("Pressure (bar) cannot be negative.");
+            }
+            if (dto.getSoakDurationMinutes() != null && dto.getSoakDurationMinutes() < 0) {
+                throw new IllegalArgumentException("Soak duration (minutes) cannot be negative.");
+            }
+            SpecialProcessType spt = stage.getSpecialProcessType();
+            if (spt == SpecialProcessType.HEAT_TREATMENT) {
+                if (dto.getTemperatureC() == null) {
+                    throw new IllegalArgumentException("Temperature (°C) is required for HEAT_TREATMENT.");
+                }
+                if (dto.getSoakDurationMinutes() == null || dto.getSoakDurationMinutes() <= 0) {
+                    throw new IllegalArgumentException("Positive soak duration (minutes) is required for HEAT_TREATMENT.");
+                }
+            } else if (spt == SpecialProcessType.COMPOSITE_CURE) {
+                if (dto.getTemperatureC() == null || dto.getPressureBar() == null
+                        || dto.getSoakDurationMinutes() == null || dto.getSoakDurationMinutes() <= 0) {
+                    throw new IllegalArgumentException(
+                            "Temperature, non-negative pressure, and positive soak duration are required for COMPOSITE_CURE.");
+                }
+            } else if (spt == SpecialProcessType.NDT_ULTRASONIC || spt == SpecialProcessType.NDT_XRAY
+                    || spt == SpecialProcessType.NDT_MPI || spt == SpecialProcessType.NDT_DYE_PENETRANT) {
+                if (dto.getNdtMethod() == null || dto.getNdtMethod().isBlank()) {
+                    throw new IllegalArgumentException("NDT method / standard is required for NDT operations.");
+                }
+            }
+            if (Boolean.TRUE.equals(stage.getWitnessCouponRequired())
+                    && dto.getWitnessCouponResult() != WitnessCouponResult.PASS
+                    && dto.getWitnessCouponResult() != WitnessCouponResult.FAIL) {
+                throw new IllegalArgumentException(
+                        "Witness Coupon Result must be PASS or FAIL for this special process.");
+            }
+            if ((dto.getWitnessCouponResult() == WitnessCouponResult.PASS
+                    || dto.getWitnessCouponResult() == WitnessCouponResult.FAIL)
+                    && (dto.getWitnessCouponRef() == null || dto.getWitnessCouponRef().isBlank())) {
+                throw new IllegalArgumentException(
+                        "Enter the Witness Coupon reference / sample ID when recording a PASS or FAIL result.");
+            }
+            stage.setRunBatchRef(dto.getRunBatchRef().trim());
+            stage.setTemperatureC(dto.getTemperatureC());
+            stage.setPressureBar(dto.getPressureBar());
+            stage.setSoakDurationMinutes(dto.getSoakDurationMinutes());
+            stage.setNdtMethod(dto.getNdtMethod() != null && !dto.getNdtMethod().isBlank()
+                    ? dto.getNdtMethod().trim() : null);
+            stage.setWitnessCouponRef(dto.getWitnessCouponRef() != null && !dto.getWitnessCouponRef().isBlank()
+                    ? dto.getWitnessCouponRef().trim() : null);
+            stage.setWitnessCouponResult(dto.getWitnessCouponResult());
+            couponFailed = dto.getWitnessCouponResult() == WitnessCouponResult.FAIL;
+        }
+
+        int quantityProduced = couponFailed ? 0 : rawQtyProduced;
         stage.setQuantityOut(quantityProduced);
-        stage.setStatus(StageStatus.COMPLETED);
+        stage.setStatus(couponFailed ? StageStatus.FAILED : StageStatus.COMPLETED);
         stage.setCompletedAt(LocalDateTime.now());
         stage.setRemarks(dto.getRemarks());
         if (dto.getOperatorName() != null && !dto.getOperatorName().isBlank()) {
             stage.setOperatorName(dto.getOperatorName());
+        }
+        String starterUsername = stage.getOperatorUsername();
+        if (!couponFailed && quantityProduced > 0) {
+            applyRiiSecondStamp(stage, orderId, stageId, dto.getRiiSignOffToken(), dto.getRiiRemarks(), starterUsername);
         }
         // The person completing the stage is the one signing off its result.
         stage.setOperatorUsername(currentUsername());
@@ -872,20 +1013,47 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
 
         List<String> criticalOot = recordStageMeasurements(stage, dto.getMeasurements(),
-                stage.getCalibratedToolTag(), quantityProduced > 0);
+                stage.getCalibratedToolTag(), !couponFailed && quantityProduced > 0);
         // A production step can't reject parts itself (the next QA_INSPECTION stage does), but an
         // out-of-tolerance critical characteristic must be documented, not passed silently.
-        if (!criticalOot.isEmpty() && (dto.getRemarks() == null || dto.getRemarks().isBlank())) {
+        if (!couponFailed && !criticalOot.isEmpty() && (dto.getRemarks() == null || dto.getRemarks().isBlank())) {
             throw new IllegalArgumentException("Critical characteristic out of tolerance: "
                     + String.join("; ", criticalOot)
                     + ". Enter a remark describing the deviation; the parts must be dispositioned at QA inspection.");
         }
-        StageLogResponseDTO result = mapper.toStageLogDTO(stageLogRepository.save(stage));
-        releaseResources(stage);
-        autoResolveReworkNcr(stage.getId());
-        log.info("[STAGE] Production completed — order={} material={} stage={} qtyProduced={}",
-                orderId, materialId, stage.getStageName(), quantityProduced);
-        return result;
+
+        recordStageCosts(order, stage, Math.max(1, stage.getQuantityIn() != null ? stage.getQuantityIn() : quantityProduced));
+        ProductionStageLog saved = stageLogRepository.save(stage);
+        releaseResourcesAfterCommit(saved);
+
+        if (couponFailed) {
+            int qtyForRedo = saved.getQuantityIn() != null ? saved.getQuantityIn() : 0;
+            ProductionStageLog reworkAttempt = cloneStageWithSpecs(order, material, saved,
+                    saved.getSequenceNumber(), saved.getAttemptNumber() + 1, qtyForRedo);
+            String desc = (dto.getRemarks() != null && !dto.getRemarks().isBlank())
+                    ? dto.getRemarks()
+                    : "Witness coupon FAILED for run " + saved.getRunBatchRef()
+                            + " (coupon " + saved.getWitnessCouponRef() + ")";
+            shopFloorNcrRepository.save(ShopFloorNcr.builder()
+                    .productionOrderId(orderId)
+                    .productionMaterial(material)
+                    .stageLog(saved)
+                    .rejectedQuantity(qtyForRedo)
+                    .disposition(ShopFloorDisposition.REWORK)
+                    .reasonCode("WITNESS_COUPON_FAIL")
+                    .description(desc)
+                    .reportedBy(currentUsername())
+                    .reworkStageLogId(reworkAttempt.getId())
+                    .build());
+            log.warn("[NADCAP] Special process witness coupon FAILED — order={} stage={} run={} reworkAttemptId={}",
+                    order.getPoNumber(), saved.getStageName(), saved.getRunBatchRef(), reworkAttempt.getId());
+            return mapper.toStageLogDTO(saved);
+        }
+
+        autoResolveReworkNcr(saved.getId());
+        log.info("[STAGE] {} completed — order={} material={} stage={} qtyProduced={}",
+                isSpecial ? "Special Process" : "Production", orderId, materialId, saved.getStageName(), quantityProduced);
+        return mapper.toStageLogDTO(saved);
     }
 
     // A REWORK NCR names the redo stage that would clear it (reworkStageLogId) — once
@@ -906,6 +1074,19 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         });
     }
 
+    private void releaseResourcesAfterCommit(ProductionStageLog stage) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    releaseResources(stage);
+                }
+            });
+        } else {
+            releaseResources(stage);
+        }
+    }
+
     // Frees the machine/employee this stage was holding — called on every exit path
     // (success and failure alike), so a rejected inspection still releases resources
     // for the next job. Best-effort: see ProductionResourceClient.releaseMachine/Employee.
@@ -917,8 +1098,50 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
             productionResourceClient.releaseEmployee(stage.getEmployeeId());
         }
         if (stage.getToolingId() != null) {
-            productionResourceClient.releaseTooling(stage.getToolingId());
+            int shots = (stage.getQuantityOut() != null && stage.getQuantityOut() > 0)
+                    ? stage.getQuantityOut()
+                    : (stage.getQuantityIn() != null && stage.getQuantityIn() > 0 ? stage.getQuantityIn() : 1);
+            productionResourceClient.releaseTooling(stage.getToolingId(), shots);
         }
+    }
+
+    /** Captures actual stage elapsed minutes, labour, overhead & tooling amortisation cost at sign-off. */
+    private void recordStageCosts(ProductionOrder order, ProductionStageLog stage, int processedUnits) {
+        int actualMins;
+        if (stage.getStartedAt() != null && stage.getCompletedAt() != null) {
+            long diff = ChronoUnit.MINUTES.between(stage.getStartedAt(), stage.getCompletedAt());
+            actualMins = (int) Math.max(1, diff);
+        } else {
+            actualMins = stage.getDurationMinutes() != null && stage.getDurationMinutes() > 0
+                    ? stage.getDurationMinutes() : 30;
+        }
+        stage.setActualMinutes(actualMins);
+
+        BigDecimal hours = BigDecimal.valueOf(actualMins)
+                .divide(BigDecimal.valueOf(60), 4, RoundingMode.HALF_UP);
+        BigDecimal labourRate = order.getStandardLabourRate() != null
+                ? order.getStandardLabourRate() : new BigDecimal("45.00");
+        BigDecimal overheadRate = order.getStandardOverheadRate() != null
+                ? order.getStandardOverheadRate() : new BigDecimal("60.00");
+
+        stage.setLabourCost(hours.multiply(labourRate).setScale(2, RoundingMode.HALF_UP));
+        stage.setOverheadCost(hours.multiply(overheadRate).setScale(2, RoundingMode.HALF_UP));
+
+        BigDecimal toolingCost = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        if (stage.getToolingId() != null) {
+            try {
+                ToolingInfo tool = productionResourceClient.getTooling(stage.getToolingId());
+                if (tool != null && tool.getAmortizationPerUnit() != null) {
+                    toolingCost = tool.getAmortizationPerUnit()
+                            .multiply(BigDecimal.valueOf(Math.max(1, processedUnits)))
+                            .setScale(2, RoundingMode.HALF_UP);
+                }
+            } catch (Exception ex) {
+                log.warn("[COSTING] Could not resolve tooling amortisation for toolId={}: {}",
+                        stage.getToolingId(), ex.getMessage());
+            }
+        }
+        stage.setToolingAmortizationCost(toolingCost);
     }
 
     // The quality gate — splits quantityIn into good/rework/scrap, raises a
@@ -932,7 +1155,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
         ProductionOrder order = findOrThrow(orderId);
         ProductionMaterial material = findMaterialOrThrow(materialId);
-        ProductionStageLog stage = findStageOrThrow(stageId);
+        ProductionStageLog stage = findStageForUpdateOrThrow(stageId);
 
         if (stage.getOperationType() != null && stage.getOperationType() != OperationType.QA_INSPECTION) {
             throw new IllegalArgumentException("Stage " + stageId + " is a " + stage.getOperationType()
@@ -959,6 +1182,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         if (dto.getInspectedBy() != null && !dto.getInspectedBy().isBlank()) {
             stage.setOperatorName(dto.getInspectedBy());
         }
+        String starterUsername = stage.getOperatorUsername();
+        if (good > 0) {
+            applyRiiSecondStamp(stage, orderId, stageId, dto.getRiiSignOffToken(), dto.getRiiRemarks(), starterUsername);
+        }
         stage.setOperatorUsername(currentUsername()); // the inspector's own login
         String inspectionToolTag = verifiedCalibratedToolTag(dto.getCalibratedToolTag());
         if (inspectionToolTag != null) {
@@ -979,8 +1206,9 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                     + String.join("; ", criticalOot)
                     + ". Parts cannot all be accepted as good: record the non-conforming quantity as rework or scrap.");
         }
+        recordStageCosts(order, stage, Math.max(1, quantityIn));
         ProductionStageLog savedStage = stageLogRepository.save(stage);
-        releaseResources(savedStage); // release on both COMPLETED and FAILED — not just success
+        releaseResourcesAfterCommit(savedStage); // release on both COMPLETED and FAILED — not just success
         if (savedStage.getStatus() == StageStatus.COMPLETED) {
             autoResolveReworkNcr(savedStage.getId());
         }
@@ -1396,6 +1624,22 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .drawingNumber(s.getDrawingNumber())
                 .cncProgramRef(s.getCncProgramRef())
                 .cncProgramRevision(s.getCncProgramRevision())
+                .specialProcessType(s.getSpecialProcessType() != null ? s.getSpecialProcessType().name() : null)
+                .acceptanceSpec(s.getAcceptanceSpec())
+                .runBatchRef(s.getRunBatchRef())
+                .temperatureC(s.getTemperatureC())
+                .pressureBar(s.getPressureBar())
+                .soakDurationMinutes(s.getSoakDurationMinutes())
+                .ndtMethod(s.getNdtMethod())
+                .witnessCouponRef(s.getWitnessCouponRef())
+                .witnessCouponResult(s.getWitnessCouponResult() != null ? s.getWitnessCouponResult().name() : null)
+                .nadcapCertSnapshot(s.getNadcapCertSnapshot())
+                .riiRequired(s.getRiiRequired())
+                .riiInspectorUsername(s.getRiiInspectorUsername())
+                .riiInspectorFullName(s.getRiiInspectorFullName())
+                .riiInspectorBadge(s.getRiiInspectorBadge())
+                .riiStampedAt(s.getRiiStampedAt())
+                .riiRemarks(s.getRiiRemarks())
                 .measurements(mapper.mapMeasurements(s.getMeasurements()))
                 .build()).toList();
     }
@@ -1549,6 +1793,26 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         }
         return auth.getName();
     }
+    // Step 3B: Enforces an independent second stamp when riiRequired=true and parts are
+    // moving forward. Checks both the stage starter and the current submitter against
+    // the verified RII inspector so nobody can ever RII-stamp their own work.
+    private void applyRiiSecondStamp(ProductionStageLog stage, Long orderId, Long stageId,
+                                        String token, String riiRemarks, String startedByUsername) {
+        if (!Boolean.TRUE.equals(stage.getRiiRequired())) return;
+        String currentUser = currentUsername();
+        RiiSignOffVerifier.VerifiedRiiInspector verified =
+                riiSignOffVerifier.verify(token, currentUser, orderId, stageId);
+        if (startedByUsername != null && startedByUsername.equalsIgnoreCase(verified.username())) {
+            throw new IllegalStateException(
+                    "RII Separation of Duties: @" + startedByUsername
+                            + " started this stage and cannot provide its independent RII second stamp.");
+        }
+        stage.setRiiInspectorUsername(verified.username());
+        stage.setRiiInspectorFullName(verified.fullName());
+        stage.setRiiInspectorBadge(verified.badgeNumber());
+        stage.setRiiStampedAt(LocalDateTime.now());
+        stage.setRiiRemarks(riiRemarks != null && !riiRemarks.isBlank() ? riiRemarks.trim() : null);
+    }
 
     private ProductionStageLog cloneStageWithSpecs(ProductionOrder order, ProductionMaterial material,
                                                    ProductionStageLog source, Integer seq, int attempt, Integer qtyIn) {
@@ -1569,6 +1833,10 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .cadFileRef(source.getCadFileRef())
                 .cncProgramRef(source.getCncProgramRef())
                 .cncProgramRevision(source.getCncProgramRevision())
+                .specialProcessType(source.getSpecialProcessType())
+                .acceptanceSpec(source.getAcceptanceSpec())
+                .witnessCouponRequired(source.getWitnessCouponRequired())
+                .riiRequired(source.getRiiRequired())
                 .build();
         if (source.getMeasurements() != null) {
             for (ProductionStageMeasurement m : source.getMeasurements()) {
@@ -1675,6 +1943,47 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 .sum();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> getMrpSupply() {
+        List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (ProductionOrder o : orderRepository.findAll()) {
+            if (o.getStatus() == ProductionOrderStatus.COMPLETED || o.getStatus() == ProductionOrderStatus.CANCELLED) {
+                continue;
+            }
+            int planned = o.getPlannedQuantity() != null ? o.getPlannedQuantity() : 0;
+            int produced = o.getProducedQuantity() != null ? o.getProducedQuantity() : 0;
+            int openQty = Math.max(0, planned - produced);
+            if (openQty <= 0) continue;
+
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("poNumber", o.getPoNumber());
+            row.put("status", o.getStatus().name());
+            row.put("partId", o.getOutputPartId());
+            row.put("skuCode", o.getOutputPartNumber() != null ? o.getOutputPartNumber() : o.getProductCode());
+            row.put("openQuantity", openQty);
+            row.put("expectedDate", o.getPlannedEndDate() != null ? o.getPlannedEndDate().toLocalDate() : null);
+            List<java.util.Map<String, Object>> mats = new java.util.ArrayList<>();
+            if (o.getMaterials() != null) {
+                for (ProductionMaterial m : o.getMaterials()) {
+                    int req = m.getQuantityRequired() != null ? m.getQuantityRequired() : 0;
+                    int cons = m.getQuantityConsumed() != null ? m.getQuantityConsumed() : 0;
+                    int openMat = Math.max(0, req - cons);
+                    if (openMat > 0) {
+                        java.util.Map<String, Object> mm = new java.util.LinkedHashMap<>();
+                        mm.put("partId", m.getPartId());
+                        mm.put("skuCode", m.getPartNumber());
+                        mm.put("openRequiredQty", openMat);
+                        mats.add(mm);
+                    }
+                }
+            }
+            row.put("materials", mats);
+            out.add(row);
+        }
+        return out;
+    }
+
     private ProductionMaterial findMaterialOrThrow(Long materialId) {
         return materialRepository.findById(materialId)
                 .orElseThrow(() -> new ResourceNotFoundException("Material not found: " + materialId));
@@ -1682,6 +1991,11 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
 
     private ProductionStageLog findStageOrThrow(Long stageId) {
         return stageLogRepository.findById(stageId)
+                .orElseThrow(() -> new ResourceNotFoundException("Stage not found: " + stageId));
+    }
+
+    private ProductionStageLog findStageForUpdateOrThrow(Long stageId) {
+        return stageLogRepository.findByIdForUpdate(stageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Stage not found: " + stageId));
     }
 

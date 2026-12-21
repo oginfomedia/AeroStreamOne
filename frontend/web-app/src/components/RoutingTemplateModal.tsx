@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import api from '../api/axios';
 import productionApi from '../api/productionAxios';
 import productionResourceApi from '../api/productionResourceAxios';
-import { ApiResponse, RoutingOperation, RoutingTemplate, RoutingTemplateRequest } from '../types/production';
+import { ApiResponse, RoutingOperation, RoutingTemplate, RoutingTemplateRequest, SpecialProcessType } from '../types/production';
 import { Part, ControlledDocument } from '../types/inventory';
 import { apiErrorMessage } from '../utils/apiError';
 import { Machine, Employee, Skill, Tooling } from '../types/productionResource';
@@ -120,6 +120,13 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
       toast.error(`Operation ${unnamedParam.sequenceNumber}: every inspection parameter needs a name.`);
       return;
     }
+    const invalidSpecial = operations.find(
+      op => op.operationType === 'SPECIAL_PROCESS' && (!op.specialProcessType || !op.requiredSkillId)
+    );
+    if (invalidSpecial) {
+      toast.error(`Operation ${invalidSpecial.sequenceNumber}: Special Process requires both a Process Type and a Required NADCAP Skill.`);
+      return;
+    }
     const lastOp = operations[operations.length - 1];
     if (lastOp.operationType !== 'QA_INSPECTION') {
       toast.error('The last operation must be a QA Inspection step — nothing can reach final assembly without a quality check after its last production step.');
@@ -195,12 +202,17 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
               {operations.map((op, idx) => {
                 const isLast = idx === operations.length - 1;
                 const isQa = op.operationType === 'QA_INSPECTION';
+                const isSpecial = op.operationType === 'SPECIAL_PROCESS';
                 const skillFilter = skillFilterByRow[idx] || '';
                 const filteredEmployees = skillFilter
                   ? employees.filter(e => e.skills.some(s => String(s.skillId) === skillFilter))
                   : employees;
                 return (
-                  <div key={idx} className={`border rounded-xl p-2 space-y-1.5 ${isQa ? 'bg-indigo-50 border-indigo-200' : 'bg-slate-50 border-slate-200'}`}>
+                  <div key={idx} className={`border rounded-xl p-2 space-y-1.5 ${
+                    isQa ? 'bg-indigo-50 border-indigo-200'
+                      : isSpecial ? 'bg-violet-50 border-violet-200'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}>
                     <div className="flex items-center gap-2">
                       <div className="flex flex-col text-slate-300">
                         <button onClick={() => moveOp(idx, -1)} disabled={idx === 0} className="hover:text-slate-600 disabled:opacity-30">▲</button>
@@ -211,9 +223,19 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                         onChange={e => updateOp(idx, { operationName: e.target.value })}
                         className="flex-1 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs" />
                       <select value={op.operationType}
-                        onChange={e => updateOp(idx, { operationType: e.target.value as RoutingOperation['operationType'] })}
-                        className={`px-2 py-1.5 border rounded-lg text-[11px] font-bold ${isQa ? 'bg-indigo-100 border-indigo-300 text-indigo-700' : 'bg-white border-slate-200 text-slate-600'}`}>
+                        onChange={e => updateOp(idx, {
+                          operationType: e.target.value as RoutingOperation['operationType'],
+                          ...(e.target.value !== 'SPECIAL_PROCESS'
+                            ? { specialProcessType: null, acceptanceSpec: '', witnessCouponRequired: false }
+                            : {}),
+                        })}
+                        className={`px-2 py-1.5 border rounded-lg text-[11px] font-bold ${
+                          isQa ? 'bg-indigo-100 border-indigo-300 text-indigo-700'
+                            : isSpecial ? 'bg-violet-100 border-violet-300 text-violet-700'
+                            : 'bg-white border-slate-200 text-slate-600'
+                        }`}>
                         <option value="PRODUCTION">Production</option>
+                        <option value="SPECIAL_PROCESS">Special Process (NADCAP)</option>
                         <option value="QA_INSPECTION">QA Inspection</option>
                       </select>
                       <input placeholder="Code" value={op.operationCode || ''}
@@ -255,22 +277,62 @@ export const RoutingTemplateModal: React.FC<Props> = ({ isOpen, onClose, onSucce
                         {filteredEmployees.map(e => <option key={e.id} value={e.id}>{e.name}{e.designation ? ` (${e.designation})` : ''}</option>)}
                       </select>
                     </div>
+                    {isSpecial && (
+                      <div className="pl-8 grid grid-cols-3 gap-2 pt-1">
+                        <select value={op.specialProcessType || ''}
+                          onChange={e => updateOp(idx, { specialProcessType: (e.target.value || null) as SpecialProcessType | null })}
+                          className="px-2 py-1.5 bg-white border border-violet-300 rounded-lg text-[11px] font-semibold text-violet-800">
+                          <option value="">— Select Special Process * —</option>
+                          <option value="HEAT_TREATMENT">Heat Treatment (AC7102)</option>
+                          <option value="WELDING">Welding / Brazing (AC7110)</option>
+                          <option value="NDT_ULTRASONIC">NDT — Ultrasonic (AC7114)</option>
+                          <option value="NDT_XRAY">NDT — Radiographic / X-Ray</option>
+                          <option value="NDT_MPI">NDT — Magnetic Particle (MPI)</option>
+                          <option value="NDT_DYE_PENETRANT">NDT — Dye Penetrant (FPI)</option>
+                          <option value="COMPOSITE_CURE">Composite Autoclave Cure (AC7118)</option>
+                          <option value="SURFACE_TREATMENT">Anodizing / Plating (AC7108)</option>
+                          <option value="OTHER">Other Special Process</option>
+                        </select>
+                        <input placeholder="Acceptance Spec (e.g. AMS 2770)" value={op.acceptanceSpec || ''}
+                          onChange={e => updateOp(idx, { acceptanceSpec: e.target.value })}
+                          className="px-2 py-1.5 bg-white border border-violet-200 rounded-lg text-[11px]" />
+                        <label className="flex items-center gap-1.5 px-2 py-1.5 bg-white border border-violet-200 rounded-lg text-[11px] font-bold text-violet-700">
+                          <input type="checkbox" checked={!!op.witnessCouponRequired}
+                            onChange={e => updateOp(idx, { witnessCouponRequired: e.target.checked })} />
+                          Witness Coupon Mandatory
+                        </label>
+                      </div>
+                    )}
                     <div className="flex items-center gap-2 pl-8">
-                      <span className="text-[9px] font-black text-slate-400 uppercase whitespace-nowrap">Required *</span>
+                      <span className={`text-[9px] font-black uppercase whitespace-nowrap ${isSpecial ? 'text-violet-700' : 'text-slate-400'}`}>
+                        {isSpecial ? 'NADCAP Skill Gate *' : 'Required *'}
+                      </span>
                       <select value={op.requiredSkillId ?? ''}
                         onChange={e => {
                           const s = skills.find(ss => ss.id === Number(e.target.value));
                           updateOp(idx, { requiredSkillId: s?.id ?? null, requiredSkillName: s?.name ?? null });
                         }}
-                        className="flex-1 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-600">
-                        <option value="">— No formal requirement —</option>
-                        {skills.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        className={`flex-1 px-2 py-1.5 bg-white border rounded-lg text-[11px] text-slate-600 ${isSpecial && !op.requiredSkillId ? 'border-violet-400' : 'border-slate-200'}`}>
+                        <option value="">{isSpecial ? '— Select required NADCAP qualification * —' : '— No formal requirement —'}</option>
+                        {skills.map(s => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}{s.nadcapAccredited ? ` [NADCAP${s.nadcapProcessCode ? ` ${s.nadcapProcessCode}` : ''}]` : s.certificationRequired ? ' [Cert Req]' : ''}
+                          </option>
+                        ))}
                       </select>
                       {op.requiredSkillId != null && (
                         <input type="number" min={1} max={5} placeholder="Min level" value={op.minimumSkillLevel ?? ''}
                           onChange={e => updateOp(idx, { minimumSkillLevel: e.target.value ? Number(e.target.value) : undefined })}
                           className="w-20 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px]" />
                       )}
+                      <label title="Required Inspection Item: mandates an independent 2nd inspector buy-off (badge/password) at completion"
+                        className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[10px] font-black whitespace-nowrap cursor-pointer ${
+                          op.riiRequired ? 'bg-rose-50 border-rose-300 text-rose-700' : 'bg-white border-slate-200 text-slate-500'
+                        }`}>
+                        <input type="checkbox" checked={!!op.riiRequired}
+                          onChange={e => updateOp(idx, { riiRequired: e.target.checked })} />
+                        RII 2nd Stamp
+                      </label>
                     </div>
                     <div className="flex items-center gap-2 pl-8">
                       <span className="text-[9px] font-black text-slate-400 uppercase whitespace-nowrap">Tool</span>

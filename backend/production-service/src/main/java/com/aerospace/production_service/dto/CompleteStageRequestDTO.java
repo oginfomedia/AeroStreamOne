@@ -17,4 +17,6 @@ public class CompleteStageRequestDTO {
     private String calibratedToolTag;
     private String remarks;
     private List<StageMeasurementInputDTO> measurements;
+    private String riiSignOffToken;
+    private String riiRemarks;
 }
