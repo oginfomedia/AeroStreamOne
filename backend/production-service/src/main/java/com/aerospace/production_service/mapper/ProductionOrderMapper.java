@@ -33,6 +33,12 @@ public class ProductionOrderMapper {
                 .status(ProductionOrderStatus.PLANNED)
                 .outputPartId(dto.getOutputPartId())
                 .outputPartNumber(dto.getOutputPartNumber())
+                .programCode(dto.getProgramCode())
+                .contractNumber(dto.getContractNumber())
+                .standardLabourRate(dto.getStandardLabourRate() != null
+                        ? dto.getStandardLabourRate() : new java.math.BigDecimal("45.00"))
+                .standardOverheadRate(dto.getStandardOverheadRate() != null
+                        ? dto.getStandardOverheadRate() : new java.math.BigDecimal("60.00"))
                 .build();
     }
 
@@ -79,6 +85,10 @@ public class ProductionOrderMapper {
                 .stageLogs(mapStageLogs(order.getStageLogs()))
                 .outputPartId(order.getOutputPartId())
                 .outputPartNumber(order.getOutputPartNumber())
+                .programCode(order.getProgramCode())
+                .contractNumber(order.getContractNumber())
+                .standardLabourRate(order.getStandardLabourRate())
+                .standardOverheadRate(order.getStandardOverheadRate())
                 .build();
     }
 
@@ -91,6 +101,8 @@ public class ProductionOrderMapper {
                 .partNumber(m.getPartNumber())
                 .batchNumber(m.getBatchNumber())
                 .materialIssueNumber(m.getMaterialIssueNumber())
+                .serialNumbers(m.getSerialNumbers())
+                .heatLotNumber(m.getHeatLotNumber())
                 .quantityRequired(m.getQuantityRequired())
                 .quantityConsumed(m.getQuantityConsumed())
                 .quantityWasted(m.getQuantityWasted())
@@ -128,9 +140,32 @@ public class ProductionOrderMapper {
                 .cadFileRef(log.getCadFileRef())
                 .cncProgramRef(log.getCncProgramRef())
                 .cncProgramRevision(log.getCncProgramRevision())
+                .specialProcessType(log.getSpecialProcessType())
+                .acceptanceSpec(log.getAcceptanceSpec())
+                .witnessCouponRequired(log.getWitnessCouponRequired())
+                .runBatchRef(log.getRunBatchRef())
+                .temperatureC(log.getTemperatureC())
+                .pressureBar(log.getPressureBar())
+                .soakDurationMinutes(log.getSoakDurationMinutes())
+                .ndtMethod(log.getNdtMethod())
+                .witnessCouponRef(log.getWitnessCouponRef())
+                .witnessCouponResult(log.getWitnessCouponResult())
+                .nadcapCertSnapshot(log.getNadcapCertSnapshot())
+                .riiRequired(log.getRiiRequired())
+                .riiInspectorUsername(log.getRiiInspectorUsername())
+                .riiInspectorFullName(log.getRiiInspectorFullName())
+                .riiInspectorBadge(log.getRiiInspectorBadge())
+                .riiStampedAt(log.getRiiStampedAt())
+                .riiRemarks(log.getRiiRemarks())
                 .measurements(mapMeasurements(log.getMeasurements()))
                 .startedAt(log.getStartedAt())
                 .completedAt(log.getCompletedAt())
+                .scheduledStart(log.getScheduledStart())
+                .scheduledEnd(log.getScheduledEnd())
+                .scheduledMachineId(log.getScheduledMachineId())
+                .scheduledMachineCode(log.getScheduledMachineCode())
+                .durationMinutes(log.getDurationMinutes())
+                .machineReservationId(log.getMachineReservationId())
                 .loggedAt(log.getLoggedAt())
                 .build();
     }

@@ -19,5 +19,8 @@ public class UserResponse {
     private Boolean enabled;
     private String badgeNumber;
     private String fullName;
+    private String citizenshipCountry;
+    private String securityClearance;
+    private Boolean itarAuthorized;
     private LocalDateTime createdAt;
 }

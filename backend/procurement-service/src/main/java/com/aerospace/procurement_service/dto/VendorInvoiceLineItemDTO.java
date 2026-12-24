@@ -1,5 +1,6 @@
 package com.aerospace.procurement_service.dto;
 
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -20,6 +21,7 @@ public class VendorInvoiceLineItemDTO {
     private Integer invoicedQuantity;
 
     @NotNull(message = "Invoiced unit price is required")
+    @DecimalMin(value = "0.0", inclusive = true, message = "Invoiced unit price cannot be negative")
     private BigDecimal invoicedUnitPrice;
 
     private BigDecimal invoicedTotal;

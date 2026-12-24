@@ -4,10 +4,19 @@ import com.aerospace.procurement_service.dto.PurchaseOrderResponse;
 import com.aerospace.procurement_service.dto.RfqDTOs.*;
 import com.aerospace.procurement_service.dto.ScarDTOs.ScarRespondRequest;
 import com.aerospace.procurement_service.dto.ScarDTOs.ScarResponse;
+import com.aerospace.procurement_service.dto.SupplierPortalDTOs.*;
+import com.aerospace.procurement_service.dto.VendorInvoiceRequest;
+import com.aerospace.procurement_service.dto.VendorInvoiceResponse;
+import com.aerospace.procurement_service.entity.SupplierPoDocument;
 import com.aerospace.procurement_service.service.ScarService;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import com.aerospace.procurement_service.service.PurchaseOrderService;
 import com.aerospace.procurement_service.service.RfqService;
+import com.aerospace.procurement_service.service.SupplierPortalService;
+import com.aerospace.procurement_service.service.VendorInvoiceService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,6 +33,8 @@ public class RfqController {
     private final RfqService rfqService;
     private final PurchaseOrderService purchaseOrderService;
     private final ScarService scarService;
+    private final SupplierPortalService supplierPortalService;
+    private final VendorInvoiceService vendorInvoiceService;
 
     // ── Internal (Procurement Officer / Manager) ────────────────────────────
 
@@ -120,5 +131,88 @@ public class RfqController {
                                                       @Valid @RequestBody ScarRespondRequest request,
                                                       Authentication authentication) {
         return ResponseEntity.ok(scarService.respondToScar(scarId, supplierId, request, authentication.getName()));
+    }
+
+    // ── Step 5C: Supplier PO Ack, ASNs, Quality Docs (CoC/8130-3/FAIR), & Portal Invoicing ──
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @PostMapping("/api/supplier-portal/purchase-orders/{poId}/acknowledge")
+    public ResponseEntity<PurchaseOrderResponse> acknowledgePo(
+            @PathVariable Long poId,
+            @RequestAttribute("supplierId") Long supplierId,
+            @Valid @RequestBody(required = false) AcknowledgePoRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(supplierPortalService.acknowledgePo(poId, supplierId, request, authentication.getName()));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @PostMapping("/api/supplier-portal/purchase-orders/{poId}/asn")
+    public ResponseEntity<AsnResponse> submitAsn(
+            @PathVariable Long poId,
+            @RequestAttribute("supplierId") Long supplierId,
+            @Valid @RequestBody CreateAsnRequest request,
+            Authentication authentication) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(supplierPortalService.submitAsn(poId, supplierId, request, authentication.getName()));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/api/supplier-portal/asns")
+    public ResponseEntity<List<AsnResponse>> getMyAsns(@RequestAttribute("supplierId") Long supplierId) {
+        return ResponseEntity.ok(supplierPortalService.getAsnsForSupplier(supplierId));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @PostMapping(value = "/api/supplier-portal/purchase-orders/{poId}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<PoDocumentResponse> uploadPoDocument(
+            @PathVariable Long poId,
+            @RequestAttribute("supplierId") Long supplierId,
+            @RequestParam(required = false) Long asnId,
+            @RequestParam String docType,
+            @RequestParam(required = false) String title,
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+            Authentication authentication) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(supplierPortalService.uploadPoDocument(
+                        poId, supplierId, asnId, docType, title, file, authentication.getName()));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/api/supplier-portal/documents")
+    public ResponseEntity<List<PoDocumentResponse>> getMyDocuments(@RequestAttribute("supplierId") Long supplierId) {
+        return ResponseEntity.ok(supplierPortalService.getDocumentsForSupplier(supplierId));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/api/supplier-portal/documents/{docId}/download")
+    public ResponseEntity<byte[]> downloadMyDocument(
+            @PathVariable Long docId,
+            @RequestAttribute("supplierId") Long supplierId) {
+        SupplierPoDocument doc = supplierPortalService.getDocumentForDownload(docId, supplierId);
+        MediaType mt = MediaType.APPLICATION_OCTET_STREAM;
+        if (doc.getContentType() != null && !doc.getContentType().isBlank()) {
+            try { mt = MediaType.parseMediaType(doc.getContentType()); } catch (Exception ignored) {}
+        }
+        return ResponseEntity.ok()
+                .contentType(mt)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(doc.getFileName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .header("X-Document-SHA256", doc.getSha256Checksum())
+                .body(doc.getFileData());
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/api/supplier-portal/invoices")
+    public ResponseEntity<List<VendorInvoiceResponse>> getMyInvoices(@RequestAttribute("supplierId") Long supplierId) {
+        return ResponseEntity.ok(vendorInvoiceService.getForSupplier(supplierId));
+    }
+
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @PostMapping("/api/supplier-portal/invoices")
+    public ResponseEntity<VendorInvoiceResponse> submitMyInvoice(
+            @RequestAttribute("supplierId") Long supplierId,
+            @Valid @RequestBody VendorInvoiceRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(vendorInvoiceService.createForSupplier(supplierId, request));
     }
 }

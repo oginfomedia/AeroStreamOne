@@ -67,16 +67,7 @@ public class AuthService {
         log.info("👤 Registered new user: {} with roles: {}", savedUser.getUsername(),
                 savedUser.getRoles().stream().map(Role::getName).collect(Collectors.joining(",")));
 
-        return UserResponse.builder()
-                .id(savedUser.getId())
-                .username(savedUser.getUsername())
-                .email(savedUser.getEmail())
-                .roles(savedUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(savedUser.getEnabled())
-                .badgeNumber(savedUser.getBadgeNumber())
-                .fullName(savedUser.getFullName())
-                .createdAt(savedUser.getCreatedAt())
-                .build();
+        return toUserResponse(savedUser);
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -108,8 +99,10 @@ public class AuthService {
                 .map(Role::getName)
                 .collect(Collectors.toSet());
 
+        String clearance = normalizeClearance(user.getSecurityClearance());
+        boolean itar = Boolean.TRUE.equals(user.getItarAuthorized());
         String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames,
-                user.getSupplierId(), user.getFullName());
+                user.getSupplierId(), user.getFullName(), user.getCitizenshipCountry(), clearance, itar);
         String refreshToken = createRefreshToken(user, LocalDateTime.now());
         log.info("🔐 User logged in: {} with roles: {}", user.getUsername(), roleNames);
 
@@ -119,6 +112,9 @@ public class AuthService {
                 .username(user.getUsername())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .citizenshipCountry(user.getCitizenshipCountry())
+                .securityClearance(clearance)
+                .itarAuthorized(itar)
                 .roles(roleNames)
                 .build();
     }
@@ -155,10 +151,11 @@ public class AuthService {
         storedToken.setRevoked(true);
         refreshTokenRepository.save(storedToken);
 
-        // Same claims as login — this used to omit supplierId, so a supplier-portal session
-        // lost its supplier scoping after its first token refresh.
+        // Same claims as login — preserve supplierId & Step 5A export-control clearance across refreshes.
+        String clearance = normalizeClearance(user.getSecurityClearance());
+        boolean itar = Boolean.TRUE.equals(user.getItarAuthorized());
         String token = jwtService.generateToken(user.getUsername(), user.getEmail(), roleNames,
-                user.getSupplierId(), user.getFullName());
+                user.getSupplierId(), user.getFullName(), user.getCitizenshipCountry(), clearance, itar);
         String refreshToken = createRefreshToken(user, sessionStartAt);
 
         return AuthResponse.builder()
@@ -167,6 +164,9 @@ public class AuthService {
                 .username(user.getUsername())
                 .email(user.getEmail())
                 .fullName(user.getFullName())
+                .citizenshipCountry(user.getCitizenshipCountry())
+                .securityClearance(clearance)
+                .itarAuthorized(itar)
                 .roles(roleNames)
                 .build();
     }
@@ -258,12 +258,20 @@ public class AuthService {
             roles.add(role);
         }
 
+        String clearance = normalizeClearance(request.getSecurityClearance());
+        String country = request.getCitizenshipCountry() == null || request.getCitizenshipCountry().isBlank()
+                ? null : request.getCitizenshipCountry().trim().toUpperCase();
+        boolean itar = Boolean.TRUE.equals(request.getItarAuthorized());
+
         User user = User.builder()
                 .username(request.getUsername())
                 .password(passwordEncoder.encode(request.getPassword()))
                 .email(request.getEmail())
                 .fullName(request.getFullName() == null || request.getFullName().isBlank()
                         ? null : request.getFullName().trim())
+                .citizenshipCountry(country)
+                .securityClearance(clearance)
+                .itarAuthorized(itar)
                 .roles(roles)
                 .enabled(true)
                 .build();
@@ -272,25 +280,12 @@ public class AuthService {
         log.info("Admin created user: {} with roles: {}", savedUser.getUsername(),
                 savedUser.getRoles().stream().map(Role::getName).collect(Collectors.joining(",")));
 
-        return UserResponse.builder()
-                .id(savedUser.getId())
-                .username(savedUser.getUsername())
-                .email(savedUser.getEmail())
-                .roles(savedUser.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(savedUser.getEnabled())
-                .badgeNumber(savedUser.getBadgeNumber())
-                .fullName(savedUser.getFullName())
-                .createdAt(savedUser.getCreatedAt())
-                .build();
+        return toUserResponse(savedUser);
     }
 
     public List<UserResponse> listAllUsers() {
         return userRepository.findAll().stream()
-                .map(u -> UserResponse.builder()
-                        .id(u.getId()).username(u.getUsername()).email(u.getEmail())
-                        .roles(u.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                        .enabled(u.getEnabled()).badgeNumber(u.getBadgeNumber()).fullName(u.getFullName()).createdAt(u.getCreatedAt())
-                        .build())
+                .map(AuthService::toUserResponse)
                 .toList();
     }
 
@@ -299,12 +294,7 @@ public class AuthService {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + id));
         user.setEnabled(enabled);
-        User saved = userRepository.save(user);
-        return UserResponse.builder()
-                .id(saved.getId()).username(saved.getUsername()).email(saved.getEmail())
-                .roles(saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber()).fullName(saved.getFullName()).createdAt(saved.getCreatedAt())
-                .build();
+        return toUserResponse(userRepository.save(user));
     }
 
     @Transactional
@@ -328,24 +318,38 @@ public class AuthService {
         User saved = userRepository.save(user);
         log.info("Admin updated roles for user: {} -> {}", saved.getUsername(),
                 saved.getRoles().stream().map(Role::getName).collect(Collectors.joining(",")));
-        return UserResponse.builder()
-                .id(saved.getId()).username(saved.getUsername()).email(saved.getEmail())
-                .roles(saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber()).fullName(saved.getFullName()).createdAt(saved.getCreatedAt())
-                .build();
+        return toUserResponse(saved);
     }
-        public UserResponse getMyProfile(String username) {
+
+    public UserResponse getMyProfile(String username) {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+        return toUserResponse(user);
+    }
+
+    public static String normalizeClearance(String raw) {
+        if (raw == null || raw.isBlank()) return "STANDARD";
+        String val = raw.trim().toUpperCase();
+        if (!Set.of("STANDARD", "EXPORT_CONTROLLED", "ITAR_RESTRICTED").contains(val)) {
+            throw new IllegalArgumentException(
+                    "Invalid securityClearance '" + raw + "'. Allowed: STANDARD, EXPORT_CONTROLLED, ITAR_RESTRICTED.");
+        }
+        return val;
+    }
+
+    public static UserResponse toUserResponse(User u) {
         return UserResponse.builder()
-                .id(user.getId())
-                .username(user.getUsername())
-                .email(user.getEmail())
-                .roles(user.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(user.getEnabled())
-                .badgeNumber(user.getBadgeNumber())
-                .fullName(user.getFullName())
-                .createdAt(user.getCreatedAt())
+                .id(u.getId())
+                .username(u.getUsername())
+                .email(u.getEmail())
+                .roles(u.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
+                .enabled(u.getEnabled())
+                .badgeNumber(u.getBadgeNumber())
+                .fullName(u.getFullName())
+                .citizenshipCountry(u.getCitizenshipCountry())
+                .securityClearance(u.getSecurityClearance() != null ? u.getSecurityClearance() : "STANDARD")
+                .itarAuthorized(Boolean.TRUE.equals(u.getItarAuthorized()))
+                .createdAt(u.getCreatedAt())
                 .build();
     }
 

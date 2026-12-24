@@ -207,6 +207,40 @@ public class SalesOrderServiceImpl implements SalesOrderService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> getMrpDemand(boolean includeDrafts) {
+        Set<SalesOrderStatus> ignored = new java.util.HashSet<>(Set.of(
+                SalesOrderStatus.CANCELLED, SalesOrderStatus.CLOSED,
+                SalesOrderStatus.DELIVERED, SalesOrderStatus.DISPATCHED,
+                SalesOrderStatus.REJECTED
+        ));
+        if (!includeDrafts) {
+            ignored.add(SalesOrderStatus.DRAFT);
+            ignored.add(SalesOrderStatus.PENDING_APPROVAL);
+        }
+        List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (SalesOrder so : salesOrderRepository.findByIsCurrentRevisionTrue()) {
+            if (so.getStatus() == null || ignored.contains(so.getStatus()) || so.getLines() == null) continue;
+            for (SalesOrderLine l : so.getLines()) {
+                int ordered = l.getQuantity() != null ? l.getQuantity() : 0;
+                int shipped = l.getQuantityShipped() != null ? l.getQuantityShipped() : 0;
+                int openQty = Math.max(0, ordered - shipped);
+                if (openQty <= 0) continue;
+                java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+                item.put("orderNumber", so.getOrderNumber());
+                item.put("status", so.getStatus().name());
+                item.put("partId", l.getPartId());
+                item.put("skuCode", l.getPartNumber());
+                item.put("partName", l.getPartName());
+                item.put("openQuantity", openQty);
+                item.put("requiredDate", so.getRequestedDeliveryDate());
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    @Override
     @Transactional
     public List<AtpResultDTO> evaluateAtp(Long orderId) {
         SalesOrder order = findOrThrow(orderId);

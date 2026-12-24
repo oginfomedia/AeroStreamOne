@@ -3,6 +3,7 @@ package com.aerospace.production_resource_service.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 // A cutting tool, fixture, jig, or measuring gauge — mirrors Machine's shape
@@ -45,6 +46,34 @@ public class Tooling {
     // Which ProductionStageLog currently holds this tool, if any — same purpose as
     // Machine.currentStageLogId.
     private Long currentStageLogId;
+
+    // Step 3C: Tool life tracking (wear %, shot counter, regrinds before retirement)
+    private Integer maxShotLimit;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer currentShotCount = 0;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer totalCumulativeShots = 0;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer regrindCount = 0;
+
+    private Integer maxRegrindLimit;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer wearPercent = 0;
+
+    // Step 6C: Tooling Amortisation
+    @Column(name = "purchase_cost", precision = 14, scale = 2)
+    private BigDecimal purchaseCost;
+
+    @Column(name = "amortization_units")
+    private Integer amortizationUnits;
 
     @Version
     private Long version;

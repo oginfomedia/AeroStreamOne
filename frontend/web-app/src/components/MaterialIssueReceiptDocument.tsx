@@ -68,6 +68,7 @@ export const MaterialIssueReceiptDocument: React.FC<Props> = ({ record, org }) =
         <thead>
           <tr className="border-b border-black bg-slate-50">
             <th className="border-r border-black px-2 py-1.5 text-left">Batch Number</th>
+            <th className="border-r border-black px-2 py-1.5 text-left">Serial Numbers</th>
             <th className="border-r border-black px-2 py-1.5 text-right">Quantity Taken</th>
             <th className="border-r border-black px-2 py-1.5 text-left">Location</th>
             <th className="px-2 py-1.5 text-left">Expiry Date</th>
@@ -77,6 +78,7 @@ export const MaterialIssueReceiptDocument: React.FC<Props> = ({ record, org }) =
           {record.lines.map(line => (
             <tr key={line.id} className="border-b border-black last:border-b-0">
               <td className="border-r border-black px-2 py-1.5 font-mono">{line.batchNumber}</td>
+              <td className="border-r border-black px-2 py-1.5 font-mono text-[10px]">{line.serialNumbers || '—'}</td>
               <td className="border-r border-black px-2 py-1.5 text-right">{line.quantityTaken}</td>
               <td className="border-r border-black px-2 py-1.5">{line.location || '—'}</td>
               <td className="px-2 py-1.5">{formatDMY(line.expiryDate) || '—'}</td>
@@ -84,6 +86,7 @@ export const MaterialIssueReceiptDocument: React.FC<Props> = ({ record, org }) =
           ))}
           <tr className="font-bold bg-slate-50">
             <td className="border-r border-black px-2 py-1.5">Total</td>
+            <td className="border-r border-black px-2 py-1.5"></td>
             <td className="border-r border-black px-2 py-1.5 text-right">{record.totalQuantityIssued}</td>
             <td className="border-r border-black px-2 py-1.5" colSpan={2}></td>
           </tr>

@@ -81,7 +81,7 @@ public class JournalEntryController {
     @PreAuthorize("hasAnyRole('FINANCE_MANAGER','ADMIN', 'MANAGER')")
     @Audited(action = "REVERSE", entityType = "JournalEntry")
     public ApiResponse<JournalEntryDTO> reverse(@PathVariable Long id, @Valid @RequestBody ReversalRequestDTO body, Authentication auth) {
-        return new ApiResponse<>("Reversing journal entry posted", journalEntryService.reverse(id, auth.getName(), body.getReason()));
+        return new ApiResponse<>("Reversing journal entry posted", journalEntryService.reverseManually(id, auth.getName(), body.getReason()));
     }
 
     // Same role-stripping helper already used in SalesOrderController/NotificationController.

@@ -3,6 +3,7 @@ package com.aerospace.production_service.dto;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -31,6 +32,7 @@ public class AsBuiltGenealogyDTO {
     private LocalDateTime completedAt;
     private List<SerializedUnitItem> serializedUnits;
     private List<ConsumedMaterialItem> consumedMaterials;
+    private List<GenealogyLinkItem> genealogyLinks;
     private List<OperationTraceItem> operations;
 
     @Data
@@ -52,9 +54,29 @@ public class AsBuiltGenealogyDTO {
         private String partNumber;
         private String batchNumber;
         private String materialIssueNumber;
+        private String serialNumbers;
+        private String heatLotNumber;
         private Integer quantityRequired;
         private Integer quantityConsumed;
         private Integer quantityWasted;
+    }
+
+    @Data
+    @Builder
+    public static class GenealogyLinkItem {
+        private Long id;
+        private String parentSerialNumber;
+        private Long childMaterialId;
+        private Long childPartId;
+        private String childPartNumber;
+        private String childPartName;
+        private String childSerialNumber;
+        private String childBatchNumber;
+        private String heatLotNumber;
+        private String materialIssueNumber;
+        private Integer quantityUsed;
+        private String linkedBy;
+        private LocalDateTime linkedAt;
     }
 
     @Data
@@ -83,6 +105,22 @@ public class AsBuiltGenealogyDTO {
         private String drawingNumber;
         private String cncProgramRef;
         private String cncProgramRevision;
+        private String specialProcessType;
+        private String acceptanceSpec;
+        private String runBatchRef;
+        private BigDecimal temperatureC;
+        private BigDecimal pressureBar;
+        private Integer soakDurationMinutes;
+        private String ndtMethod;
+        private String witnessCouponRef;
+        private String witnessCouponResult;
+        private String nadcapCertSnapshot;
+        private Boolean riiRequired;
+        private String riiInspectorUsername;
+        private String riiInspectorFullName;
+        private String riiInspectorBadge;
+        private LocalDateTime riiStampedAt;
+        private String riiRemarks;
         private List<StageMeasurementResponseDTO> measurements;
     }
 }

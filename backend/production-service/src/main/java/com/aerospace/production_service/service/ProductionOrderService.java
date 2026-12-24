@@ -42,8 +42,15 @@ public interface ProductionOrderService {
     ProductionOrderResponseDTO cancelOrder(Long id, String reason);
 
     // ── Material Management ──────────────────────────────────────────────────
+    default ProductionOrderResponseDTO consumeMaterial(Long orderId, Long materialId,
+                                                       int consumed, int wasted, String remarks) {
+        return consumeMaterial(orderId, materialId, consumed, wasted, remarks, null, null, null, null);
+    }
+
     ProductionOrderResponseDTO consumeMaterial(Long orderId, Long materialId,
-                                               int consumed, int wasted, String remarks);
+                                               int consumed, int wasted, String remarks,
+                                               String batchNumber, String materialIssueNumber,
+                                               String serialNumbers, String heatLotNumber);
     ProductionOrderResponseDTO returnMaterial(Long orderId, Long materialId, String remarks);
 
     // ── Stage Logging ────────────────────────────────────────────────────────
@@ -74,6 +81,8 @@ public interface ProductionOrderService {
     // As-built genealogy / Digital Traveler (eDHR) — whole order, or one serial.
     AsBuiltGenealogyDTO getAsBuiltGenealogy(Long orderId);
     AsBuiltGenealogyDTO getGenealogyBySerial(String serialNumber);
+    AsBuiltGenealogyDTO linkChildSerials(Long orderId, String parentSerialNumber, SerialGenealogyLinkRequestDTO dto);
+    GenealogyNodeDTO getGenealogyTree(String serialNumber);
 
     // ── Queries ───────────────────────────────────────────────────────────────
     List<ProductionOrderResponseDTO> getByStatus(ProductionOrderStatus status);
@@ -84,4 +93,7 @@ public interface ProductionOrderService {
     // every active production run — used by sales-service's ATP feature. Finished/
     // cancelled orders don't count.
     Integer getPlannedQuantity(String productCode);
+
+    // Step 6A: Open production orders & dependent material demand for MRP
+    List<java.util.Map<String, Object>> getMrpSupply();
 }

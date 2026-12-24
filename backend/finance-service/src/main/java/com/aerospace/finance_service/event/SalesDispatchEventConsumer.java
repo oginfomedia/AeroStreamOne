@@ -1,6 +1,7 @@
 package com.aerospace.finance_service.event;
 
 import com.aerospace.finance_service.entity.PostingTriggerType;
+import com.aerospace.finance_service.service.OrderToCashService;
 import com.aerospace.finance_service.service.PostingEngine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 public class SalesDispatchEventConsumer {
 
     private final PostingEngine postingEngine;
+    private final OrderToCashService orderToCashService;
 
     @KafkaListener(topics = "sales-order-dispatched-events", groupId = "finance-service")
     public void onSalesOrderDispatched(SalesOrderDispatchedEvent event) {
@@ -41,6 +43,14 @@ public class SalesDispatchEventConsumer {
         } catch (Exception ex) {
             log.error("Failed to post journal for SalesOrderDispatchedEvent dispatch={}: {}",
                     event.getDispatchNumber(), ex.getMessage(), ex);
+        }
+        try {
+            orderToCashService.createAutoInvoiceFromDispatch(
+                    event.getDispatchNumber(), event.getOrderNumber(),
+                    event.getCustomerId(), event.getTotalAmount(), event.getCurrency());
+        } catch (Exception ex) {
+            log.warn("Could not auto-create AR invoice document for dispatch={}: {}",
+                    event.getDispatchNumber(), ex.getMessage());
         }
     }
 }

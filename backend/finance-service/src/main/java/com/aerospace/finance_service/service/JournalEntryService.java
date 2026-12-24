@@ -19,4 +19,13 @@ public interface JournalEntryService {
     JournalEntryDTO approve(Long id, String approverUsername, Set<String> approverRoles, String remarks);
     JournalEntryDTO reject(Long id, String approverUsername, Set<String> approverRoles, String remarks);
     JournalEntryDTO reverse(Long id, String currentUser, String reason);
+
+    /** Reverse requested by a user from the journal screen: refused for journals owned by a cancellable document. */
+    JournalEntryDTO reverseManually(Long id, String currentUser, String reason);
+    /**
+     * System withdrawal of an unposted journal whose source document was cancelled:
+     * a DRAFT or PENDING_APPROVAL entry becomes REJECTED and its open approval steps are
+     * closed, so it can no longer be approved into the ledger.
+     */
+    JournalEntryDTO withdraw(Long id, String currentUser, String reason);
 }

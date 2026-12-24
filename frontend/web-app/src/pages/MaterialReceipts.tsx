@@ -9,7 +9,8 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { MaterialReceiptDocument } from '../components/MaterialReceiptDocument';
 import { GrnReceiptDocument } from '../components/GrnReceiptDocument';
 import { useAuth } from '../context/AuthContext';
-import { CAN_MANAGE_PARTS, hasAnyRole } from '../utils/permissions';
+import { CAN_MANAGE_PARTS, CAN_VIEW_PURCHASE_ORDERS, hasAnyRole } from '../utils/permissions';
+import { parseSerialInput } from '../utils/serialInput';
 
 // Step 1→2 of the gate-to-GRN flow: Material Receipts are logged at the gate
 // (via Purchase Orders → "Record Material Receipt"); this page is where the GRN
@@ -29,7 +30,9 @@ const MaterialReceipts = () => {
     expiryDate: '',
     manufacturedAt: '',
     inspectionQty: undefined,
+    heatLotNumber: '',
   });
+  const [serialTextBySku, setSerialTextBySku] = useState<Record<string, string>>({});
   const [locations, setLocations] = useState<Location[]>([]);
   const [orgProfile, setOrgProfile] = useState<OrganizationProfile | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -59,20 +62,37 @@ const MaterialReceipts = () => {
       .then(res => setOrgProfile(res.data)).catch(() => {});
     procurementApi.get<Supplier[]>('/suppliers')
       .then(res => setSuppliers(res.data)).catch(() => {});
-    procurementApi.get<PurchaseOrderResponse[]>('/purchase-orders')
-      .then(res => setPurchaseOrders(res.data)).catch(() => {});
+    if (hasAnyRole(user?.roles, CAN_VIEW_PURCHASE_ORDERS)) {
+      procurementApi.get<PurchaseOrderResponse[]>('/purchase-orders')
+        .then(res => setPurchaseOrders(res.data)).catch(() => {});
+    }
     api.get<ApiResponse<Part[]>>('/inventory')
       .then(res => setParts(res.data.data)).catch(() => {});
   }, []);
 
   const handleOpenFormGrn = (receipt: MaterialReceipt) => {
     setSelected(receipt);
-    setForm({ location: '', expiryDate: '', manufacturedAt: '', inspectionQty: undefined });
+    setForm({ location: '', expiryDate: '', manufacturedAt: '', inspectionQty: undefined, heatLotNumber: '' });
+    setSerialTextBySku({});
   };
 
   const handleFormGrn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected) return;
+
+    const serialNumbersBySku: Record<string, string[]> = {};
+    for (const item of selected.items) {
+      const partObj = parts.find(p => p.serialNumber === item.skuCode);
+      if (partObj?.serialRequired) {
+        const sns = parseSerialInput(serialTextBySku[item.skuCode] || '');
+        if (sns.length > 0 && sns.length !== item.quantity) {
+          toast.error(`${item.skuCode}: Enter ${item.quantity} serial number(s), or leave blank to auto-generate.`);
+          return;
+        }
+        if (sns.length > 0) serialNumbersBySku[item.skuCode] = sns;
+      }
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -80,6 +100,8 @@ const MaterialReceipts = () => {
         manufacturedAt: form.manufacturedAt ? `${form.manufacturedAt}T00:00:00` : undefined,
         expiryDate: form.expiryDate ? `${form.expiryDate}T00:00:00` : undefined,
         inspectionQty: form.inspectionQty || undefined,
+        heatLotNumber: form.heatLotNumber?.trim() || undefined,
+        serialNumbersBySku: Object.keys(serialNumbersBySku).length > 0 ? serialNumbersBySku : undefined,
       };
       const res = await api.post<ApiResponse<MaterialReceipt>>(
         `/inventory/material-receipts/${selected.id}/form-grn`, payload
@@ -271,16 +293,43 @@ const MaterialReceipts = () => {
                   onChange={e => setForm({ ...form, inspectionQty: e.target.value ? Number(e.target.value) : undefined })}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-cyan-500 outline-none" />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-1.5">Heat / Lot Number (optional)</label>
+                <input type="text" placeholder="e.g. HEAT-6061-88A" value={form.heatLotNumber || ''}
+                  onChange={e => setForm({ ...form, heatLotNumber: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-mono focus:ring-2 focus:ring-cyan-500 outline-none" />
+              </div>
 
               <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Items</h3>
-                <div className="space-y-1.5">
-                  {selected.items.map(item => (
-                    <div key={item.id} className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700">{item.skuCode}</span>
-                      <span className="font-mono text-slate-500">{item.quantity} {item.uom}</span>
-                    </div>
-                  ))}
+                <div className="space-y-3">
+                  {selected.items.map(item => {
+                    const partObj = parts.find(p => p.serialNumber === item.skuCode);
+                    const enteredCount = parseSerialInput(serialTextBySku[item.skuCode] || '').length;
+                    return (
+                      <div key={item.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-700">{item.skuCode}</span>
+                          <span className="font-mono text-slate-500">{item.quantity} {item.uom}</span>
+                        </div>
+                        {partObj?.serialRequired && (
+                          <div>
+                            <div className="flex justify-between text-[10px] font-bold text-slate-500 mb-1">
+                              <span>Serial Numbers (blank = auto-generate)</span>
+                              <span>{enteredCount} / {item.quantity}</span>
+                            </div>
+                            <textarea
+                              rows={2}
+                              placeholder={`Enter ${item.quantity} serial(s), comma/newline separated`}
+                              value={serialTextBySku[item.skuCode] || ''}
+                              onChange={e => setSerialTextBySku({ ...serialTextBySku, [item.skuCode]: e.target.value })}
+                              className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:ring-2 focus:ring-cyan-500 outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

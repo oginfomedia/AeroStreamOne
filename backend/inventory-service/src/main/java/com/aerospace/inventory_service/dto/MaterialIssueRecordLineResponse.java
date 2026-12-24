@@ -18,4 +18,6 @@ public class MaterialIssueRecordLineResponse {
     private String location;
     private LocalDateTime expiryDate;
     private LocalDateTime manufacturedAt;
+    private String serialNumbers;
+    private String heatLotNumber;
 }

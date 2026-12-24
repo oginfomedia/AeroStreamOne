@@ -37,6 +37,10 @@ public class JwtUtil {
         return getAllClaims(token).get("roles", List.class);
     }
 
+    public Claims parseClaims(String token) {
+        return getAllClaims(token);
+    }
+
     private Claims getAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(getSigningKey())

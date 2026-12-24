@@ -20,10 +20,22 @@ public class CapaRecord {
     @Column(unique = true, nullable = false)
     private String capaNumber;
 
-    // Real same-service FK — CAPA always belongs to exactly one NCR.
+    // Nullable: present for NCR-driven CAPAs, null for standalone preventive or audit-finding CAPAs.
     @ManyToOne
-    @JoinColumn(name = "ncr_id", nullable = false)
+    @JoinColumn(name = "ncr_id", nullable = true)
     private NonConformanceReport ncr;
+
+    @Column(length = 250)
+    private String title;
+
+    @Builder.Default
+    @Column(nullable = false, length = 40)
+    private String sourceType = "NCR"; // NCR, STANDALONE, AUDIT_FINDING
+
+    @Column(length = 120)
+    private String sourceRef;
+
+    private Long auditFindingId;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -53,6 +65,21 @@ public class CapaRecord {
     private Integer signatureVersion;
     private LocalDateTime verifiedAt;
     private LocalDateTime closedAt;
+
+    // Step 3D: Post-closure Effectiveness Check (AS9100 §10.2)
+    private LocalDateTime effectivenessDueDate;
+
+    @Builder.Default
+    @Column(length = 30)
+    private String effectivenessStatus = "PENDING"; // PENDING, EFFECTIVE, INEFFECTIVE
+
+    @Column(length = 1000)
+    private String effectivenessNotes;
+
+    @Column(length = 120)
+    private String effectivenessCheckedBy;
+
+    private LocalDateTime effectivenessCheckedAt;
 
     private String createdBy;
     private LocalDateTime createdAt;

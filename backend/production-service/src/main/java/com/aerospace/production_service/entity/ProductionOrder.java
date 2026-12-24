@@ -3,6 +3,7 @@ package com.aerospace.production_service.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -69,6 +70,21 @@ public class ProductionOrder {
     private String batchNumber;
     private String remarks;
     private String closureNotes;
+
+    // Step 6C: Program / Contract Linking & Cost Rates
+    @Column(name = "program_code", length = 100)
+    private String programCode;
+
+    @Column(name = "contract_number", length = 100)
+    private String contractNumber;
+
+    @Builder.Default
+    @Column(name = "standard_labour_rate", nullable = false, precision = 10, scale = 2)
+    private BigDecimal standardLabourRate = new BigDecimal("45.00");
+
+    @Builder.Default
+    @Column(name = "standard_overhead_rate", nullable = false, precision = 10, scale = 2)
+    private BigDecimal standardOverheadRate = new BigDecimal("60.00");
 
     @Column(nullable = false)
     private LocalDateTime createdAt;

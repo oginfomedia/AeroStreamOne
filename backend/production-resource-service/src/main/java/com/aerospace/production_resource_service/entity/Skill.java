@@ -24,4 +24,11 @@ public class Skill {
     // certificate number) to count as eligible for this skill — not just a level.
     @Builder.Default
     private boolean certificationRequired = false;
+
+    // NADCAP special-process accreditation flag & audit checklist code (e.g. AC7102, AC7114).
+    @Builder.Default
+    private boolean nadcapAccredited = false;
+
+    @Column(name = "nadcap_process_code", length = 40)
+    private String nadcapProcessCode;
 }

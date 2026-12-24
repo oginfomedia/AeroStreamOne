@@ -42,6 +42,20 @@ public class JwtUtil {
         return getAllClaims(token).get("roles", List.class);
     }
 
+    public String extractSecurityClearance(String token) {
+        String clearance = getAllClaims(token).get("securityClearance", String.class);
+        return clearance != null && !clearance.isBlank() ? clearance : "STANDARD";
+    }
+
+    public boolean extractItarAuthorized(String token) {
+        Boolean val = getAllClaims(token).get("itarAuthorized", Boolean.class);
+        return Boolean.TRUE.equals(val);
+    }
+
+    public String extractCitizenshipCountry(String token) {
+        return getAllClaims(token).get("citizenshipCountry", String.class);
+    }
+
     private Claims getAllClaims(String token) {
         return Jwts.parser()
                 .verifyWith(getSigningKey())

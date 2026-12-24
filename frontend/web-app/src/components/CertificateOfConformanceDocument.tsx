@@ -16,7 +16,7 @@ export const CertificateOfConformanceDocument: React.FC<Props> = ({ coc }) => {
   const version = coc.signatureVersion ?? 1;
 
   useEffect(() => {
-    procurementApi.get('/organization-profile').then(res => setOrg(res.data)).catch(() => {});
+    procurementApi.get('/organization-profile', { silentError: true }).then(res => setOrg(res.data)).catch(() => {});
   }, []);
 
   useEffect(() => {

@@ -15,4 +15,8 @@ public class EmployeeSkillSummaryDTO {
     private Integer level;
     private LocalDate expiryDate;
     private String status;
+    private String certificateNumber;
+    private boolean certificationRequired;
+    private boolean nadcapAccredited;
+    private String nadcapProcessCode;
 }

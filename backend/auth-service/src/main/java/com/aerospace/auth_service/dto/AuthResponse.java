@@ -13,5 +13,8 @@ public class AuthResponse {
     private String username;
     private String email;
     private String fullName;
+    private String citizenshipCountry;
+    private String securityClearance;
+    private Boolean itarAuthorized;
     private Set<String> roles;
 }

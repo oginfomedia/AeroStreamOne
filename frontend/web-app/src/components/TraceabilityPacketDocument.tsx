@@ -14,7 +14,7 @@ export const TraceabilityPacketDocument: React.FC<Props> = ({ packet }) => {
   const [org, setOrg] = useState<OrganizationProfile | null>(null);
 
   useEffect(() => {
-    procurementApi.get('/organization-profile').then(res => setOrg(res.data)).catch(() => {});
+    procurementApi.get('/organization-profile', { silentError: true }).then(res => setOrg(res.data)).catch(() => {});
   }, []);
 
   return (

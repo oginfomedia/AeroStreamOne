@@ -1,6 +1,7 @@
 package com.aerospace.inventory_service.controller;
 
 import com.aerospace.inventory_service.common.ApiResponse;
+import com.aerospace.inventory_service.dto.CapaEffectivenessRequest;
 import com.aerospace.inventory_service.dto.CapaOpenRequest;
 import com.aerospace.inventory_service.dto.CapaResponse;
 import com.aerospace.inventory_service.dto.CapaTransitionRequest;
@@ -37,6 +38,14 @@ public class CapaController {
         request.setCreatedBy(CurrentUser.displayName(authentication));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("CAPA_OPENED", capaService.openCapa(ncrId, request)));
+    }
+
+    @PostMapping("/capa/standalone")
+    public ResponseEntity<ApiResponse<CapaResponse>> openStandalone(
+            @Valid @RequestBody CapaOpenRequest request, Authentication authentication) {
+        request.setCreatedBy(CurrentUser.displayName(authentication));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(new ApiResponse<>("CAPA_OPENED", capaService.openStandaloneCapa(request)));
     }
 
     @GetMapping("/ncr/{ncrId}/capa")
@@ -87,5 +96,14 @@ public class CapaController {
     @PostMapping("/capa/{id}/reject")
     public ResponseEntity<ApiResponse<CapaResponse>> reject(@PathVariable Long id, @Valid @RequestBody CapaTransitionRequest request, Authentication authentication) {
         return ResponseEntity.ok(new ApiResponse<>("CAPA_REJECTED", capaService.reject(id, signed(request, authentication))));
+    }
+
+    @PostMapping("/capa/{id}/effectiveness-check")
+    public ResponseEntity<ApiResponse<CapaResponse>> recordEffectivenessCheck(
+            @PathVariable Long id,
+            @Valid @RequestBody CapaEffectivenessRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(new ApiResponse<>("CAPA_EFFECTIVENESS_RECORDED",
+                capaService.recordEffectivenessCheck(id, request, CurrentUser.displayName(authentication))));
     }
 }

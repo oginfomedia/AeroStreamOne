@@ -41,6 +41,14 @@ export interface CalibrationRecord {
   result: 'PASS' | 'FAIL' | 'ADJUSTED';
   remarks: string;
   nextDueAt: string;
+  iso17025LabAccreditation?: string | null;
+  referenceStandardId?: string | null;
+  measurementUncertainty?: string | null;
+  nominalReference?: number | null;
+  toleranceLimit?: number | null;
+  asFoundReading?: number | null;
+  asLeftReading?: number | null;
+  asFoundInTolerance?: boolean | null;
   createdAt: string;
 }
 
@@ -50,6 +58,47 @@ export interface CalibrationRequest {
   certificateNumber?: string;
   result: string;
   remarks: string;
+  iso17025LabAccreditation?: string;
+  referenceStandardId?: string;
+  measurementUncertainty?: string;
+  nominalReference?: number;
+  toleranceLimit?: number;
+  asFoundReading?: number;
+  asLeftReading?: number;
+}
+
+export interface GageRrStudy {
+  id: number;
+  equipmentId: number;
+  assetTag: string;
+  studyDate: string;
+  conductedBy?: string | null;
+  partCharacteristic: string;
+  toleranceWidth: number;
+  numOperators: number;
+  numParts: number;
+  numTrials: number;
+  repeatabilityEv: number;
+  reproducibilityAv: number;
+  partVariationPv?: number | null;
+  grrCombined: number;
+  grrPercentTolerance: number;
+  ndc?: number | null;
+  status: 'ACCEPTABLE' | 'MARGINAL' | 'UNACCEPTABLE';
+  remarks?: string | null;
+  createdAt: string;
+}
+
+export interface GageRrRequest {
+  partCharacteristic: string;
+  toleranceWidth: number;
+  numOperators: number;
+  numParts: number;
+  numTrials: number;
+  repeatabilityEv: number;
+  reproducibilityAv: number;
+  partVariationPv?: number;
+  remarks?: string;
 }
 
 export interface OutOfToleranceImpact {

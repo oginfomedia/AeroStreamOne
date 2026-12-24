@@ -41,6 +41,8 @@ public class MaterialIssueRecordMapper {
                 .location(line.getLocation())
                 .expiryDate(line.getExpiryDate())
                 .manufacturedAt(line.getManufacturedAt())
+                .serialNumbers(line.getSerialNumbers())
+                .heatLotNumber(line.getHeatLotNumber())
                 .build();
     }
 }

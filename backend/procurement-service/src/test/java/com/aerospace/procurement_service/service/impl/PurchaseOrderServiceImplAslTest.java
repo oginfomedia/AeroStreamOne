@@ -2,16 +2,21 @@ package com.aerospace.procurement_service.service.impl;
 
 import com.aerospace.common.approval.ApprovalEngine;
 import com.aerospace.common.numbering.DocumentSequenceService;
+import com.aerospace.procurement_service.client.InventoryClient;
 import com.aerospace.procurement_service.dto.POLineItemDTO;
 import com.aerospace.procurement_service.dto.PurchaseOrderRequest;
 import com.aerospace.procurement_service.dto.PurchaseOrderResponse;
 import com.aerospace.procurement_service.entity.POStatus;
 import com.aerospace.procurement_service.entity.PurchaseOrder;
 import com.aerospace.procurement_service.entity.Supplier;
+import com.aerospace.procurement_service.entity.SupplierConfirmationStatus;
 import com.aerospace.procurement_service.event.producer.ProcurementEventPublisher;
 import com.aerospace.procurement_service.mapper.PurchaseOrderMapper;
+import com.aerospace.procurement_service.repository.OrganizationProfileRepository;
 import com.aerospace.procurement_service.repository.PurchaseOrderRepository;
 import com.aerospace.procurement_service.repository.PurchaseRequisitionRepository;
+import com.aerospace.procurement_service.service.ExportLicenceService;
+import com.aerospace.procurement_service.service.ScarService;
 import com.aerospace.procurement_service.service.SupplierService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +53,14 @@ class PurchaseOrderServiceImplAslTest {
     private ProcurementEventPublisher eventPublisher;
     @Mock
     private PurchaseRequisitionRepository purchaseRequisitionRepository;
+    @Mock
+    private ScarService scarService;
+    @Mock
+    private InventoryClient inventoryClient;
+    @Mock
+    private ExportLicenceService exportLicenceService;
+    @Mock
+    private OrganizationProfileRepository orgProfileRepository;
 
     @InjectMocks
     private PurchaseOrderServiceImpl purchaseOrderService;
@@ -79,6 +92,7 @@ class PurchaseOrderServiceImplAslTest {
                 .certificationExpiryDate(LocalDate.now().plusMonths(6))
                 .iso9001Status("CERTIFIED")
                 .iso9001ExpiryDate(LocalDate.now().plusMonths(6))
+                .confirmationStatus(SupplierConfirmationStatus.CONFIRMED)
                 .active(true)
                 .build();
     }
@@ -92,6 +106,7 @@ class PurchaseOrderServiceImplAslTest {
                 .build();
 
         when(supplierService.getSupplierById(1L)).thenReturn(supplier);
+        when(inventoryClient.getPartBySku("TI-6AL-4V")).thenReturn(java.util.Map.of("id", 99L, "exportControlled", false));
         when(poMapper.toEntity(validRequest)).thenReturn(mapped);
         when(documentSequenceService.generate("PO")).thenReturn("PO/2026/00011");
         when(poRepository.findAll()).thenReturn(List.of());

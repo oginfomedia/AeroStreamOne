@@ -41,4 +41,10 @@ public class SupplierRequest {
     private String iso9001Status;
     private java.time.LocalDate iso9001ExpiryDate;
 
+    private String nadcapStatus;
+    private String nadcapCertificateNumber;
+    private String nadcapScope;
+    private java.time.LocalDate nadcapExpiryDate;
+    private Boolean itarRegistered;
+    private java.time.LocalDate itarRegistrationExpiry;
 }

@@ -43,6 +43,13 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(ex.getMessage(), "ERROR"));
     }
 
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<String>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        log.warn("[DATA INTEGRITY] {}", ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage());
+        return ResponseEntity.badRequest()
+                .body(new ApiResponse<>("Invalid data or value out of allowed database range.", "ERROR"));
+    }
+
     // Handles 404 — resource not found
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<String>> handleNotFound(ResourceNotFoundException ex) {

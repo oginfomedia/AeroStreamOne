@@ -1,6 +1,7 @@
 package com.aerospace.production_service.entity;
 
 import jakarta.persistence.*;
+import java.math.BigDecimal;
 import java.util.*;
 import lombok.*;
 
@@ -34,6 +35,18 @@ public class RoutingOperation {
     private Integer expectedDurationMinutes;
     private String workstation;
 
+    @Enumerated(EnumType.STRING)
+    private SpecialProcessType specialProcessType;
+
+    @Column(length = 120)
+    private String acceptanceSpec;
+
+    @Builder.Default
+    private Boolean witnessCouponRequired = false;
+
+    @Builder.Default
+    private Boolean riiRequired = false;
+
     @Column(columnDefinition = "TEXT")
     private String instructions;
 
@@ -65,6 +78,13 @@ public class RoutingOperation {
     // and blocks if it isn't ACTIVE and FREE. Null means no tool is required.
     private Long requiredToolingId;
     private String requiredToolingName;
+
+    // Step 6C: Standard Hourly Cost Rates on Routing Operation
+    @Column(name = "standard_labour_rate", precision = 10, scale = 2)
+    private BigDecimal standardLabourRate;
+
+    @Column(name = "standard_overhead_rate", precision = 10, scale = 2)
+    private BigDecimal standardOverheadRate;
 
     @OneToMany(mappedBy = "routingOperation", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sequenceNo ASC")

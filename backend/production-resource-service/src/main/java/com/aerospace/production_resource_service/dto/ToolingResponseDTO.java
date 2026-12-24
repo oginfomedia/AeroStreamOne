@@ -3,6 +3,7 @@ package com.aerospace.production_resource_service.dto;
 import lombok.Builder;
 import lombok.Data;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
@@ -16,6 +17,15 @@ public class ToolingResponseDTO {
     private String status;
     private String occupancy;
     private Long currentStageLogId;
+    private Integer maxShotLimit;
+    private Integer currentShotCount;
+    private Integer totalCumulativeShots;
+    private Integer regrindCount;
+    private Integer maxRegrindLimit;
+    private Integer wearPercent;
+    private BigDecimal purchaseCost;
+    private Integer amortizationUnits;
+    private BigDecimal amortizationPerUnit;
     private Long version;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

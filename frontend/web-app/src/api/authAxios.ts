@@ -44,11 +44,17 @@ export const loginUser = async (credentials:{
     password:string
 }) => {
     const response = await authApi.post('/login', credentials);
-    const { token, refreshToken, username, email, roles, fullName } = response.data;
+    const {
+        token, refreshToken, username, email, roles, fullName,
+        citizenshipCountry, securityClearance, itarAuthorized,
+    } = response.data;
     
     // Store both tokens
     tokenStorage.setTokens(token, refreshToken);
-    tokenStorage.setUser({ username, email, roles, fullName });
+    tokenStorage.setUser({
+        username, email, roles, fullName,
+        citizenshipCountry, securityClearance, itarAuthorized,
+    });
     
     return response.data;
 };
@@ -103,6 +109,9 @@ export interface UserProfile {
   enabled: boolean;
   badgeNumber?: string | null;
   fullName?: string | null;
+  citizenshipCountry?: string | null;
+  securityClearance?: string | null;
+  itarAuthorized?: boolean;
   createdAt?: string | null;
 }
 

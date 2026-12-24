@@ -10,4 +10,7 @@ public class KafkaTopics {
 
     // RMA credit memo — finance-service posts Dr Sales Returns / Cr AR (customer).
     public static final String CUSTOMER_CREDIT_MEMO = "customer-credit-memo-created";
+
+    // Contract milestone billed — finance-service raises the AR invoice (number = milestone invoiceRef).
+    public static final String CONTRACT_MILESTONE_BILLED = "contract-milestone-billed";
 }

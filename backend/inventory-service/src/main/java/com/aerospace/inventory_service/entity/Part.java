@@ -76,6 +76,32 @@ public class Part {
     @Column(nullable = false)
     private boolean qcRequired = true;
 
+    // Module 2 (Step 2C): Life-Limited Part (LLP) thresholds
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "life_limited", nullable = false)
+    private boolean lifeLimited = false;
+
+    @Column(name = "life_limit_hours", precision = 12, scale = 2)
+    private BigDecimal lifeLimitHours;
+
+    @Column(name = "life_limit_cycles")
+    private Integer lifeLimitCycles;
+
+    @Column(name = "life_limit_days")
+    private Integer lifeLimitDays;
+    // Module 2 (Step 2D): Out-Time Tracking (Prepregs / Adhesives / Sealants)
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "out_time_tracked", nullable = false)
+    private boolean outTimeTracked = false;
+
+    @Column(name = "max_out_time_minutes")
+    private Integer maxOutTimeMinutes;
+
+    @Column(name = "storage_temp_range", length = 100)
+    private String storageTempRange;
+
     // Soft reference to procurement-service's Supplier (separate DB — no FK possible).
     // When set, an auto-raised shortage PO goes to this supplier; when null, the
     // shortage consumer falls back to the first CERTIFIED supplier (same fallback
@@ -114,6 +140,25 @@ public class Part {
 
     @Column(name = "effectivity_serial_to", length = 100)
     private String effectivitySerialTo;
+
+    // Module 5 (Step 5A): Trade Compliance & Export Control Classification (ITAR / EAR)
+    @Builder.Default
+    @ColumnDefault("false")
+    @Column(name = "export_controlled", nullable = false)
+    private boolean exportControlled = false;
+
+    @Builder.Default
+    @ColumnDefault("'NONE'")
+    @Column(name = "export_control_regime", nullable = false, length = 20)
+    private String exportControlRegime = "NONE"; // NONE | EAR | ITAR
+
+    @Column(name = "eccn_or_usml_code", length = 60)
+    private String eccnOrUsmlCode; // e.g. USML Cat VIII(h)(1) or ECCN 9A991
+
+    @Builder.Default
+    @ColumnDefault("'STANDARD'")
+    @Column(name = "minimum_clearance_level", nullable = false, length = 40)
+    private String minimumClearanceLevel = "STANDARD"; // STANDARD | EXPORT_CONTROLLED | ITAR_RESTRICTED
 
     @Version
     @Builder.Default

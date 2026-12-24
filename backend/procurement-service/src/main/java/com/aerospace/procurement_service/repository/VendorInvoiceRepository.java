@@ -1,5 +1,6 @@
 package com.aerospace.procurement_service.repository;
 
+import java.util.List;
 import java.util.Optional;
 
 import jakarta.persistence.LockModeType;
@@ -27,4 +28,6 @@ public interface VendorInvoiceRepository extends JpaRepository<VendorInvoice, Lo
         + "where li.vendorInvoice.purchaseOrder.id = :poId and li.skuCode = :sku "
         + "and li.vendorInvoice.status <> com.aerospace.procurement_service.entity.InvoiceStatus.REJECTED")
    Long sumBilledQuantity(@Param("poId") Long poId, @Param("sku") String sku);
+
+   List<VendorInvoice> findByPurchaseOrder_Supplier_IdOrderByInvoiceDateDesc(Long supplierId);
 }

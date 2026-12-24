@@ -62,6 +62,8 @@ export interface Skill {
   name: string;
   description?: string | null;
   certificationRequired: boolean;
+  nadcapAccredited?: boolean;
+  nadcapProcessCode?: string | null;
 }
 
 // The CURRENT certified state of one skill for an employee — matches
@@ -72,6 +74,10 @@ export interface EmployeeSkillSummary {
   level: number;
   expiryDate?: string | null;
   status: string; // ACTIVE, EXPIRED, REVOKED
+  certificateNumber?: string | null;
+  certificationRequired?: boolean;
+  nadcapAccredited?: boolean;
+  nadcapProcessCode?: string | null;
 }
 
 export interface Employee {
@@ -215,6 +221,15 @@ export interface Tooling {
   status: string; // ACTIVE, WORN, RETIRED
   occupancy: string; // FREE, IN_OPERATION
   currentStageLogId?: number | null;
+  maxShotLimit?: number | null;
+  currentShotCount?: number;
+  totalCumulativeShots?: number;
+  regrindCount?: number;
+  maxRegrindLimit?: number | null;
+  wearPercent?: number;
+  purchaseCost?: number | null;
+  amortizationUnits?: number | null;
+  amortizationPerUnit?: number | null;
   version?: number | null;
   createdAt: string;
   updatedAt?: string | null;
@@ -225,6 +240,35 @@ export interface ToolingRequest {
   toolingType: string;
   location?: string;
   status?: string;
+  maxShotLimit?: number | null;
+  maxRegrindLimit?: number | null;
+  purchaseCost?: number | null;
+  amortizationUnits?: number | null;
+}
+
+export interface ToolingLifeLog {
+  id: number;
+  toolingId: number;
+  toolCode: string;
+  eventType: string;
+  shotsAdded: number;
+  shotsAfter: number;
+  regrindCountAfter: number;
+  performedBy?: string | null;
+  remarks?: string | null;
+  createdAt: string;
+}
+
+export interface ToolingReservation {
+  id: number;
+  toolingId: number;
+  toolCode: string;
+  reservedFrom: string;
+  reservedTo: string;
+  productionOrderId?: number | null;
+  createdBy: string;
+  status: string;
+  createdAt: string;
 }
 
 // Matches: MachineReservationRequestDTO.java / MachineReservationResponseDTO.java —
@@ -275,4 +319,21 @@ export interface EmployeeReservationRequest {
   createdBy: string;
   requiredSkillId?: number | null;
   minimumSkillLevel?: number | null;
+}
+
+// Module 4 (Step 4A): Part 66 / FAA A&P / DGCA AME Mechanic Licences
+export interface MechanicLicence {
+  id: number;
+  employeeId: number;
+  employeeName: string;
+  employeeCode: string;
+  licenceNumber: string;
+  authority: string; // FAA_AP, EASA_PART66, DGCA_AME
+  licenceCategory: string;
+  typeRatings?: string | null;
+  issueDate: string;
+  expiryDate: string;
+  status: string;
+  expired: boolean;
+  remarks?: string | null;
 }

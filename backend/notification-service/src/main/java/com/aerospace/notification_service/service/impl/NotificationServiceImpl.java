@@ -290,9 +290,14 @@ public class NotificationServiceImpl implements NotificationService {
             severity = "CLOSED".equalsIgnoreCase(event.getToStatus()) ? "INFO"
                     : "REJECTED".equalsIgnoreCase(event.getToStatus()) ? "WARNING"
                     : "INFO";
+            String subject = (event.getPartName() != null && !event.getPartName().isBlank())
+                    ? event.getPartName()
+                    : (event.getNcrNumber() != null && !event.getNcrNumber().isBlank()
+                            ? "NCR " + event.getNcrNumber()
+                            : "Standalone / Audit CAPA");
             message = String.format(
                     "🛡️ CAPA UPDATE: %s (%s) transitioned from %s to %s by %s. Remarks: %s",
-                    event.getCapaNumber(), event.getPartName() != null ? event.getPartName() : "NCR " + event.getNcrNumber(),
+                    event.getCapaNumber(), subject,
                     event.getFromStatus() != null ? event.getFromStatus() : "OPEN", event.getToStatus(),
                     event.getActor() != null ? event.getActor() : "System",
                     event.getRemarks() != null ? event.getRemarks() : "—");

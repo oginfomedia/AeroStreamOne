@@ -28,6 +28,13 @@ export interface Supplier {
   cageCode?: string | null;
   iso9001Status?: string | null;
   iso9001ExpiryDate?: string | null;
+  // Step 5B: NADCAP & DDTC ITAR registration
+  nadcapStatus?: string | null;
+  nadcapCertificateNumber?: string | null;
+  nadcapScope?: string | null;
+  nadcapExpiryDate?: string | null;
+  itarRegistered?: boolean;
+  itarRegistrationExpiry?: string | null;
   // Automated ASL scorecard (procurement-service ScarServiceImpl) — read-only
   aslRiskLevel?: 'LOW' | 'AT_RISK' | 'SUSPENDED';
   aslSuspended?: boolean;
@@ -64,6 +71,12 @@ export interface SupplierRequest {
   cageCode?: string;
   iso9001Status?: string;
   iso9001ExpiryDate?: string;
+  nadcapStatus?: string;
+  nadcapCertificateNumber?: string;
+  nadcapScope?: string;
+  nadcapExpiryDate?: string;
+  itarRegistered?: boolean;
+  itarRegistrationExpiry?: string;
 }
 
 export interface POLineItemDTO {
@@ -108,6 +121,17 @@ export interface PurchaseOrderRequest {
   deliveryTerms?: string;
   exciseDuty?: string;
   termsAndConditions?: string;
+  // Step 5B: AS9100 §8.4 Flow-Down & Export Control
+  requireCoc?: boolean;
+  requireCounterfeitPrevention?: boolean;
+  requireRightOfAccess?: boolean;
+  requireRecordRetention?: boolean;
+  minShelfLifePercent?: number;
+  flowDownNotes?: string;
+  exportLicenceId?: number;
+  endUserName?: string;
+  endUserCountry?: string;
+  endUseStatement?: string;
   items: POLineItemDTO[];
 }
 
@@ -148,6 +172,120 @@ export interface PurchaseOrderResponse {
 
   // PUR-BR-005: non-blocking warning surfaced on create
   duplicateWarning?: string | null;
+
+  // Step 5B: AS9100 §8.4 Flow-Downs, Export Licences & Close-Out
+  requireCoc?: boolean;
+  requireCounterfeitPrevention?: boolean;
+  requireRightOfAccess?: boolean;
+  requireRecordRetention?: boolean;
+  minShelfLifePercent?: number | null;
+  flowDownNotes?: string | null;
+  exportLicenceId?: number | null;
+  exportLicenceNumber?: string | null;
+  endUserName?: string | null;
+  endUserCountry?: string | null;
+  endUseStatement?: string | null;
+  exportControlSummary?: string | null;
+  closedBy?: string | null;
+  closedAt?: string | null;
+  closureRemarks?: string | null;
+  // Step 5C: Supplier PO Acknowledgement
+  acknowledgedAt?: string | null;
+  acknowledgedBy?: string | null;
+  promisedDeliveryDate?: string | null;
+  acknowledgementNotes?: string | null;
+}
+
+export interface SupplierAsnLine {
+  id?: number;
+  skuCode: string;
+  shippedQuantity: number;
+  batchNumber?: string | null;
+  serialNumbers?: string | null;
+  heatLotNumber?: string | null;
+  expiryDate?: string | null;
+}
+
+export interface SupplierAsn {
+  id: number;
+  asnNumber: string;
+  purchaseOrderId: number;
+  poNumber: string;
+  supplierId: number;
+  shipDate?: string | null;
+  expectedArrivalDate?: string | null;
+  carrier?: string | null;
+  trackingNumber?: string | null;
+  packingSlipNumber?: string | null;
+  status: 'SUBMITTED' | 'AT_GATE' | 'RECEIVED';
+  notes?: string | null;
+  submittedBy?: string | null;
+  createdAt?: string | null;
+  lines: SupplierAsnLine[];
+}
+
+export interface SupplierPoDocument {
+  id: number;
+  docNumber: string;
+  purchaseOrderId: number;
+  poNumber: string;
+  asnId?: number | null;
+  supplierId: number;
+  docType: 'COC' | 'FORM_8130_3' | 'TEST_REPORT' | 'MTR' | 'FAIR' | 'OTHER';
+  title: string;
+  fileName: string;
+  contentType?: string | null;
+  fileSizeBytes: number;
+  sha256Checksum: string;
+  uploadedBy?: string | null;
+  createdAt?: string | null;
+}
+
+export interface ExportLicence {
+  id: number;
+  licenceNumber: string;
+  licenceType: 'DSP_5' | 'DSP_73' | 'TAA' | 'BIS_EAR' | 'EXEMPTION';
+  regime: 'ITAR' | 'EAR';
+  authority?: string | null;
+  eccnOrUsmlCategory?: string | null;
+  destinationCountry?: string | null;
+  endUserName?: string | null;
+  endUserScreened: boolean;
+  screeningStatus: 'PENDING' | 'CLEAR' | 'HOLD' | 'DENIED';
+  screeningNotes?: string | null;
+  authorizedQty?: number | null;
+  usedQty: number;
+  remainingQty?: number | null;
+  authorizedValue?: number | null;
+  usedValue: number;
+  remainingValue?: number | null;
+  currency: string;
+  issueDate?: string | null;
+  expiryDate: string;
+  status: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'CLOSED';
+  expired: boolean;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt?: string | null;
+}
+
+export interface ExportLicenceRequest {
+  licenceNumber: string;
+  licenceType: 'DSP_5' | 'DSP_73' | 'TAA' | 'BIS_EAR' | 'EXEMPTION';
+  regime: 'ITAR' | 'EAR';
+  authority?: string;
+  eccnOrUsmlCategory?: string;
+  destinationCountry?: string;
+  endUserName?: string;
+  screeningStatus?: 'PENDING' | 'CLEAR' | 'HOLD' | 'DENIED';
+  screeningNotes?: string;
+  authorizedQty?: number;
+  authorizedValue?: number;
+  currency?: string;
+  issueDate?: string;
+  expiryDate: string;
+  status?: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'CLOSED';
+  notes?: string;
 }
 
 // ============================================================

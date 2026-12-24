@@ -2,11 +2,20 @@ package com.aerospace.production_service.repository;
 
 import com.aerospace.production_service.entity.ProductionStageLog;
 import com.aerospace.production_service.entity.ProductionStageLog.StageStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductionStageLogRepository extends JpaRepository<ProductionStageLog, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from ProductionStageLog s where s.id = :id")
+    Optional<ProductionStageLog> findByIdForUpdate(@Param("id") Long id);
 
     List<ProductionStageLog> findByProductionOrderIdOrderByLoggedAtAsc(Long productionOrderId);
 

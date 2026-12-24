@@ -24,7 +24,7 @@ export const FaiReportDocument: React.FC<Props> = ({ record }) => {
   }, [record.id, record.status]);
 
   useEffect(() => {
-    procurementApi.get('/organization-profile').then(res => setOrg(res.data)).catch(() => {});
+    procurementApi.get('/organization-profile', { silentError: true }).then(res => setOrg(res.data)).catch(() => {});
   }, []);
 
   const showSection = (form: 'FORM1' | 'FORM2' | 'FORM3') =>

@@ -22,4 +22,5 @@ public class ProductionOrderCompletedEvent {
     private Long outputPartId;
     private String outputPartNumber;
     private String outputLocationCode;
+    private java.util.List<String> serialNumbers;
 }

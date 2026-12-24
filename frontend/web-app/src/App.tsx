@@ -40,6 +40,7 @@ import SupplierRfqDetail from './pages/supplier/SupplierRfqDetail';
 import FaiRecords from './pages/FaiRecords';
 import InspectionRecords from './pages/InspectionRecords';
 import CapaPage from './pages/CapaPage';
+import QualityAuditsPage from './pages/QualityAuditsPage';
 import MasterDataReports from './pages/MasterDataReports';
 import ApprovalReports from './pages/ApprovalReports';
 import AuditTrail from './pages/AuditTrail';
@@ -61,8 +62,17 @@ import TaxPage from './pages/TaxPage';
 import ApArPage from './pages/ApArPage';
 import FinanceReportsPage from './pages/FinanceReportsPage';
 import BomManagementPage from './pages/BomManagementPage';
+import MrpPlanningPage from './pages/MrpPlanningPage';
 import EcnManagementPage from './pages/EcnManagementPage';
 import DocumentsAwaitingRelease from './pages/DocumentsAwaitingRelease';
+import JobCostingPage from './pages/JobCostingPage';
+import ContractsEvmPage from './pages/ContractsEvmPage';
+import CustomerInvoicesPage from './pages/CustomerInvoicesPage';
+import CashReceiptsCreditMemosPage from './pages/CashReceiptsCreditMemosPage';
+import AerospaceKpiDashboard from './pages/AerospaceKpiDashboard';
+import MroFleetPage from './pages/MroFleetPage';
+import MroTaskCardsPage from './pages/MroTaskCardsPage';
+import MroReleaseAndCommercialPage from './pages/MroReleaseAndCommercialPage';
 
 function App() {
   const { isAuthenticated } = useAuth();
@@ -109,6 +119,11 @@ function App() {
               <Route path="/bom" element={<BomManagementPage />} />
             </Route>
 
+            {/* MRP Explosion Planning — Engineering & Procurement */}
+            <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/mrp" element={<MrpPlanningPage />} />
+            </Route>
+
             {/* ECN / ECO Configuration Control — Engineering, QA & Management */}
             <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
               <Route path="/ecn" element={<EcnManagementPage />} />
@@ -130,6 +145,7 @@ function App() {
 
             <Route element={<ProtectedRoute requiredRoles={['QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
               <Route path='/capa' element={<CapaPage />} />
+              <Route path="/audits" element={<QualityAuditsPage />} />
               <Route path="/sla-tracking" element={<SlaTracking />} />
             </Route>
 
@@ -138,6 +154,18 @@ function App() {
               <Route path="/work-orders" element={<WorkOrders />} />
               <Route path="/production" element={<ProductionOrders />} />
               <Route path="/routing-templates" element={<RoutingTemplates />} />
+            </Route>
+
+            {/* MRO & Airworthiness (Part 145) */}
+            <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'MAINTENANCE_ENGINEER', 'QA_INSPECTOR', 'PRODUCTION_SUPERVISOR', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/mro-fleet" element={<MroFleetPage />} />
+              <Route path="/mro-task-cards" element={<MroTaskCardsPage />} />
+              <Route path="/mro-commercial" element={<MroReleaseAndCommercialPage />} />
+            </Route>
+
+            {/* Job & Program Costing + WIP Valuation */}
+            <Route element={<ProtectedRoute requiredRoles={['PRODUCTION_ENGINEER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/costing" element={<JobCostingPage />} />
             </Route>
 
             {/* Machine & Employee Scheduling (advance reservations) — separate guard,
@@ -165,8 +193,12 @@ function App() {
             <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
               <Route path="/suppliers" element={<ProcurementSuppliers />} />
             </Route>
-            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']} />}>
+            {/* STORE_KEEPER gets read-only PO access (view + record gate receipt) — not
+                invoices/PRs/RFQs/debit notes, so it has its own guard. */}
+            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/purchase-orders" element={<ProcurementOrders />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/vendor-invoices" element={<VendorInvoices />} />
               <Route path="/purchase-requisitions" element={<PurchaseRequisitions />} />
               <Route path="/rfqs" element={<Rfqs />} />
@@ -183,6 +215,10 @@ function App() {
               <Route path="/audit-trail" element={<AuditTrail />} />
               <Route path="/operations-analytics" element={<OperationsAnalytics />} />
             </Route>
+            <Route element={<ProtectedRoute requiredRoles={['MANAGER', 'ADMIN']} />}>
+              {/* MANAGER/ADMIN only: the KPIs aggregate sales, finance, production and resource data that other roles cannot read downstream */}
+              <Route path="/aerospace-kpis" element={<AerospaceKpiDashboard />} />
+            </Route>
 
             {/* User Management — Admin only, not Manager */}
             <Route element={<ProtectedRoute requiredRoles={['ADMIN']} />}>
@@ -193,6 +229,13 @@ function App() {
             <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/quotations" element={<QuotationsPage />} />
+            </Route>
+            {/* Aerospace Contracts, CLINs & EVM */}
+            <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/contracts" element={<ContractsEvmPage />} />
+            </Route>
+            {/* Sales orders — warehouse also opens them (read-only) to allocate, pick, pack & dispatch */}
+            <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'WAREHOUSE_OPERATOR', 'MANAGER', 'ADMIN']} />}>
               <Route path="/sales-orders" element={<SalesOrdersPage />} />
             </Route>
             {/* Returns — its own guard: warehouse staff receive, sales/QA inspect */}
@@ -211,6 +254,11 @@ function App() {
               <Route path="/finance-ap-ar" element={<ApArPage />} />
               <Route path="/finance-supplier-payments" element={<SupplierPaymentsPage />} />
               <Route path="/finance-reports" element={<FinanceReportsPage />} />
+            </Route>
+            {/* Order-to-Cash (Customer Invoices, Cash Receipts & Credit Memos) */}
+            <Route element={<ProtectedRoute requiredRoles={['ACCOUNTANT', 'FINANCE_MANAGER', 'SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/finance-customer-invoices" element={<CustomerInvoicesPage />} />
+              <Route path="/finance-cash-receipts" element={<CashReceiptsCreditMemosPage />} />
             </Route>
           </Route>
         </Route>

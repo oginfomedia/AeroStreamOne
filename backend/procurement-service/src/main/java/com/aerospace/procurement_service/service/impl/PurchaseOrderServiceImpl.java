@@ -14,11 +14,13 @@ import com.aerospace.procurement_service.entity.RequestForQuotation;
 import com.aerospace.procurement_service.entity.Supplier;
 import com.aerospace.procurement_service.exception.ResourceNotFoundException;
 import com.aerospace.procurement_service.mapper.PurchaseOrderMapper;
+import com.aerospace.procurement_service.repository.OrganizationProfileRepository;
 import com.aerospace.procurement_service.repository.PurchaseOrderRepository;
 import com.aerospace.common.approval.ApprovalEngine;
 import com.aerospace.common.approval.ApprovalHistory;
 import com.aerospace.common.approval.ApprovalOutcome;
 import com.aerospace.common.numbering.DocumentSequenceService;
+import com.aerospace.procurement_service.service.ExportLicenceService;
 import com.aerospace.procurement_service.service.PurchaseOrderService;
 import com.aerospace.procurement_service.service.SupplierService;
 
@@ -52,6 +54,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     private final com.aerospace.procurement_service.repository.PurchaseRequisitionRepository purchaseRequisitionRepository;
     private final com.aerospace.procurement_service.service.ScarService scarService;
     private final com.aerospace.procurement_service.client.InventoryClient inventoryClient;
+    private final ExportLicenceService exportLicenceService;
+    private final OrganizationProfileRepository orgProfileRepository;
 
     @org.springframework.beans.factory.annotation.Value("${procurement.po.require-pr-origin:true}")
     private boolean requirePrOrigin;
@@ -82,14 +86,10 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             }
         }
 
-        assertLinesPurchasable(request);
-
-        // 1. Fetch the supplier. (If not found, it throws our custom exception)
+        // 1. Fetch the supplier and validate ASL / AVL / Trade Compliance in one pass
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
-
-        // Aerospace Business Rule: Verify supplier ASL compliance & valid certifications
         validateSupplierAslCompliance(supplier);
-        assertLinesOnAvl(request, supplier);
+        String exportSummary = validatePoLinesAndExportControl(request, supplier);
 
         // 2. Map the request to an Entity
         PurchaseOrder po = poMapper.toEntity(request);
@@ -101,9 +101,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 // ARC-BR-006: PO numbers are always system-generated via the document sequence, never ad hoc
         po.setPoNumber(documentSequenceService.generate("PO"));
         po.setSourcePurchaseRequisitionId(request.getPurchaseRequisitionId());
+        po.setExportControlSummary(exportSummary);
 
         // 4. Calculate total amount by looping through line items
         BigDecimal totalAmount = BigDecimal.ZERO;
+        int totalQty = 0;
         if (po.getItems() != null) {
             for (POLineItem item : po.getItems()) {
                 // The POLineItem entity has a @PrePersist method to calculate its own total,
@@ -111,9 +113,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 BigDecimal lineTotal = item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
                 item.setTotalPrice(lineTotal); // Ensure it's set
                 totalAmount = totalAmount.add(lineTotal);
+                totalQty += item.getQuantity() != null ? item.getQuantity() : 0;
             }
         }
         po.setTotalAmount(totalAmount);
+        reserveLicenceIfPresent(po, totalQty, totalAmount, supplier);
 
         // PUR-BR-005: non-blocking duplicate-PO warning
         String duplicateWarning = findDuplicateWarning(supplier.getId(), po);
@@ -210,6 +214,16 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             // Receipt/GRN (see applyMaterialReceipt) and CLOSED has no workflow that
             // produces it yet — neither is a valid manual transition through this endpoint.
             throw new IllegalArgumentException(status + " cannot be set manually through this endpoint.");
+        }
+
+        if (status == POStatus.SENT_TO_VENDOR && po.getExportLicenceId() != null) {
+            exportLicenceService.assertValidForDispatch(po.getExportLicenceId());
+        }
+        if (status == POStatus.CANCELLED && po.getExportLicenceId() != null) {
+            exportLicenceService.releaseQuotaForPo(
+                    po.getExportLicenceId(), po.getLicenceQtyReserved(), po.getLicenceValueReserved());
+            po.setLicenceQtyReserved(0);
+            po.setLicenceValueReserved(BigDecimal.ZERO);
         }
 
         po.setStatus(status);
@@ -327,10 +341,17 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException("Only a DRAFT PO can be edited (current: " + po.getStatus() + "). Reject it back to Draft first if needed.");
         }
 
-        assertLinesPurchasable(request);
-
         Supplier supplier = supplierService.getSupplierById(request.getSupplierId());
         validateSupplierAslCompliance(supplier);
+        String exportSummary = validatePoLinesAndExportControl(request, supplier);
+
+        if (po.getExportLicenceId() != null) {
+            exportLicenceService.releaseQuotaForPo(
+                    po.getExportLicenceId(), po.getLicenceQtyReserved(), po.getLicenceValueReserved());
+            po.setLicenceQtyReserved(0);
+            po.setLicenceValueReserved(BigDecimal.ZERO);
+            po.setExportLicenceNumber(null);
+        }
 
         po.setSupplier(supplier);
         po.setDeliveryDate(request.getDeliveryDate());
@@ -345,10 +366,23 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         po.setDeliveryTerms(request.getDeliveryTerms());
         po.setExciseDuty(request.getExciseDuty());
         po.setTermsAndConditions(request.getTermsAndConditions());
+        po.setRequireCoc(request.getRequireCoc() == null || request.getRequireCoc());
+        po.setRequireCounterfeitPrevention(request.getRequireCounterfeitPrevention() == null || request.getRequireCounterfeitPrevention());
+        po.setRequireRightOfAccess(request.getRequireRightOfAccess() == null || request.getRequireRightOfAccess());
+        po.setRequireRecordRetention(request.getRequireRecordRetention() == null || request.getRequireRecordRetention());
+        po.setMinShelfLifePercent(request.getMinShelfLifePercent());
+        po.setFlowDownNotes(request.getFlowDownNotes());
+        po.setExportLicenceId(request.getExportLicenceId());
+        po.setEndUserName(request.getEndUserName());
+        po.setEndUserCountry(request.getEndUserCountry() != null && !request.getEndUserCountry().isBlank()
+                ? request.getEndUserCountry().trim().toUpperCase() : null);
+        po.setEndUseStatement(request.getEndUseStatement());
+        po.setExportControlSummary(exportSummary);
 
         // Replace line items wholesale — orphanRemoval on PurchaseOrder.items deletes the old rows
         po.getItems().clear();
         BigDecimal totalAmount = BigDecimal.ZERO;
+        int totalQty = 0;
         if (request.getItems() != null) {
             for (POLineItemDTO dto : request.getItems()) {
                 POLineItem item = poMapper.toLineItemEntity(dto, po);
@@ -356,9 +390,11 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 item.setTotalPrice(lineTotal);
                 po.getItems().add(item);
                 totalAmount = totalAmount.add(lineTotal);
+                totalQty += item.getQuantity() != null ? item.getQuantity() : 0;
             }
         }
         po.setTotalAmount(totalAmount);
+        reserveLicenceIfPresent(po, totalQty, totalAmount, supplier);
 
         return poMapper.toDTO(poRepository.save(po));
     }
@@ -377,7 +413,27 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             throw new IllegalArgumentException(
                     "This PO has approval history and can't be deleted outright — it's preserved for audit. Leave it in Draft or edit it instead.");
         }
+        if (po.getExportLicenceId() != null) {
+            exportLicenceService.releaseQuotaForPo(
+                    po.getExportLicenceId(), po.getLicenceQtyReserved(), po.getLicenceValueReserved());
+        }
         poRepository.delete(po);
+    }
+
+    @Transactional
+    @Override
+    public PurchaseOrderResponse closePurchaseOrder(Long id, String actor, String remarks) {
+        PurchaseOrder po = poRepository.lockById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("PO not found with id " + id));
+        if (po.getStatus() != POStatus.RECEIVED && po.getStatus() != POStatus.PARTIALLY_RECEIVED) {
+            throw new IllegalStateException("Only a RECEIVED or PARTIALLY_RECEIVED PO can be formally closed (current: "
+                    + po.getStatus() + ").");
+        }
+        po.setStatus(POStatus.CLOSED);
+        po.setClosedBy(actor);
+        po.setClosedAt(LocalDateTime.now());
+        po.setClosureRemarks(remarks != null && !remarks.isBlank() ? remarks.trim() : null);
+        return poMapper.toDTO(poRepository.save(po));
     }
 
     @Override
@@ -430,31 +486,63 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return poMapper.toDTO(poRepository.save(po));
     }
 
-    // AS9100 §8.4 part-level AVL: each line's part must list this supplier (when the part has an AVL).
-    private void assertLinesOnAvl(PurchaseOrderRequest request, Supplier supplier) {
-        if (request.getItems() == null) return;
+    // Checks BUY/MAKE_OR_BUY, part-level AVL, and Step 5B ITAR/EAR cross-border licence rule in one pass per SKU.
+    private String validatePoLinesAndExportControl(PurchaseOrderRequest request, Supplier supplier) {
+        if (request.getMinShelfLifePercent() != null
+                && (request.getMinShelfLifePercent() < 0 || request.getMinShelfLifePercent() > 100)) {
+            throw new IllegalArgumentException("Minimum remaining shelf life % must be between 0 and 100.");
+        }
+        if (request.getItems() == null) return null;
         java.util.Set<String> checked = new java.util.HashSet<>();
+        java.util.List<String> controlledNotes = new java.util.ArrayList<>();
         for (com.aerospace.procurement_service.dto.POLineItemDTO line : request.getItems()) {
             String sku = line.getSkuCode();
             if (sku == null || sku.isBlank() || !checked.add(sku.trim().toUpperCase())) continue;
             java.util.Map<String, Object> part = inventoryClient.getPartBySku(sku.trim());
+            inventoryClient.assertPurchasable(part, sku.trim());
             Object pid = part.get("id");
             if (pid instanceof Number n) {
                 inventoryClient.assertSupplierOnAvl(n.longValue(), supplier.getId(),
                         supplier.getName() + " (" + supplier.getVendorCode() + ")", sku.trim());
             }
+            boolean isControlled = Boolean.TRUE.equals(part.get("exportControlled"));
+            String regime = part.get("exportControlRegime") != null ? part.get("exportControlRegime").toString() : "NONE";
+            String code = part.get("eccnOrUsmlCode") != null ? part.get("eccnOrUsmlCode").toString() : null;
+            if (isControlled || "ITAR".equalsIgnoreCase(regime) || "EAR".equalsIgnoreCase(regime)) {
+                controlledNotes.add(regime + ": " + sku.trim() + (code != null && !code.isBlank() ? " [" + code + "]" : ""));
+            }
         }
+        if (controlledNotes.isEmpty()) return null;
+
+        String summary = String.join("; ", controlledNotes);
+        String orgCountry = orgProfileRepository.findAll().stream().findFirst()
+                .map(com.aerospace.procurement_service.entity.OrganizationProfile::getCountry).orElse(null);
+        String suppCountry = supplier.getCountry();
+        boolean crossBorder = orgCountry != null && !orgCountry.isBlank()
+                && suppCountry != null && !suppCountry.isBlank()
+                && !orgCountry.trim().equalsIgnoreCase(suppCountry.trim());
+        if (crossBorder && request.getExportLicenceId() == null) {
+            throw new IllegalStateException("Export Control Block: Cross-border PO to " + supplier.getName()
+                    + " (" + suppCountry + ") contains controlled items (" + summary
+                    + ") — attach an active Export Licence / TAA.");
+        }
+        return summary;
     }
 
-    // Procurement-type gate: every PO line SKU must be a BUY or MAKE_OR_BUY part.
-    private void assertLinesPurchasable(PurchaseOrderRequest request) {
-        if (request.getItems() == null) return;
-        java.util.Set<String> checked = new java.util.HashSet<>();
-        for (com.aerospace.procurement_service.dto.POLineItemDTO line : request.getItems()) {
-            String sku = line.getSkuCode();
-            if (sku == null || sku.isBlank() || !checked.add(sku.trim().toUpperCase())) continue;
-            inventoryClient.assertPurchasable(inventoryClient.getPartBySku(sku.trim()), sku.trim());
+    private void reserveLicenceIfPresent(PurchaseOrder po, int totalQty, BigDecimal totalAmount, Supplier supplier) {
+        if (po.getExportLicenceId() == null) {
+            po.setExportLicenceNumber(null);
+            po.setLicenceQtyReserved(0);
+            po.setLicenceValueReserved(BigDecimal.ZERO);
+            return;
         }
+        String destCountry = po.getEndUserCountry() != null && !po.getEndUserCountry().isBlank()
+                ? po.getEndUserCountry() : supplier.getCountry();
+        com.aerospace.procurement_service.entity.ExportLicence lic = exportLicenceService.reserveQuotaForPo(
+                po.getExportLicenceId(), totalQty, totalAmount, destCountry);
+        po.setExportLicenceNumber(lic.getLicenceNumber());
+        po.setLicenceQtyReserved(totalQty);
+        po.setLicenceValueReserved(totalAmount);
     }
 
     @Transactional
@@ -567,7 +655,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             return; // not traceable to a PO (e.g. manual stock add) — nothing to update
         }
 
-        PurchaseOrder po = poRepository.findByPoNumber(event.getPoNumber()).orElse(null);
+        PurchaseOrder po = poRepository.lockByPoNumber(event.getPoNumber()).orElse(null);
         if (po == null) {
             log.warn("QA outcome for PO {} — no matching purchase order found", event.getPoNumber());
             return;
@@ -626,7 +714,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional
     public void applyMaterialReceipt(com.aerospace.procurement_service.event.MaterialReceivedEvent event) {
-        PurchaseOrder po = poRepository.findByPoNumber(event.getPoNumber()).orElse(null);
+        PurchaseOrder po = poRepository.lockByPoNumber(event.getPoNumber()).orElse(null);
         if (po == null) {
             log.warn("Material receipt for PO {} — no matching purchase order found", event.getPoNumber());
             return;
@@ -759,6 +847,46 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 .collect(Collectors.toList());
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<java.util.Map<String, Object>> getMrpSupply() {
+        List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        for (PurchaseOrder po : poRepository.findAll()) {
+            if (po.getStatus() == null || CLOSED_PO_STATUSES.contains(po.getStatus().name()) || po.getItems() == null) continue;
+            for (POLineItem line : po.getItems()) {
+                int ordered = line.getQuantity() != null ? line.getQuantity() : 0;
+                int received = line.getReceivedQuantity() != null ? line.getReceivedQuantity() : 0;
+                int openQty = Math.max(0, ordered - received);
+                if (openQty <= 0) continue;
+                java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+                item.put("poNumber", po.getPoNumber());
+                item.put("status", po.getStatus().name());
+                item.put("skuCode", line.getSkuCode());
+                item.put("openQuantity", openQty);
+                item.put("expectedDate", po.getDeliveryDate() != null ? po.getDeliveryDate().toLocalDate() : null);
+                out.add(item);
+            }
+        }
+        // Open purchase requisitions are firm supply too (e.g. converted MRP planned orders):
+        // without them every MRP re-run re-plans the same shortage and raises a duplicate PR.
+        // PO_RAISED requisitions are excluded — their quantity is already on the PO line above.
+        for (com.aerospace.procurement_service.entity.PurchaseRequisition pr : purchaseRequisitionRepository.findAll()) {
+            if (pr.getStatus() == null
+                    || pr.getStatus() == com.aerospace.procurement_service.entity.PRStatus.PO_RAISED
+                    || pr.getStatus() == com.aerospace.procurement_service.entity.PRStatus.CANCELLED) continue;
+            int qty = pr.getQuantityNeeded() != null ? pr.getQuantityNeeded() : 0;
+            if (qty <= 0 || pr.getSkuCode() == null) continue;
+            java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("prNumber", pr.getPrNumber());
+            item.put("status", pr.getStatus().name());
+            item.put("skuCode", pr.getSkuCode());
+            item.put("openQuantity", qty);
+            item.put("expectedDate", pr.getRequiredByDate() != null ? pr.getRequiredByDate().toLocalDate() : null);
+            out.add(item);
+        }
+        return out;
+    }
+
     /**
      * Enforces AS9100 / ISO 9001 Approved Supplier List (ASL) compliance before creating,
      * updating, or submitting a Purchase Order. Blocks uncertified, deactivated, or
@@ -797,6 +925,19 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                     && supplier.getIso9001ExpiryDate().isBefore(today))) {
             throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
                     + " ISO 9001 certification is expired.");
+        }
+        if ("EXPIRED".equalsIgnoreCase(supplier.getNadcapStatus())
+                || (supplier.getNadcapExpiryDate() != null
+                    && supplier.getNadcapExpiryDate().isBefore(today))) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " NADCAP accreditation is expired"
+                    + (supplier.getNadcapExpiryDate() != null ? " (expired " + supplier.getNadcapExpiryDate() + ")" : "")
+                    + ".");
+        }
+        if (supplier.isItarRegistered() && supplier.getItarRegistrationExpiry() != null
+                && supplier.getItarRegistrationExpiry().isBefore(today)) {
+            throw new IllegalStateException("ASL Block: Supplier " + supplier.getName()
+                    + " DDTC ITAR registration expired on " + supplier.getItarRegistrationExpiry() + ".");
         }
     }
 }

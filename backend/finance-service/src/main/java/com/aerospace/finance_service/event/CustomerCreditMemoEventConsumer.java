@@ -1,6 +1,7 @@
 package com.aerospace.finance_service.event;
 
 import com.aerospace.finance_service.entity.PostingTriggerType;
+import com.aerospace.finance_service.service.OrderToCashService;
 import com.aerospace.finance_service.service.PostingEngine;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
 public class CustomerCreditMemoEventConsumer {
 
     private final PostingEngine postingEngine;
+    private final OrderToCashService orderToCashService;
 
     @KafkaListener(topics = "customer-credit-memo-created", groupId = "finance-service")
     public void onCreditMemo(CustomerCreditMemoEvent event) {
@@ -32,6 +34,13 @@ public class CustomerCreditMemoEventConsumer {
         } catch (Exception ex) {
             log.error("Failed to post credit memo {} (RMA {}): {}", event.getCreditMemoNumber(),
                     event.getRmaNumber(), ex.getMessage(), ex);
+        }
+        try {
+            orderToCashService.recordCreditMemoFromEvent(
+                    event.getCreditMemoNumber(), event.getRmaNumber(), event.getOrderNumber(),
+                    event.getCustomerId(), event.getAmount(), event.getCurrency());
+        } catch (Exception ex) {
+            log.warn("Could not record AR credit memo document {}: {}", event.getCreditMemoNumber(), ex.getMessage());
         }
     }
 }

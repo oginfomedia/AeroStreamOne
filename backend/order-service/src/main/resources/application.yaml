@@ -71,6 +71,8 @@ workorder:
 services:
   inventory:
     base-url: http://${INVENTORY_HOST:localhost}:8081/api/v1
+  production-resource:
+    base-url: http://${PRODUCTION_RESOURCE_HOST:localhost}:8090/api/v1
 
 logging:
   level:

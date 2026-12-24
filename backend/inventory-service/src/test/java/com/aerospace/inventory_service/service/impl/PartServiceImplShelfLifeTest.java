@@ -38,6 +38,10 @@ class PartServiceImplShelfLifeTest {
     private final LocationService locationService = mock(LocationService.class);
     private final MaterialIssueRecordRepository materialIssueRecordRepository = mock(MaterialIssueRecordRepository.class);
     private final RuleEngine ruleEngine = mock(RuleEngine.class);
+    private final StockSerialRepository serialRepository = mock(StockSerialRepository.class);
+    private final LlpUsageLogRepository llpUsageLogRepository = mock(LlpUsageLogRepository.class);
+    private final com.aerospace.inventory_service.service.OutTimeService outTimeService =
+            mock(com.aerospace.inventory_service.service.OutTimeService.class);
 
     private PartServiceImpl partService;
     private Part adhesivePart;
@@ -47,7 +51,7 @@ class PartServiceImplShelfLifeTest {
         partService = new PartServiceImpl(
                 partRepository, balanceRepository, transactionService, mapper, uomRepository,
                 inventoryProducer, documentSequenceService, ncrRepository, locationService,
-                materialIssueRecordRepository, ruleEngine);
+                materialIssueRecordRepository, ruleEngine, serialRepository, llpUsageLogRepository, outTimeService);
 
         adhesivePart = Part.builder()
                 .id(1L)

@@ -31,6 +31,14 @@ public class AuthController {
         return ResponseEntity.ok(operatorSignOffService.cosign(request, authentication.getName()));
     }
 
+    // Step 3B: Required Inspection Item (RII) — independent second stamp for critical operations.
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/rii-cosign")
+    public ResponseEntity<OperatorCosignResponse> riiCosign(@Valid @RequestBody RiiCosignRequest request,
+                                                            Authentication authentication) {
+        return ResponseEntity.ok(operatorSignOffService.riiCosign(request, authentication.getName()));
+    }
+
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterRequest request) {
         UserResponse response = authService.register(request);

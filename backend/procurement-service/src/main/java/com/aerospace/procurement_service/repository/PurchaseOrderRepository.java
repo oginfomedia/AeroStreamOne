@@ -29,4 +29,12 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
    @Lock(LockModeType.PESSIMISTIC_WRITE)
    @Query("select po from PurchaseOrder po where po.id = :id")
    Optional<PurchaseOrder> lockById(@Param("id") Long id);
+
+   // Row-locked read for the Kafka handlers that mutate PO lines (QA outcome, material
+   // receipt). For a non-QC item both events arrive within milliseconds on different
+   // consumer threads; without the lock each saves its stale copy of the whole PO and the
+   // last commit wipes the other's change (e.g. acceptedQuantity reset to 0 → invoice VARIANCE).
+   @Lock(LockModeType.PESSIMISTIC_WRITE)
+   @Query("select po from PurchaseOrder po where po.poNumber = :poNumber")
+   Optional<PurchaseOrder> lockByPoNumber(@Param("poNumber") String poNumber);
 }

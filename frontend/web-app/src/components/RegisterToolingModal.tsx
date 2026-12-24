@@ -18,12 +18,17 @@ export const RegisterToolingModal: React.FC<Props> = ({ isOpen, onClose, onSucce
   const [name, setName] = useState('');
   const [toolingType, setToolingType] = useState('CUTTING_TOOL');
   const [location, setLocation] = useState('');
+  const [maxShotLimit, setMaxShotLimit] = useState('');
+  const [maxRegrindLimit, setMaxRegrindLimit] = useState('');
+  const [purchaseCost, setPurchaseCost] = useState('');
+  const [amortizationUnits, setAmortizationUnits] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
   const reset = () => {
     setName(''); setToolingType('CUTTING_TOOL'); setLocation('');
+    setMaxShotLimit(''); setMaxRegrindLimit(''); setPurchaseCost(''); setAmortizationUnits('');
   };
 
   const submit = async () => {
@@ -32,7 +37,13 @@ export const RegisterToolingModal: React.FC<Props> = ({ isOpen, onClose, onSucce
     try {
       await toast.promise(
         productionResourceApi.post<ApiResponse<Tooling>>('/resources/tooling', {
-          name, toolingType, location,
+          name,
+          toolingType,
+          location,
+          maxShotLimit: maxShotLimit !== '' ? Number(maxShotLimit) : null,
+          maxRegrindLimit: maxRegrindLimit !== '' ? Number(maxRegrindLimit) : null,
+          purchaseCost: purchaseCost !== '' ? Number(purchaseCost) : null,
+          amortizationUnits: amortizationUnits !== '' ? Number(amortizationUnits) : null,
         }),
         { loading: 'Registering tool...', success: 'Tool registered', error: (err) => err.response?.data?.message || 'Failed to register' }
       );
@@ -63,6 +74,32 @@ export const RegisterToolingModal: React.FC<Props> = ({ isOpen, onClose, onSucce
           <div>
             <label className="text-xs font-black text-slate-500 uppercase block mb-1">Location</label>
             <input value={location} onChange={e => setLocation(e.target.value)} placeholder="Shop Floor A"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-black text-slate-500 uppercase block mb-1">Max Shot Limit</label>
+            <input type="number" min={1} value={maxShotLimit} onChange={e => setMaxShotLimit(e.target.value)} placeholder="e.g. 500"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          </div>
+          <div>
+            <label className="text-xs font-black text-slate-500 uppercase block mb-1">Max Regrinds</label>
+            <input type="number" min={0} value={maxRegrindLimit} onChange={e => setMaxRegrindLimit(e.target.value)} placeholder="e.g. 3"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-black text-slate-500 uppercase block mb-1">Purchase Cost ($)</label>
+            <input type="number" min={0} step="0.01" value={purchaseCost} onChange={e => setPurchaseCost(e.target.value)} placeholder="e.g. 2500.00"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
+          </div>
+          <div>
+            <label className="text-xs font-black text-slate-500 uppercase block mb-1">Amortisation Units</label>
+            <input type="number" min={1} value={amortizationUnits} onChange={e => setAmortizationUnits(e.target.value)} placeholder="Defaults to shot limit"
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm" />
           </div>
         </div>

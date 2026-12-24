@@ -263,6 +263,10 @@ public class EmployeeServiceImpl implements EmployeeService {
                         .level(c.getLevel())
                         .expiryDate(c.getExpiryDate())
                         .status(effectiveStatus(c).name())
+                        .certificateNumber(c.getCertificateNumber())
+                        .certificationRequired(c.getSkill().isCertificationRequired())
+                        .nadcapAccredited(c.getSkill().isNadcapAccredited())
+                        .nadcapProcessCode(c.getSkill().getNadcapProcessCode())
                         .build())
                 .collect(Collectors.toList());
     }

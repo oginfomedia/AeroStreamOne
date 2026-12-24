@@ -97,6 +97,19 @@ public class SkillUpgradeServiceImpl implements SkillUpgradeService {
         certDto.setRemarks("Approved via skill upgrade request #" + requestId
                 + (request.getReason() != null && !request.getReason().isBlank() ? " — " + request.getReason() : ""));
         certDto.setStatus("ACTIVE");
+        // A level upgrade keeps the employee's existing qualification certificate — carry its number,
+        // validity and experience forward. Without this, every cert-required / NADCAP skill failed on
+        // approve with "requires a certificate number", and there was no field to enter one.
+        certificationRepository.findByEmployeeIdOrderByCreatedAtDesc(employeeId).stream()
+                .filter(c -> c.getSkill().getId().equals(request.getSkill().getId()))
+                .findFirst()
+                .ifPresent(prev -> {
+                    certDto.setCertificateNumber(prev.getCertificateNumber());
+                    certDto.setIssuedDate(prev.getIssuedDate());
+                    certDto.setExpiryDate(prev.getExpiryDate());
+                    certDto.setExperienceHours(prev.getExperienceHours());
+                    certDto.setNextEvaluationDate(prev.getNextEvaluationDate());
+                });
         employeeServiceImpl.recordSkillCertificationInternal(employeeId, certDto);
 
         log.info("Skill upgrade approved — requestId: {}, employeeCode: {}, skill: {}, newLevel: {}",

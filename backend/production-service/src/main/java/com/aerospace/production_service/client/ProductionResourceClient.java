@@ -4,7 +4,10 @@ import com.aerospace.production_service.client.dto.EmployeeInfo;
 import com.aerospace.production_service.client.dto.ExternalApiResponse;
 import com.aerospace.production_service.client.dto.MachineInfo;
 import com.aerospace.production_service.client.dto.ReservationConflictInfo;
+import com.aerospace.production_service.client.dto.SkillInfo;
 import com.aerospace.production_service.client.dto.ToolingInfo;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,6 +23,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestTemplate;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 // The first-ever synchronous cross-service call in production-service — every other
@@ -36,6 +41,7 @@ public class ProductionResourceClient {
 
     private final RestTemplate restTemplate;
     private final HttpServletRequest request;
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Value("${services.production-resource.base-url}")
     private String baseUrl;
@@ -49,7 +55,18 @@ public class ProductionResourceClient {
     }
 
     private MachineInfo getMachineFallback(Long id, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
+    }
+
+    @Retry(name = "productionResourceService")
+    @CircuitBreaker(name = "productionResourceService", fallbackMethod = "getSkillFallback")
+    public SkillInfo getSkill(Long id) {
+        return exchange(baseUrl + "/resources/skills/" + id, HttpMethod.GET, null,
+                new ParameterizedTypeReference<ExternalApiResponse<SkillInfo>>() {}).getData();
+    }
+
+    private SkillInfo getSkillFallback(Long id, Throwable ex) {
+        throw propagateOrUnavailable(ex);
     }
 
     @Retry(name = "productionResourceService")
@@ -60,7 +77,7 @@ public class ProductionResourceClient {
     }
 
     private EmployeeInfo getEmployeeFallback(Long id, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     @Retry(name = "productionResourceService")
@@ -71,7 +88,7 @@ public class ProductionResourceClient {
     }
 
     private ToolingInfo getToolingFallback(Long id, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     // Null return = no conflict. "at" is computed server-side by
@@ -89,7 +106,7 @@ public class ProductionResourceClient {
 
     private ReservationConflictInfo getMachineReservationConflictFallback(
             Long machineId, Long excludeProductionOrderId, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     @Retry(name = "productionResourceService")
@@ -103,7 +120,21 @@ public class ProductionResourceClient {
 
     private ReservationConflictInfo getEmployeeReservationConflictFallback(
             Long employeeId, Long excludeProductionOrderId, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
+    }
+
+    @Retry(name = "productionResourceService")
+    @CircuitBreaker(name = "productionResourceService", fallbackMethod = "getToolingReservationConflictFallback")
+    public ReservationConflictInfo getToolingReservationConflict(Long toolingId, Long excludeProductionOrderId) {
+        String url = baseUrl + "/resources/tooling-reservations/active-conflict?toolingId=" + toolingId
+                + "&excludeProductionOrderId=" + excludeProductionOrderId;
+        return exchange(url, HttpMethod.GET, null,
+                new ParameterizedTypeReference<ExternalApiResponse<ReservationConflictInfo>>() {}).getData();
+    }
+
+    private ReservationConflictInfo getToolingReservationConflictFallback(
+            Long toolingId, Long excludeProductionOrderId, Throwable ex) {
+        throw propagateOrUnavailable(ex);
     }
 
     // Blocking on purpose — if this fails, the stage must not start. POST with a real
@@ -118,7 +149,7 @@ public class ProductionResourceClient {
     }
 
     private void occupyMachineFallback(Long machineId, Long stageLogId, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     // Same non-idempotency reasoning as occupyMachine — EmployeeServiceImpl.occupyEmployee
@@ -131,7 +162,7 @@ public class ProductionResourceClient {
     }
 
     private void occupyEmployeeFallback(Long employeeId, Long stageLogId, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     // Same non-idempotency reasoning as occupyMachine — ToolingServiceImpl.occupyTooling
@@ -144,7 +175,7 @@ public class ProductionResourceClient {
     }
 
     private void occupyToolingFallback(Long toolingId, Long stageLogId, Throwable ex) {
-        throw new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+        throw propagateOrUnavailable(ex);
     }
 
     // Best-effort on purpose — a network blip here shouldn't block an operator from
@@ -172,11 +203,71 @@ public class ProductionResourceClient {
     }
 
     public void releaseTooling(Long toolingId) {
+        releaseTooling(toolingId, null);
+    }
+
+    public void releaseTooling(Long toolingId, Integer shotsUsed) {
+        String url = baseUrl + "/resources/tooling/" + toolingId + "/release"
+                + (shotsUsed != null && shotsUsed > 0 ? "?shotsUsed=" + shotsUsed : "");
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                exchange(url, HttpMethod.POST, null,
+                        new ParameterizedTypeReference<ExternalApiResponse<ToolingInfo>>() {});
+                return;
+            } catch (Exception ex) {
+                log.warn("[PRODUCTION_RESOURCE] Attempt {}/3 failed to release tooling {}: {}",
+                        attempt, toolingId, ex.getMessage());
+                if (attempt < 3) {
+                    try {
+                        Thread.sleep(150L * attempt);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 6B: Finite-capacity scheduling calls to production-resource-service
+    public List<MachineInfo> getAllMachines() {
+        ExternalApiResponse<List<MachineInfo>> res = exchange(
+                baseUrl + "/resources/machines", HttpMethod.GET, null,
+                new ParameterizedTypeReference<ExternalApiResponse<List<MachineInfo>>>() {});
+        return res != null && res.getData() != null ? res.getData() : List.of();
+    }
+
+    public List<Map<String, Object>> getActiveMachineReservations() {
+        ExternalApiResponse<List<Map<String, Object>>> res = exchange(
+                baseUrl + "/resources/machine-reservations?status=ACTIVE", HttpMethod.GET, null,
+                new ParameterizedTypeReference<ExternalApiResponse<List<Map<String, Object>>>>() {});
+        return res != null && res.getData() != null ? res.getData() : List.of();
+    }
+
+    public Long createMachineReservation(Long machineId, LocalDateTime from, LocalDateTime to,
+                                         Long productionOrderId, String createdBy) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("machineId", machineId);
+        body.put("reservedFrom", from);
+        body.put("reservedTo", to);
+        body.put("productionOrderId", productionOrderId);
+        body.put("createdBy", createdBy);
+        ExternalApiResponse<Map<String, Object>> res = exchange(
+                baseUrl + "/resources/machine-reservations", HttpMethod.POST, body,
+                new ParameterizedTypeReference<ExternalApiResponse<Map<String, Object>>>() {});
+        if (res != null && res.getData() != null && res.getData().get("id") instanceof Number n) {
+            return n.longValue();
+        }
+        return null;
+    }
+
+    public void cancelMachineReservation(Long reservationId) {
+        if (reservationId == null) return;
         try {
-            exchange(baseUrl + "/resources/tooling/" + toolingId + "/release", HttpMethod.POST, null,
-                    new ParameterizedTypeReference<ExternalApiResponse<ToolingInfo>>() {});
+            exchange(baseUrl + "/resources/machine-reservations/" + reservationId, HttpMethod.DELETE, null,
+                    new ParameterizedTypeReference<ExternalApiResponse<Void>>() {});
         } catch (Exception ex) {
-            log.warn("[PRODUCTION_RESOURCE] Failed to release tooling {}: {}", toolingId, ex.getMessage());
+            log.warn("[PRODUCTION_RESOURCE] Failed to cancel reservation {}: {}", reservationId, ex.getMessage());
         }
     }
 
@@ -193,7 +284,44 @@ public class ProductionResourceClient {
         try {
             return restTemplate.exchange(url, method, new HttpEntity<>(body, headers), type).getBody();
         } catch (HttpStatusCodeException ex) {
-            throw new IllegalStateException(ex.getResponseBodyAsString());
+            String msg = extractErrorMessage(ex);
+            if (ex.getStatusCode().value() == 400) {
+                throw new IllegalArgumentException(msg);
+            }
+            throw new IllegalStateException(msg);
         }
+    }
+
+    private RuntimeException propagateOrUnavailable(Throwable ex) {
+        if (ex instanceof IllegalArgumentException iae) {
+            return iae;
+        }
+        if (ex instanceof IllegalStateException ise) {
+            return ise;
+        }
+        return new IllegalStateException("production-resource-service is currently unavailable: " + ex.getMessage());
+    }
+
+    private String extractErrorMessage(HttpStatusCodeException ex) {
+        String raw = ex.getResponseBodyAsString();
+        if (raw == null || raw.isBlank()) {
+            return ex.getStatusText();
+        }
+        try {
+            JsonNode root = OBJECT_MAPPER.readTree(raw);
+            String message = root.hasNonNull("message") ? root.get("message").asText() : null;
+            String data = root.hasNonNull("data") && root.get("data").isTextual() ? root.get("data").asText() : null;
+            if (data != null && !data.isBlank() && (message == null || "ERROR".equalsIgnoreCase(message) || "CONFLICT".equalsIgnoreCase(message) || "BAD_REQUEST".equalsIgnoreCase(message))) {
+                return data;
+            }
+            if (message != null && !message.isBlank() && !"ERROR".equalsIgnoreCase(message)) {
+                return message;
+            }
+            if (data != null && !data.isBlank()) {
+                return data;
+            }
+        } catch (Exception ignored) {
+        }
+        return raw;
     }
 }

@@ -9,6 +9,7 @@ import { apiErrorMessage } from '../utils/apiError';
 import { useAuth } from '../context/AuthContext';
 import { CAN_VIEW_SUPPLIERS, hasAnyRole } from '../utils/permissions';
 import { numVal, parseNum } from '../utils/numberInput';
+import { parseSerialInput } from '../utils/serialInput';
 
 interface Props {
   isOpen: boolean;
@@ -37,6 +38,13 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     serialRequired: false,
     expiryTracking: false,
     qcRequired: true,
+    lifeLimited: false,
+    lifeLimitHours: '' as number | '',
+    lifeLimitCycles: '' as number | '',
+    lifeLimitDays: '' as number | '',
+    outTimeTracked: false,
+    maxOutTimeMinutes: '' as number | '',
+    storageTempRange: '',
     shelfLifeDays: 0,
     preferredSupplierId: '' as number | '',
     unitPrice: '' as number | '',
@@ -49,6 +57,10 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     effectivityFromDate: '',
     effectivitySerialFrom: '',
     effectivitySerialTo: '',
+    exportControlled: false,
+    exportControlRegime: 'NONE' as 'NONE' | 'EAR' | 'ITAR',
+    eccnOrUsmlCode: '',
+    minimumClearanceLevel: 'STANDARD' as 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED',
   });
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -74,6 +86,8 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     quantity: 0,
     location: '',
     expiryDate: '',
+    heatLotNumber: '',
+    serialText: '',
   });
 
   if (!isOpen) return null;
@@ -85,12 +99,15 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       name: '', serialNumber: '', partType: '', procurementType: 'BUY', criticality: 'MEDIUM', reorderLevel: '',
       minStock: 0, maxStock: 0, safetyStock: 0, leadTimeDays: 0,
       batchRequired: true, serialRequired: false, expiryTracking: false, qcRequired: true,
+      lifeLimited: false, lifeLimitHours: '', lifeLimitCycles: '', lifeLimitDays: '',
+      outTimeTracked: false, maxOutTimeMinutes: '', storageTempRange: '',
       shelfLifeDays: 0, preferredSupplierId: '',
       unitPrice: '', taxRatePercent: '', hsnCode: '', description: '',
       revision: 'A', drawingNumber: '', specification: '',
       effectivityFromDate: '', effectivitySerialFrom: '', effectivitySerialTo: '',
+      exportControlled: false, exportControlRegime: 'NONE', eccnOrUsmlCode: '', minimumClearanceLevel: 'STANDARD',
     });
-    setStockData({ quantity: 0, location: '', expiryDate: '' });
+    setStockData({ quantity: 0, location: '', expiryDate: '', heatLotNumber: '', serialText: '' });
   };
 
   const handleClose = () => {
@@ -108,6 +125,15 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     }
     if (masterData.expiryTracking && !masterData.shelfLifeDays) {
       toast.error('ITM-BR-003: Shelf life (days) is required when expiry tracking is enabled.');
+      return;
+    }
+    if (masterData.lifeLimited
+        && !Number(masterData.lifeLimitHours) && !Number(masterData.lifeLimitCycles) && !Number(masterData.lifeLimitDays)) {
+      toast.error('ITM-BR-007: Life-Limited Parts require at least one limit (Hours, Cycles, or Days > 0).');
+      return;
+    }
+    if (masterData.outTimeTracked && !Number(masterData.maxOutTimeMinutes)) {
+      toast.error('ITM-BR-008: Max Out-Time (minutes) > 0 is required when Out-Time Tracking is on.');
       return;
     }
     const reorder = Number(masterData.reorderLevel || 0);
@@ -131,6 +157,13 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       safetyStock: masterData.safetyStock || undefined,
       leadTimeDays: masterData.leadTimeDays || undefined,
       shelfLifeDays: masterData.shelfLifeDays || undefined,
+      lifeLimited: masterData.lifeLimited,
+      lifeLimitHours: masterData.lifeLimitHours || undefined,
+      lifeLimitCycles: masterData.lifeLimitCycles || undefined,
+      lifeLimitDays: masterData.lifeLimitDays || undefined,
+      outTimeTracked: masterData.outTimeTracked,
+      maxOutTimeMinutes: masterData.maxOutTimeMinutes || undefined,
+      storageTempRange: masterData.storageTempRange.trim() || undefined,
       preferredSupplierId: masterData.preferredSupplierId || undefined,
       unitPrice: masterData.unitPrice || undefined,
       taxRatePercent: masterData.taxRatePercent || undefined,
@@ -142,6 +175,10 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
       effectivityFromDate: masterData.effectivityFromDate || undefined,
       effectivitySerialFrom: masterData.effectivitySerialFrom || undefined,
       effectivitySerialTo: masterData.effectivitySerialTo || undefined,
+      exportControlled: masterData.exportControlled,
+      exportControlRegime: masterData.exportControlRegime,
+      eccnOrUsmlCode: masterData.eccnOrUsmlCode.trim() || undefined,
+      minimumClearanceLevel: masterData.minimumClearanceLevel,
     };
 
     try {
@@ -182,6 +219,17 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
     // Converts "2024-12-31" (HTML date input) → "2024-12-31T00:00:00" (Java LocalDateTime)
     if (stockData.expiryDate) {
       params.append('expiryDate', `${stockData.expiryDate}T00:00:00`);
+    }
+    if (stockData.heatLotNumber.trim()) {
+      params.append('heatLotNumber', stockData.heatLotNumber.trim());
+    }
+    if (createdPart.serialRequired) {
+      const serials = parseSerialInput(stockData.serialText);
+      if (serials.length > 0 && serials.length !== stockData.quantity) {
+        toast.error(`Enter exactly ${stockData.quantity} serial number(s), or leave blank to auto-generate.`);
+        return;
+      }
+      serials.forEach(sn => params.append('serialNumbers', sn));
     }
 
     try {
@@ -401,12 +449,12 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-xl border border-slate-100">
               <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
                 <input type="checkbox" checked={masterData.batchRequired}
-                  onChange={e => setMasterData({ ...masterData, batchRequired: e.target.checked, serialRequired: e.target.checked ? false : masterData.serialRequired })} />
+                  onChange={e => setMasterData({ ...masterData, batchRequired: e.target.checked, serialRequired: e.target.checked ? false : masterData.serialRequired, lifeLimited: e.target.checked ? false : masterData.lifeLimited })} />
                 Batch Required
               </label>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
                 <input type="checkbox" checked={masterData.serialRequired}
-                  onChange={e => setMasterData({ ...masterData, serialRequired: e.target.checked, batchRequired: e.target.checked ? false : masterData.batchRequired })} />
+                  onChange={e => setMasterData({ ...masterData, serialRequired: e.target.checked, batchRequired: e.target.checked ? false : masterData.batchRequired, lifeLimited: e.target.checked ? masterData.lifeLimited : false })} />
                 Serial Required
               </label>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
@@ -428,11 +476,126 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                     onChange={e => setMasterData({ ...masterData, shelfLifeDays: Number(e.target.value) || 0 })} />
                 </div>
               )}
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer col-span-2 md:col-span-4 pt-1 border-t border-slate-200">
+                <input type="checkbox" checked={masterData.lifeLimited}
+                  onChange={e => setMasterData({
+                    ...masterData,
+                    lifeLimited: e.target.checked,
+                    serialRequired: e.target.checked ? true : masterData.serialRequired,
+                    batchRequired: e.target.checked ? false : masterData.batchRequired,
+                  })} />
+                Life-Limited Part (LLP — auto-enables Serial Tracking)
+              </label>
+              {masterData.lifeLimited && (
+                <div className="col-span-2 md:col-span-4 grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Hours</label>
+                    <input type="number" min={0} step="0.5" placeholder="e.g. 5000" value={masterData.lifeLimitHours}
+                      onChange={e => setMasterData({ ...masterData, lifeLimitHours: e.target.value ? Number(e.target.value) : '' })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Cycles</label>
+                    <input type="number" min={0} placeholder="e.g. 2500" value={masterData.lifeLimitCycles}
+                      onChange={e => setMasterData({ ...masterData, lifeLimitCycles: e.target.value ? Number(e.target.value) : '' })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Limit Days</label>
+                    <input type="number" min={0} placeholder="e.g. 1825" value={masterData.lifeLimitDays}
+                      onChange={e => setMasterData({ ...masterData, lifeLimitDays: e.target.value ? Number(e.target.value) : '' })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                </div>
+              )}
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer col-span-2 md:col-span-4 pt-1 border-t border-slate-200">
+                <input type="checkbox" checked={masterData.outTimeTracked}
+                  onChange={e => setMasterData({ ...masterData, outTimeTracked: e.target.checked })} />
+                Out-Time Tracked (Prepreg / Adhesive / Sealant Freezer Clock)
+              </label>
+              {masterData.outTimeTracked && (
+                <div className="col-span-2 md:col-span-4 grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Max Out-Time (Minutes) *</label>
+                    <input type="number" min={1} required placeholder="e.g. 4320 (72h)" value={masterData.maxOutTimeMinutes}
+                      onChange={e => setMasterData({ ...masterData, maxOutTimeMinutes: e.target.value ? Number(e.target.value) : '' })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Storage Temp Range</label>
+                    <input type="text" placeholder="e.g. -18°C to -10°C Freezer" value={masterData.storageTempRange}
+                      onChange={e => setMasterData({ ...masterData, storageTempRange: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                  </div>
+                </div>
+              )}
               {!masterData.qcRequired && (
                 <p className="col-span-2 md:col-span-4 text-[10px] text-emerald-600 font-medium">
                   QC not required — received stock will post directly to Available (skips PENDING_QA).
                 </p>
               )}
+            </div>
+
+            {/* Step 5A: Export Control & Trade Compliance (ITAR / EAR) */}
+            <div className="p-4 bg-red-50/40 rounded-xl border border-red-100 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-red-900 uppercase tracking-wider">
+                  Export Control Classification (ITAR / EAR)
+                </span>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={masterData.exportControlled}
+                    onChange={e => {
+                      const checked = e.target.checked;
+                      setMasterData({
+                        ...masterData,
+                        exportControlled: checked,
+                        exportControlRegime: !checked ? 'NONE' : (masterData.exportControlRegime === 'NONE' ? 'EAR' : masterData.exportControlRegime),
+                        minimumClearanceLevel: !checked ? 'STANDARD' : (masterData.minimumClearanceLevel === 'STANDARD' ? 'EXPORT_CONTROLLED' : masterData.minimumClearanceLevel),
+                      });
+                    }} />
+                  Export Controlled Technical Data
+                </label>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Regime</label>
+                  <select value={masterData.exportControlRegime}
+                    onChange={e => {
+                      const regime = e.target.value as 'NONE' | 'EAR' | 'ITAR';
+                      setMasterData({
+                        ...masterData,
+                        exportControlRegime: regime,
+                        exportControlled: regime !== 'NONE',
+                        minimumClearanceLevel: regime === 'ITAR'
+                          ? 'ITAR_RESTRICTED'
+                          : regime === 'EAR'
+                            ? 'EXPORT_CONTROLLED'
+                            : 'STANDARD',
+                      });
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+                    <option value="NONE">NONE (Unrestricted)</option>
+                    <option value="EAR">EAR (Dual-Use)</option>
+                    <option value="ITAR">ITAR (Defense / USML)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">ECCN / USML Category</label>
+                  <input type="text" placeholder="e.g. USML Cat VIII(h) / 9A991" value={masterData.eccnOrUsmlCode}
+                    onChange={e => setMasterData({ ...masterData, eccnOrUsmlCode: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-500 uppercase mb-1 block">Min User Clearance</label>
+                  <select value={masterData.minimumClearanceLevel}
+                    onChange={e => setMasterData({ ...masterData, minimumClearanceLevel: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+                    <option value="STANDARD">STANDARD</option>
+                    <option value="EXPORT_CONTROLLED">EXPORT_CONTROLLED</option>
+                    <option value="ITAR_RESTRICTED">ITAR_RESTRICTED</option>
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
             <div className="flex gap-4 p-6 pt-4 border-t border-slate-100 shrink-0">
@@ -491,6 +654,26 @@ export const AddPartModal = ({ isOpen, onClose, onSuccess }: Props) => {
                   Used by Expiry Scheduler to auto-reject expired batches nightly.
                 </p>
               </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase mb-1.5 block">Heat / Lot Number (optional)</label>
+                <input type="text" placeholder="e.g. HEAT-6061-88A" value={stockData.heatLotNumber}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all font-mono"
+                  onChange={e => setStockData({ ...stockData, heatLotNumber: e.target.value })} />
+              </div>
+              {createdPart?.serialRequired && (
+                <div className="md:col-span-2">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-slate-500 uppercase">Serial Numbers (comma or newline separated)</label>
+                    <span className="text-[10px] font-bold text-slate-400">
+                      {parseSerialInput(stockData.serialText).length} / {stockData.quantity || 0} entered (blank = auto-generate)
+                    </span>
+                  </div>
+                  <textarea rows={2} placeholder="e.g. SN-001, SN-002 (leave blank to auto-generate)"
+                    value={stockData.serialText}
+                    onChange={e => setStockData({ ...stockData, serialText: e.target.value })}
+                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all font-mono text-xs" />
+                </div>
+              )}
             </div>
           </div>
 

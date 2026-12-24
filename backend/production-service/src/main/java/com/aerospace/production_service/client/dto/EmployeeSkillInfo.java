@@ -13,4 +13,8 @@ public class EmployeeSkillInfo {
     private Integer level;
     private String expiryDate;
     private String status;
+    private String certificateNumber;
+    private boolean certificationRequired;
+    private boolean nadcapAccredited;
+    private String nadcapProcessCode;
 }

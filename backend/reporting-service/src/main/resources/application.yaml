@@ -77,6 +77,16 @@ eureka:
 services:
   sales:
     base-url: http://${SALES_HOST:localhost}:8091/api/v1
+  production:
+    base-url: http://${PRODUCTION_HOST:localhost}:8085/api/v1
+  production-resource:
+    base-url: http://${PRODUCTION_RESOURCE_HOST:localhost}:8090/api/v1
+  procurement:
+    base-url: http://${PROCUREMENT_HOST:localhost}:8086/api
+  inventory:
+    base-url: http://${INVENTORY_HOST:localhost}:8081/api/v1
+  finance:
+    base-url: http://${FINANCE_HOST:localhost}:8092/api/v1
 
 # Retry + circuit breaker around SalesResourceClient.getSummary — a GET, safe to
 # retry. See the @Retry/@CircuitBreaker annotations there.

@@ -1,5 +1,6 @@
 package com.aerospace.procurement_service.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -18,5 +19,6 @@ public class VendorInvoiceRequest {
     private String remarks;
 
     @NotEmpty(message = "Vendor invoice must have at least one item")
+    @Valid
     private List<VendorInvoiceLineItemDTO> items;
 }

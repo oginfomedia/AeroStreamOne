@@ -78,12 +78,14 @@ const SalesOrdersPage = () => {
   };
 
   useEffect(() => { fetchOrders(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Customers & parts only feed the New Order form; warehouse users can't create orders (and can't read customers).
   useEffect(() => {
+    if (!canManage) return;
     salesApi.get<ApiResponse<Customer[]>>('/sales/customers')
       .then(res => setCustomers(res.data.data)).catch(() => {});
     inventoryApi.get<ApiResponse<Part[]>>('/inventory')
       .then(res => setParts(res.data.data)).catch(() => {});
-  }, []);
+  }, [canManage]);
 
   const updateLine = (idx: number, patch: Partial<LineItemForm>) => {
     setForm(prev => ({ ...prev, lines: prev.lines.map((l, i) => i === idx ? { ...l, ...patch } : l) }));

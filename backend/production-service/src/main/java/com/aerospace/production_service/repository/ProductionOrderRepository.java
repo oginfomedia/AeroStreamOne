@@ -33,6 +33,10 @@ public interface ProductionOrderRepository extends JpaRepository<ProductionOrder
 
     List<ProductionOrder> findByAssignedTeam(String assignedTeam);
 
+    List<ProductionOrder> findByContractNumberIgnoreCase(String contractNumber);
+
+    List<ProductionOrder> findByProgramCodeIgnoreCase(String programCode);
+
     List<ProductionOrder> findByProductNameContainingIgnoreCase(String productName);
 
     Page<ProductionOrder> findByStatus(ProductionOrderStatus status, Pageable pageable);

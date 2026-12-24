@@ -272,3 +272,119 @@ export interface FinanceReportSummary {
   totalExpensePosted: number;
   grossMarginApprox: number;
 }
+
+// ── Order-to-Cash (Step 6D): Customer Invoices, Cash Receipts, Credit Memos & Open-Item Clearing ──
+
+export interface CustomerInvoiceLine {
+  id: number;
+  description: string;
+  partNumber?: string | null;
+  quantity: number;
+  unitPrice: number;
+  taxPercent: number;
+  lineTotal: number;
+}
+
+export interface CustomerInvoice {
+  id: number;
+  invoiceNumber: string;
+  customerId: number;
+  customerName?: string | null;
+  salesOrderNumber?: string | null;
+  dispatchNumber?: string | null;
+  contractNumber?: string | null;
+  invoiceDate: string;
+  dueDate: string;
+  currency: string;
+  subtotalAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  openBalance: number;
+  status: 'POSTED' | 'PARTIAL' | 'PAID' | 'CANCELLED' | string;
+  journalEntryRef?: string | null;
+  remarks?: string | null;
+  createdBy: string;
+  createdAt: string;
+  lines: CustomerInvoiceLine[];
+}
+
+export interface CashReceipt {
+  id: number;
+  receiptNumber: string;
+  customerId: number;
+  customerName?: string | null;
+  invoiceNumber?: string | null;
+  receiptDate: string;
+  amount: number;
+  unallocatedAmount: number;
+  currency: string;
+  paymentMethod: PaymentMethod;
+  referenceNo?: string | null;
+  status: 'POSTED' | 'CANCELLED' | string;
+  journalEntryRef?: string | null;
+  remarks?: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface CustomerCreditMemo {
+  id: number;
+  creditMemoNumber: string;
+  customerId: number;
+  customerName?: string | null;
+  invoiceNumber?: string | null;
+  rmaNumber?: string | null;
+  orderNumber?: string | null;
+  memoDate: string;
+  amount: number;
+  remainingAmount: number;
+  currency: string;
+  reason?: string | null;
+  status: 'POSTED' | 'APPLIED' | 'CANCELLED' | string;
+  journalEntryRef?: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface OpenDocumentItem {
+  documentRef: string;
+  documentType: string;
+  counterpartyRef: string;
+  counterpartyName?: string | null;
+  documentDate: string;
+  dueDate?: string | null;
+  currency: string;
+  originalAmount: number;
+  clearedAmount: number;
+  openAmount: number;
+  status: 'OPEN' | 'PARTIAL' | 'CLEARED' | string;
+}
+
+export interface OpenClearingRecord {
+  id: number;
+  clearingNumber: string;
+  ledgerType: 'AR' | 'AP' | string;
+  counterpartyRef: string;
+  counterpartyName?: string | null;
+  invoiceRef: string;
+  settlementRef: string;
+  settlementType: string;
+  clearedAmount: number;
+  currency: string;
+  clearedDate: string;
+  remarks?: string | null;
+  clearedBy: string;
+}
+
+export interface OpenItemClearingSummary {
+  totalArOpenInvoices: number;
+  totalArUnappliedCredits: number;
+  totalApOpenPayables: number;
+  totalApUnappliedPayments: number;
+  arOpenInvoices: OpenDocumentItem[];
+  arAvailableSettlements: OpenDocumentItem[];
+  apOpenInvoices: OpenDocumentItem[];
+  apAvailableSettlements: OpenDocumentItem[];
+  clearingHistory: OpenClearingRecord[];
+}

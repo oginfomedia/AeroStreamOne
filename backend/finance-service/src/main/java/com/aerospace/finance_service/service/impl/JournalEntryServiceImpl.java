@@ -1,6 +1,8 @@
 package com.aerospace.finance_service.service.impl;
 
+import com.aerospace.common.approval.ApprovalActionStatus;
 import com.aerospace.common.approval.ApprovalEngine;
+import com.aerospace.common.approval.ApprovalHistoryRepository;
 import com.aerospace.common.approval.ApprovalOutcome;
 import com.aerospace.common.numbering.DocumentSequenceService;
 import com.aerospace.finance_service.dto.JournalEntryCreateDTO;
@@ -44,6 +46,18 @@ public class JournalEntryServiceImpl implements JournalEntryService {
     private final DocumentSequenceService documentSequenceService;
     private final AccountingPeriodService accountingPeriodService;
     private final ApprovalEngine approvalEngine;
+    private final ApprovalHistoryRepository approvalHistoryRepository;
+
+    private static final Set<String> SYSTEM_O2C_SOURCES = Set.of("CUSTOMER_INVOICE", "CASH_RECEIPT", "CREDIT_MEMO");
+
+    // Journals owned by a document that has its own Cancel action. Reversing only the journal left the
+    // document saying "paid / posted" while the ledger said the opposite, so these are undone by
+    // cancelling the document (which reverses its journal through reverse() itself).
+    private static final java.util.Map<String, String> CANCEL_VIA_DOCUMENT = java.util.Map.of(
+            "CUSTOMER_INVOICE", "Customer Invoices",
+            "CASH_RECEIPT", "Cash Receipts & Memos",
+            "CREDIT_MEMO", "Cash Receipts & Memos",
+            "SUPPLIER_PAYMENT", "Supplier Payments");
 
     // journals at/above this amount require approval before posting; below it,
     // submit auto-posts immediately — mirrors ApprovalMatrix's own "no matching
@@ -176,6 +190,12 @@ public class JournalEntryServiceImpl implements JournalEntryService {
             throw new IllegalStateException("Journal " + entry.getJournalNumber() +
                     " is pending approval and cannot be edited. Reject it first.");
         }
+        if (entry.getStatus() == JournalStatus.REJECTED && entry.getSourceDocType() != null
+                && SYSTEM_O2C_SOURCES.contains(entry.getSourceDocType())) {
+            // Withdrawn because its invoice / receipt / credit memo was cancelled: keep it as the audit record.
+            throw new IllegalStateException("Journal " + entry.getJournalNumber() + " was withdrawn with its "
+                    + entry.getSourceDocType() + " " + entry.getSourceDocRef() + " and cannot be edited.");
+        }
         assertPostableAccounts(dto.getLines());
         entry.getLines().clear();
         entry.setNarration(dto.getNarration());
@@ -290,6 +310,40 @@ public class JournalEntryServiceImpl implements JournalEntryService {
         original.setReversedByJournalId(saved.getId());
         journalEntryRepository.save(original);
         return toDTO(saved);
+    }
+
+    @Override
+    @Transactional
+    public JournalEntryDTO reverseManually(Long id, String currentUser, String reason) {
+        JournalEntry original = getEntityOrThrow(id);
+        String page = original.getSourceDocType() != null ? CANCEL_VIA_DOCUMENT.get(original.getSourceDocType()) : null;
+        if (page != null) {
+            throw new IllegalStateException("Journal " + original.getJournalNumber() + " belongs to "
+                    + original.getSourceDocType() + " " + original.getSourceDocRef()
+                    + ". To undo it, cancel " + original.getSourceDocRef() + " on the " + page
+                    + " page — that reverses the journal and the document together.");
+        }
+        return reverse(id, currentUser, reason);
+    }
+
+    @Override
+    @Transactional
+    public JournalEntryDTO withdraw(Long id, String currentUser, String reason) {
+        JournalEntry entry = getLockedEntityOrThrow(id);
+        if (entry.getStatus() != JournalStatus.PENDING_APPROVAL && entry.getStatus() != JournalStatus.DRAFT) {
+            throw new IllegalStateException("Only DRAFT or PENDING_APPROVAL journals can be withdrawn; "
+                    + entry.getJournalNumber() + " is " + entry.getStatus());
+        }
+        String remark = "Withdrawn by " + currentUser + ": " + reason;
+        approvalHistoryRepository.findByModuleCodeAndDocumentIdOrderByApprovalLevelAsc(MODULE_CODE, entry.getId()).stream()
+                .filter(h -> h.getStatus() == ApprovalActionStatus.PENDING || h.getStatus() == ApprovalActionStatus.WAITING)
+                .forEach(h -> {
+                    h.setStatus(ApprovalActionStatus.REJECTED);
+                    h.setRemarks(remark);
+                    approvalHistoryRepository.save(h);
+                });
+        entry.setStatus(JournalStatus.REJECTED);
+        return toDTO(journalEntryRepository.save(entry));
     }
 
     private JournalEntry getEntityOrThrow(Long id) {

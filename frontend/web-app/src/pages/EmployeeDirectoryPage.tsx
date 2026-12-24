@@ -6,6 +6,7 @@ import { ApiResponse } from '../types/inventory';
 import {
   Employee, Skill, EmployeeSkillCertification, EmployeeSkillCertificationRequest,
   Shift, EmployeeLeave, EmployeeLeaveRequest, SkillUpgradeRequest, SkillUpgradeRequestCreate,
+  MechanicLicence,
 } from '../types/productionResource';
 import { RegisterEmployeeModal } from '../components/RegisterEmployeeModal';
 import { useAuth } from '../context/AuthContext';
@@ -55,6 +56,9 @@ const EmployeeDirectoryPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [allSkills, setAllSkills] = useState<Skill[]>([]);
   const [newSkillName, setNewSkillName] = useState('');
+  const [newSkillCertReq, setNewSkillCertReq] = useState(false);
+  const [newSkillNadcap, setNewSkillNadcap] = useState(false);
+  const [newSkillNadcapCode, setNewSkillNadcapCode] = useState('');
   const [addingSkill, setAddingSkill] = useState(false);
   const [certForm, setCertForm] = useState<EmployeeSkillCertificationRequest>(emptyCertForm);
   const [recordingCert, setRecordingCert] = useState(false);
@@ -75,6 +79,13 @@ const EmployeeDirectoryPage = () => {
   const [requestingUpgrade, setRequestingUpgrade] = useState(false);
   const [upgradeHistory, setUpgradeHistory] = useState<SkillUpgradeRequest[]>([]);
   const [decidingUpgradeId, setDecidingUpgradeId] = useState<number | null>(null);
+
+  const [licences, setLicences] = useState<MechanicLicence[]>([]);
+  const [licForm, setLicForm] = useState({
+    licenceNumber: '', authority: 'EASA_PART66', licenceCategory: 'B1.1',
+    typeRatings: '', issueDate: '', expiryDate: '',
+  });
+  const [savingLicence, setSavingLicence] = useState(false);
 
   const [form, setForm] = useState({
     name: '', designation: '', department: '', status: 'ACTIVE', shiftId: 0,
@@ -130,6 +141,31 @@ const EmployeeDirectoryPage = () => {
       .then(res => setLeaveHistory(res.data.data)).catch(() => setLeaveHistory([]));
     productionResourceApi.get<ApiResponse<SkillUpgradeRequest[]>>(`/resources/employees/${e.id}/skill-upgrade-requests`)
       .then(res => setUpgradeHistory(res.data.data)).catch(() => setUpgradeHistory([]));
+    productionResourceApi.get<ApiResponse<MechanicLicence[]>>('/resources/licences', { params: { employeeId: e.id } })
+      .then(res => setLicences(res.data.data)).catch(() => setLicences([]));
+  };
+
+  const handleRegisterLicence = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!selected) return;
+    setSavingLicence(true);
+    try {
+      await toast.promise(
+        productionResourceApi.post('/resources/licences', {
+          employeeId: selected.id,
+          licenceNumber: licForm.licenceNumber,
+          authority: licForm.authority,
+          licenceCategory: licForm.licenceCategory,
+          typeRatings: licForm.typeRatings || undefined,
+          issueDate: licForm.issueDate,
+          expiryDate: licForm.expiryDate,
+        }),
+        { loading: 'Registering mechanic licence...', success: 'Part 66 / A&P licence registered', error: (err) => err.response?.data?.message || 'Failed to register licence' }
+      );
+      setLicForm({ licenceNumber: '', authority: 'EASA_PART66', licenceCategory: 'B1.1', typeRatings: '', issueDate: '', expiryDate: '' });
+      const res = await productionResourceApi.get<ApiResponse<MechanicLicence[]>>('/resources/licences', { params: { employeeId: selected.id } });
+      setLicences(res.data.data);
+    } catch {} finally { setSavingLicence(false); }
   };
 
   const addShift = async () => {
@@ -251,11 +287,19 @@ const EmployeeDirectoryPage = () => {
     if (!newSkillName.trim()) return;
     setAddingSkill(true);
     try {
-      const res = await productionResourceApi.post<ApiResponse<Skill>>('/resources/skills', { name: newSkillName });
+      const res = await productionResourceApi.post<ApiResponse<Skill>>('/resources/skills', {
+        name: newSkillName,
+        certificationRequired: newSkillCertReq || newSkillNadcap,
+        nadcapAccredited: newSkillNadcap,
+        nadcapProcessCode: newSkillNadcap ? (newSkillNadcapCode.trim() || null) : null,
+      });
       const created = res.data.data;
       setAllSkills(prev => [...prev, created]);
       setCertForm(prev => ({ ...prev, skillId: created.id }));
       setNewSkillName('');
+      setNewSkillCertReq(false);
+      setNewSkillNadcap(false);
+      setNewSkillNadcapCode('');
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'Failed to add skill.');
     } finally {
@@ -375,7 +419,8 @@ const EmployeeDirectoryPage = () => {
                     )}
                     {e.skills.map(s => (
                       <span key={s.skillId} className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${skillBadgeStyle(s.status)}`}>
-                        {s.skillName} · L{s.level}{s.status !== 'ACTIVE' ? ` (${s.status})` : ''}
+                        {s.nadcapAccredited ? `NADCAP${s.nadcapProcessCode ? ` ${s.nadcapProcessCode}` : ''} · ` : ''}
+                        {s.skillName} · L{s.level}{s.certificateNumber ? ` · #${s.certificateNumber}` : ''}{s.status !== 'ACTIVE' ? ` (${s.status})` : ''}
                       </span>
                     ))}
                   </div>
@@ -547,13 +592,33 @@ const EmployeeDirectoryPage = () => {
                     </div>
                   </div>
 
-                  <div className="flex gap-2">
-                    <input value={newSkillName} onChange={e => setNewSkillName(e.target.value)} placeholder="Add a new skill to the catalog..."
-                      className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
-                    <button type="button" onClick={addSkill} disabled={addingSkill || !newSkillName.trim()}
-                      className="px-3 py-2 bg-slate-900 text-white rounded-xl disabled:opacity-40">
-                      {addingSkill ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-                    </button>
+                  <div className="space-y-1.5">
+                    <div className="flex gap-2">
+                      <input value={newSkillName} onChange={e => setNewSkillName(e.target.value)} placeholder="Add a new skill to the catalog..."
+                        className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                      <button type="button" onClick={addSkill} disabled={addingSkill || !newSkillName.trim()}
+                        className="px-3 py-2 bg-slate-900 text-white rounded-xl disabled:opacity-40">
+                        {addingSkill ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 px-1 text-[10px] font-bold text-slate-600">
+                      <label className="flex items-center gap-1">
+                        <input type="checkbox" checked={newSkillCertReq || newSkillNadcap}
+                          disabled={newSkillNadcap}
+                          onChange={e => setNewSkillCertReq(e.target.checked)} />
+                        Cert # Required
+                      </label>
+                      <label className="flex items-center gap-1 text-violet-700">
+                        <input type="checkbox" checked={newSkillNadcap}
+                          onChange={e => setNewSkillNadcap(e.target.checked)} />
+                        NADCAP Special Process
+                      </label>
+                      {newSkillNadcap && (
+                        <input value={newSkillNadcapCode} onChange={e => setNewSkillNadcapCode(e.target.value)}
+                          placeholder="Checklist (e.g. AC7102)"
+                          className="w-36 px-2 py-1 bg-violet-50 border border-violet-200 rounded-lg text-[10px] font-mono" />
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
@@ -761,6 +826,87 @@ const EmployeeDirectoryPage = () => {
                     ) : l.decidedBy ? (
                       <div className="text-[10px] text-slate-400 font-bold mt-2">Decided by {l.decidedBy}</div>
                     ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selected && (
+            <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+              <div className="p-5 border-b border-slate-100 flex items-center gap-2">
+                <CheckCircle2 size={16} className="text-indigo-600" />
+                <h2 className="font-black text-slate-800 uppercase tracking-wider text-sm">Part 66 / A&P Mechanic Licences</h2>
+              </div>
+
+              <form onSubmit={handleRegisterLicence} className="p-5 space-y-2.5 border-b border-slate-100">
+                <div className="grid grid-cols-3 gap-2">
+                  <input required placeholder="Licence # (EASA-66-1001)" value={licForm.licenceNumber}
+                    onChange={e => setLicForm({ ...licForm, licenceNumber: e.target.value })}
+                    className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                  <select value={licForm.authority} onChange={e => setLicForm({ ...licForm, authority: e.target.value })}
+                    className="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                    <option value="EASA_PART66">EASA Part 66</option>
+                    <option value="FAA_AP">FAA A&P</option>
+                    <option value="DGCA_AME">DGCA AME</option>
+                  </select>
+                  <input required placeholder="Cat (B1.1 / A&P)" value={licForm.licenceCategory}
+                    onChange={e => setLicForm({ ...licForm, licenceCategory: e.target.value })}
+                    className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                </div>
+                <input placeholder="Type Ratings (e.g. B737-800, A320NEO)" value={licForm.typeRatings}
+                  onChange={e => setLicForm({ ...licForm, typeRatings: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input required type="date" value={licForm.issueDate}
+                    onChange={e => setLicForm({ ...licForm, issueDate: e.target.value })}
+                    className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                  <input required type="date" value={licForm.expiryDate}
+                    onChange={e => setLicForm({ ...licForm, expiryDate: e.target.value })}
+                    className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+                </div>
+                <button type="submit" disabled={savingLicence}
+                  className="w-full py-2.5 rounded-xl font-black text-white bg-indigo-600 hover:bg-indigo-700 text-xs disabled:opacity-60">
+                  {savingLicence ? 'Saving...' : 'Register Mechanic Licence'}
+                </button>
+              </form>
+
+              <div className="divide-y divide-slate-50 max-h-60 overflow-y-auto">
+                {licences.length === 0 ? (
+                  <div className="p-8 text-center text-slate-300 text-xs font-bold uppercase">No licences registered</div>
+                ) : licences.map(l => (
+                  <div key={l.id} className="p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-slate-900">{l.licenceNumber} · {l.authority} ({l.licenceCategory})</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          l.expired || l.status !== 'ACTIVE' ? 'bg-red-100 text-red-700' : 'bg-emerald-50 text-emerald-700'
+                        }`}>{l.status}</span>
+                        {!l.expired && l.status === 'ACTIVE' && (
+                          <button type="button" onClick={async () => {
+                            try {
+                              await productionResourceApi.patch(`/resources/licences/${l.id}/status`, null, { params: { status: 'SUSPENDED' } });
+                              toast.success(`${l.licenceNumber} suspended`);
+                              const res = await productionResourceApi.get<ApiResponse<MechanicLicence[]>>('/resources/licences', { params: { employeeId: selected.id } });
+                              setLicences(res.data.data);
+                            } catch {}
+                          }} className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black hover:bg-amber-200">Suspend</button>
+                        )}
+                        {!l.expired && l.status === 'SUSPENDED' && (
+                          <button type="button" onClick={async () => {
+                            try {
+                              await productionResourceApi.patch(`/resources/licences/${l.id}/status`, null, { params: { status: 'ACTIVE' } });
+                              toast.success(`${l.licenceNumber} reactivated`);
+                              const res = await productionResourceApi.get<ApiResponse<MechanicLicence[]>>('/resources/licences', { params: { employeeId: selected.id } });
+                              setLicences(res.data.data);
+                            } catch {}
+                          }} className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black hover:bg-emerald-200">Activate</button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Ratings: {l.typeRatings || 'None'} · Expires: {l.expiryDate}
+                    </div>
                   </div>
                 ))}
               </div>

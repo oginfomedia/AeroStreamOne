@@ -24,3 +24,5 @@ target/
 # build flag, no secrets — and is intentionally NOT covered by this pattern).
 .env
 .env.local
+
+docs/

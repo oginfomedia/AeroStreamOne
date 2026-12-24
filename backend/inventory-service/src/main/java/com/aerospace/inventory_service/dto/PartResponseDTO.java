@@ -52,6 +52,14 @@ public class PartResponseDTO {
     private Integer shelfLifeDays;
     private boolean qcRequired;
 
+    private boolean lifeLimited;
+    private BigDecimal lifeLimitHours;
+    private Integer lifeLimitCycles;
+    private Integer lifeLimitDays;
+    private boolean outTimeTracked;
+    private Integer maxOutTimeMinutes;
+    private String storageTempRange;
+
     // BUY | MAKE | MAKE_OR_BUY — only BUY / MAKE_OR_BUY may be purchased (PR / PO)
     private String procurementType;
 
@@ -61,6 +69,9 @@ public class PartResponseDTO {
 
     // Set only on GRN receipt responses (GRN-FR-001: system-generated, never user-typed)
     private String grnNumber;
+
+    // Set on serial-tracked GRN receipt responses
+    private List<String> createdSerialNumbers;
 
     // Set only on issue-to-production responses — lets the frontend immediately open
     // the printable Material Issue Receipt after a successful issue.
@@ -81,6 +92,12 @@ public class PartResponseDTO {
     private LocalDate effectivityFromDate;
     private String effectivitySerialFrom;
     private String effectivitySerialTo;
+
+    // Module 5 (Step 5A): Trade Compliance & Export Control Classification
+    private boolean exportControlled;
+    private String exportControlRegime;
+    private String eccnOrUsmlCode;
+    private String minimumClearanceLevel;
 
     private Long version;
     private LocalDateTime createdAt;

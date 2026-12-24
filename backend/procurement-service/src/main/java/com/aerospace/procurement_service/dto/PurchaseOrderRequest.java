@@ -31,6 +31,18 @@ public class PurchaseOrderRequest {
     private String exciseDuty;
     private String termsAndConditions;
 
+    // Step 5B: AS9100 §8.4 Quality & Export-Control Flow-Down Clauses
+    private Boolean requireCoc;
+    private Boolean requireCounterfeitPrevention;
+    private Boolean requireRightOfAccess;
+    private Boolean requireRecordRetention;
+    private Integer minShelfLifePercent;
+    private String flowDownNotes;
+    private Long exportLicenceId;
+    private String endUserName;
+    private String endUserCountry;
+    private String endUseStatement;
+
     @NotEmpty(message = "Purchase order must have at least one item")
     private List<POLineItemDTO> items;
 }

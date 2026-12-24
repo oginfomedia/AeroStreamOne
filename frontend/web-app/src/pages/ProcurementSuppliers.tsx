@@ -34,6 +34,12 @@ const emptyForm = {
   cageCode: '',
   iso9001Status: '',
   iso9001ExpiryDate: '',
+  nadcapStatus: '',
+  nadcapCertificateNumber: '',
+  nadcapScope: '',
+  nadcapExpiryDate: '',
+  itarRegistered: false,
+  itarRegistrationExpiry: '',
 };
 
 const ProcurementSuppliers = () => {
@@ -179,6 +185,12 @@ const ProcurementSuppliers = () => {
       cageCode: supplier.cageCode || '',
       iso9001Status: supplier.iso9001Status || '',
       iso9001ExpiryDate: supplier.iso9001ExpiryDate || '',
+      nadcapStatus: supplier.nadcapStatus || '',
+      nadcapCertificateNumber: supplier.nadcapCertificateNumber || '',
+      nadcapScope: supplier.nadcapScope || '',
+      nadcapExpiryDate: supplier.nadcapExpiryDate || '',
+      itarRegistered: !!supplier.itarRegistered,
+      itarRegistrationExpiry: supplier.itarRegistrationExpiry || '',
     });
     setShowModal(true);
   };
@@ -208,6 +220,12 @@ const ProcurementSuppliers = () => {
       cageCode: form.cageCode || undefined,
       iso9001Status: form.iso9001Status || undefined,
       iso9001ExpiryDate: form.iso9001ExpiryDate || undefined,
+      nadcapStatus: form.nadcapStatus || undefined,
+      nadcapCertificateNumber: form.nadcapCertificateNumber || undefined,
+      nadcapScope: form.nadcapScope || undefined,
+      nadcapExpiryDate: form.nadcapExpiryDate || undefined,
+      itarRegistered: form.itarRegistered,
+      itarRegistrationExpiry: form.itarRegistrationExpiry || undefined,
     };
 
     try {
@@ -447,6 +465,32 @@ const ProcurementSuppliers = () => {
                             : 'bg-slate-100 text-slate-600'
                         }`}>
                           ISO 9001: {supplier.iso9001Status === 'NOT_APPLICABLE' ? 'N/A' : supplier.iso9001Status}
+                        </span>
+                      )}
+                      {supplier.nadcapStatus && supplier.nadcapStatus !== 'NOT_APPLICABLE' && (() => {
+                        const daysLeft = supplier.nadcapExpiryDate
+                          ? Math.ceil((new Date(supplier.nadcapExpiryDate).getTime() - Date.now()) / 86400000)
+                          : null;
+                        const isExpired = supplier.nadcapStatus === 'EXPIRED' || (daysLeft !== null && daysLeft < 0);
+                        const expSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 30;
+                        return (
+                          <span className={`px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full ${
+                            isExpired ? 'bg-red-100 text-red-700' :
+                            expSoon ? 'bg-amber-100 text-amber-700' :
+                            supplier.nadcapStatus === 'CERTIFIED' ? 'bg-teal-100 text-teal-800' :
+                            'bg-slate-100 text-slate-600'
+                          }`} title={supplier.nadcapScope || undefined}>
+                            NADCAP: {isExpired ? 'EXPIRED' : expSoon ? `EXP ${daysLeft}D` : supplier.nadcapStatus}
+                          </span>
+                        );
+                      })()}
+                      {supplier.itarRegistered && (
+                        <span className={`px-2.5 py-1 text-[11px] font-black tracking-wider uppercase rounded-full ${
+                          supplier.itarRegistrationExpiry && new Date(supplier.itarRegistrationExpiry) < new Date()
+                            ? 'bg-red-100 text-red-700'
+                            : 'bg-purple-100 text-purple-800'
+                        }`}>
+                          DDTC ITAR{supplier.itarRegistrationExpiry && new Date(supplier.itarRegistrationExpiry) < new Date() ? ' EXPIRED' : ''}
                         </span>
                       )}
                       {!supplier.active && (
@@ -926,6 +970,55 @@ const ProcurementSuppliers = () => {
                   <input type="date" value={form.iso9001ExpiryDate} onChange={e => setForm({ ...form, iso9001ExpiryDate: e.target.value })}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all" />
                 </div>
+              </div>
+
+              {/* Step 5B: NADCAP & DDTC ITAR Registration */}
+              <div className="p-4 bg-teal-50/50 rounded-2xl border border-teal-100 space-y-3">
+                <p className="text-xs font-black text-teal-900 uppercase tracking-wider">NADCAP & Trade Registration (Step 5B)</p>
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">NADCAP Status</label>
+                    <select value={form.nadcapStatus} onChange={e => setForm({ ...form, nadcapStatus: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold">
+                      <option value="">— Not set —</option>
+                      <option value="CERTIFIED">CERTIFIED</option>
+                      <option value="PENDING">PENDING</option>
+                      <option value="EXPIRED">EXPIRED</option>
+                      <option value="NOT_APPLICABLE">N/A</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">NADCAP Cert #</label>
+                    <input type="text" value={form.nadcapCertificateNumber} placeholder="NAD-4421"
+                      onChange={e => setForm({ ...form, nadcapCertificateNumber: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">NADCAP Expiry</label>
+                    <input type="date" value={form.nadcapExpiryDate}
+                      onChange={e => setForm({ ...form, nadcapExpiryDate: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-3 items-end">
+                  <div className="col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">NADCAP Scope</label>
+                    <input type="text" value={form.nadcapScope} placeholder="e.g. NDT, Heat Treating, Chemical Processing"
+                      onChange={e => setForm({ ...form, nadcapScope: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">ITAR Reg. Expiry</label>
+                    <input type="date" value={form.itarRegistrationExpiry} disabled={!form.itarRegistered}
+                      onChange={e => setForm({ ...form, itarRegistrationExpiry: e.target.value })}
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs disabled:opacity-50" />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input type="checkbox" checked={form.itarRegistered}
+                    onChange={e => setForm({ ...form, itarRegistered: e.target.checked })} />
+                  DDTC ITAR Registered Supplier
+                </label>
               </div>
 
             </div>

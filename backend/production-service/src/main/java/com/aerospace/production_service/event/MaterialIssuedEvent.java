@@ -25,4 +25,6 @@ public class MaterialIssuedEvent {
     // inventory-service MaterialIssueRecord.issueNumber (e.g. ISS-2026-000001) — the
     // stores document this quantity was issued against. Null from older producers.
     private String issueNumber;
+    private String serialNumbersSummary;
+    private String heatLotSummary;
 }

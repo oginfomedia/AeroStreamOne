@@ -44,4 +44,27 @@ public class PurchaseOrderResponse {
 
     // PUR-BR-005: non-blocking warning surfaced on create when a likely-duplicate open PO exists
     private String duplicateWarning;
+
+    // Step 5B: AS9100 §8.4 Flow-Down Clauses, Export Licences & Close-Out
+    private boolean requireCoc;
+    private boolean requireCounterfeitPrevention;
+    private boolean requireRightOfAccess;
+    private boolean requireRecordRetention;
+    private Integer minShelfLifePercent;
+    private String flowDownNotes;
+    private Long exportLicenceId;
+    private String exportLicenceNumber;
+    private String endUserName;
+    private String endUserCountry;
+    private String endUseStatement;
+    private String exportControlSummary;
+    private String closedBy;
+    private LocalDateTime closedAt;
+    private String closureRemarks;
+
+    // Step 5C: Supplier PO Acknowledgement
+    private LocalDateTime acknowledgedAt;
+    private String acknowledgedBy;
+    private java.time.LocalDate promisedDeliveryDate;
+    private String acknowledgementNotes;
 }

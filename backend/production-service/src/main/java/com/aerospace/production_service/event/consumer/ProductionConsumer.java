@@ -66,6 +66,10 @@ public class ProductionConsumer {
                         material.setBatchNumber(event.getBatchNumber());
                         material.setMaterialIssueNumber(
                                 appendIssueNumber(material.getMaterialIssueNumber(), event.getIssueNumber()));
+                        material.setSerialNumbers(
+                                appendCommaList(material.getSerialNumbers(), event.getSerialNumbersSummary(), 2000));
+                        material.setHeatLotNumber(
+                                appendIssueNumber(material.getHeatLotNumber(), event.getHeatLotSummary()));
                         if (newTotalConsumed >= material.getQuantityRequired()) {
                             material.setStatus(ProductionMaterial.MaterialStatus.CONSUMED);
                         }
@@ -81,24 +85,37 @@ public class ProductionConsumer {
     // varchar(255): if another number would overflow it, keep what fits and log it —
     // inventory-service's issue records remain the full source of truth.
     static String appendIssueNumber(String existing, String incoming) {
+        return appendCommaList(existing, incoming, 255);
+    }
+
+    static String appendCommaList(String existing, String incoming, int maxLen) {
         if (incoming == null || incoming.isBlank()) {
             return existing;
         }
-        String next = incoming.trim();
-        if (existing == null || existing.isBlank()) {
-            return next;
-        }
-        for (String part : existing.split(",")) {
-            if (part.trim().equals(next)) {
-                return existing;
+        String result = existing != null && !existing.isBlank() ? existing.trim() : "";
+        for (String token : incoming.split(",")) {
+            String next = token.trim();
+            if (next.isEmpty()) continue;
+            if (result.isEmpty()) {
+                result = next;
+                continue;
             }
+            boolean exists = false;
+            for (String part : result.split(",")) {
+                if (part.trim().equals(next)) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) continue;
+            String combined = result + "," + next;
+            if (combined.length() > maxLen) {
+                log.warn("[CONSUMER] field length limit ({}) reached — skipping {}", maxLen, next);
+                return result;
+            }
+            result = combined;
         }
-        String combined = existing + "," + next;
-        if (combined.length() > 255) {
-            log.warn("[CONSUMER] materialIssueNumber full — not recording {} (already: {})", next, existing);
-            return existing;
-        }
-        return combined;
+        return result;
     }
 
     // Listens to inventory-service STOCK_LOW events.

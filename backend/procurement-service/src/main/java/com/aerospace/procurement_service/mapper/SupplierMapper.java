@@ -33,6 +33,12 @@ public class SupplierMapper {
                 .cageCode(dto.getCageCode())
                 .iso9001Status(dto.getIso9001Status())
                 .iso9001ExpiryDate(dto.getIso9001ExpiryDate())
+                .nadcapStatus(dto.getNadcapStatus())
+                .nadcapCertificateNumber(dto.getNadcapCertificateNumber())
+                .nadcapScope(dto.getNadcapScope())
+                .nadcapExpiryDate(dto.getNadcapExpiryDate())
+                .itarRegistered(Boolean.TRUE.equals(dto.getItarRegistered()))
+                .itarRegistrationExpiry(dto.getItarRegistrationExpiry())
                 .build();
     }
 
@@ -60,5 +66,13 @@ public class SupplierMapper {
         supplier.setCageCode(dto.getCageCode());
         supplier.setIso9001Status(dto.getIso9001Status());
         supplier.setIso9001ExpiryDate(dto.getIso9001ExpiryDate());
+        supplier.setNadcapStatus(dto.getNadcapStatus());
+        supplier.setNadcapCertificateNumber(dto.getNadcapCertificateNumber());
+        supplier.setNadcapScope(dto.getNadcapScope());
+        supplier.setNadcapExpiryDate(dto.getNadcapExpiryDate());
+        if (dto.getItarRegistered() != null) {
+            supplier.setItarRegistered(dto.getItarRegistered());
+        }
+        supplier.setItarRegistrationExpiry(dto.getItarRegistrationExpiry());
     }
 }

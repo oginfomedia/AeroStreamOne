@@ -44,11 +44,25 @@ public class JwtTokenService {
     // fullName (optional) lets other services record "who" by real name — e.g. qa-service
     // stamps it on inspection sign-offs — without calling auth-service.
     public String generateToken(String username, String email, Set<String> roles, Long supplierId, String fullName) {
+        return generateToken(username, email, roles, supplierId, fullName, null, "STANDARD", false);
+    }
+
+    // Full overload carrying Step 5A export-control clearance claims so downstream services
+    // can enforce ITAR / EAR gates directly from the verified JWT without calling auth-service.
+    public String generateToken(String username, String email, Set<String> roles, Long supplierId,
+                                String fullName, String citizenshipCountry, String securityClearance,
+                                Boolean itarAuthorized) {
         Map<String, Object> extraClaims = new HashMap<>();
         extraClaims.put("email", email);
         extraClaims.put("roles", roles);
         if (supplierId != null) extraClaims.put("supplierId", supplierId);
         if (fullName != null && !fullName.isBlank()) extraClaims.put("fullName", fullName);
+        if (citizenshipCountry != null && !citizenshipCountry.isBlank()) {
+            extraClaims.put("citizenshipCountry", citizenshipCountry.trim().toUpperCase());
+        }
+        extraClaims.put("securityClearance",
+                securityClearance != null && !securityClearance.isBlank() ? securityClearance : "STANDARD");
+        extraClaims.put("itarAuthorized", Boolean.TRUE.equals(itarAuthorized));
         return buildToken(extraClaims, username, jwtExpiration);
     }
 
@@ -72,6 +86,20 @@ public class JwtTokenService {
         return buildToken(claims, operatorUsername, ttlMs);
     }
 
+    public static final String RII_STAMP_PURPOSE = "RII_SECOND_STAMP";
+
+    public String generateRiiSignOffToken(String inspectorUsername, String fullName, String badgeNumber,
+                                          String requestedBy, Long orderId, Long stageLogId, long ttlMs) {
+        Map<String, Object> claims = new HashMap<>();
+        claims.put("purpose", RII_STAMP_PURPOSE);
+        claims.put("roles", java.util.List.of());
+        claims.put("requestedBy", requestedBy);
+        claims.put("orderId", orderId);
+        claims.put("stageLogId", stageLogId);
+        if (badgeNumber != null) claims.put("badgeNumber", badgeNumber);
+        if (fullName != null && !fullName.isBlank()) claims.put("fullName", fullName);
+        return buildToken(claims, inspectorUsername, ttlMs);
+    }
     private String buildToken(Map<String, Object> extraClaims, String username, long expiration) {
         return Jwts.builder()
                 .claims(extraClaims)

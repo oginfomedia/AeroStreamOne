@@ -3,8 +3,11 @@ package com.aerospace.production_service.controller;
 import com.aerospace.common.audit.Audited;
 import com.aerospace.production_service.common.ApiResponse;
 import com.aerospace.production_service.dto.*;
+import com.aerospace.production_service.dto.SchedulingDTOs.AutoScheduleRequestDTO;
+import com.aerospace.production_service.dto.SchedulingDTOs.GanttScheduleResponseDTO;
 import com.aerospace.production_service.entity.ProductionOrderStatus;
 import com.aerospace.production_service.service.ProductionOrderService;
+import com.aerospace.production_service.service.SchedulingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -23,10 +26,12 @@ import java.util.List;
 public class ProductionOrderController {
 
     private final ProductionOrderService productionOrderService;
+    private final SchedulingService schedulingService;
 
     // ── CRUD ──────────────────────────────────────────────────────────────────
 
     @Audited(action = "CREATE", entityType = "ProductionOrder")
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','PROCUREMENT_OFFICER','MANAGER','ADMIN')")
     @PostMapping
     public ResponseEntity<ApiResponse<ProductionOrderResponseDTO>> create(
             @Valid @RequestBody ProductionOrderRequestDTO dto) {
@@ -34,11 +39,13 @@ public class ProductionOrderController {
                 .body(ApiResponse.created(productionOrderService.createOrder(dto)));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<ApiResponse<List<ProductionOrderResponseDTO>>> getAll() {
         return ResponseEntity.ok(ApiResponse.success(productionOrderService.getAll()));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/paged")
     public ResponseEntity<ApiResponse<Page<ProductionOrderResponseDTO>>> getPaged(
             @RequestParam(defaultValue = "0") int page,
@@ -47,12 +54,14 @@ public class ProductionOrderController {
                 productionOrderService.getAllPaged(PageRequest.of(page, size))));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<ProductionOrderResponseDTO>> getById(
             @PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success(productionOrderService.getById(id)));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/po/{poNumber}")
     public ResponseEntity<ApiResponse<ProductionOrderResponseDTO>> getByPoNumber(
             @PathVariable String poNumber) {
@@ -204,10 +213,15 @@ public class ProductionOrderController {
             @PathVariable Long materialId,
             @RequestParam int consumed,
             @RequestParam(defaultValue = "0") int wasted,
-            @RequestParam(required = false) String remarks) {
+            @RequestParam(required = false) String remarks,
+            @RequestParam(required = false) String batchNumber,
+            @RequestParam(required = false) String materialIssueNumber,
+            @RequestParam(required = false) String serialNumbers,
+            @RequestParam(required = false) String heatLotNumber) {
         return ResponseEntity.ok(new ApiResponse<>("MATERIAL_CONSUMED",
                 productionOrderService.consumeMaterial(
-                        orderId, materialId, consumed, wasted, remarks)));
+                        orderId, materialId, consumed, wasted, remarks,
+                        batchNumber, materialIssueNumber, serialNumbers, heatLotNumber)));
     }
 
     @Audited(action = "RETURN_MATERIAL", entityType = "ProductionOrder")
@@ -234,6 +248,7 @@ public class ProductionOrderController {
 
     // ── ROUTING-DRIVEN PER-BOM-LINE STAGES ────────────────────────────────────
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/{orderId}/materials/{materialId}/stages")
     public ResponseEntity<ApiResponse<List<StageLogResponseDTO>>> getStagesForMaterial(
             @PathVariable Long orderId, @PathVariable Long materialId) {
@@ -260,6 +275,7 @@ public class ProductionOrderController {
     }
 
     @Audited(action = "COMPLETE_INSPECTION_STAGE", entityType = "ProductionOrder")
+    @PreAuthorize("hasAnyRole('QA_INSPECTOR','MANAGER','ADMIN')")
     @PostMapping("/{orderId}/materials/{materialId}/stages/{stageId}/complete-inspection")
     public ResponseEntity<ApiResponse<StageLogResponseDTO>> completeInspectionStage(
             @PathVariable Long orderId, @PathVariable Long materialId, @PathVariable Long stageId,
@@ -270,6 +286,7 @@ public class ProductionOrderController {
 
     // ── SHOP-FLOOR NCRs ────────────────────────────────────────────────────────
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/{orderId}/ncrs")
     public ResponseEntity<ApiResponse<List<ShopFloorNcrResponseDTO>>> getNcrsForOrder(
             @PathVariable Long orderId) {
@@ -277,6 +294,7 @@ public class ProductionOrderController {
                 productionOrderService.getNcrsForOrder(orderId)));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
     @GetMapping("/materials/{materialId}/ncrs")
     public ResponseEntity<ApiResponse<List<ShopFloorNcrResponseDTO>>> getNcrsForMaterial(
             @PathVariable Long materialId) {
@@ -328,6 +346,23 @@ public class ProductionOrderController {
         return ResponseEntity.ok(ApiResponse.success(productionOrderService.getGenealogyBySerial(serialNumber)));
     }
 
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','MANAGER','ADMIN')")
+    @PostMapping("/{orderId}/serial-units/{serialNumber}/link-children")
+    public ResponseEntity<ApiResponse<AsBuiltGenealogyDTO>> linkChildSerials(
+            @PathVariable Long orderId,
+            @PathVariable String serialNumber,
+            @RequestBody SerialGenealogyLinkRequestDTO dto) {
+        return ResponseEntity.ok(ApiResponse.success(
+                productionOrderService.linkChildSerials(orderId, serialNumber, dto)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','QA_INSPECTOR','MANAGER','ADMIN')")
+    @GetMapping("/serial/{serialNumber}/genealogy-tree")
+    public ResponseEntity<ApiResponse<GenealogyNodeDTO>> getGenealogyTree(@PathVariable String serialNumber) {
+        return ResponseEntity.ok(ApiResponse.success(
+                productionOrderService.getGenealogyTree(serialNumber)));
+    }
+
     // Called by sales-service's ATP feature (SalesResourceClient), forwarding the
     // logged-in sales user's own JWT — so this needs its own role override, since the
     // class default (PRODUCTION_ENGINEER, MANAGER, ADMIN) doesn't include sales roles.
@@ -335,5 +370,38 @@ public class ProductionOrderController {
     @GetMapping("/planned-quantity")
     public ResponseEntity<ApiResponse<Integer>> getPlannedQuantity(@RequestParam String productCode) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", productionOrderService.getPlannedQuantity(productCode)));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','PROCUREMENT_OFFICER','MANAGER','ADMIN')")
+    @GetMapping("/mrp-supply")
+    public ResponseEntity<ApiResponse<List<java.util.Map<String, Object>>>> getMrpSupply() {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", productionOrderService.getMrpSupply()));
+    }
+
+    // Step 6B: Finite-Capacity Auto-Scheduler & Work-Centre Gantt Chart
+    @Audited(action = "AUTO_SCHEDULE", entityType = "ProductionOrder")
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','PRODUCTION_SUPERVISOR','MANAGER','ADMIN')")
+    @PostMapping("/schedule/auto")
+    public ResponseEntity<ApiResponse<GanttScheduleResponseDTO>> autoSchedule(
+            @RequestBody(required = false) AutoScheduleRequestDTO request,
+            org.springframework.security.core.Authentication auth) {
+        return ResponseEntity.ok(new ApiResponse<>("SCHEDULED",
+                schedulingService.autoSchedule(request, auth.getName())));
+    }
+
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','PRODUCTION_SUPERVISOR','MANAGER','ADMIN')")
+    @GetMapping("/schedule/gantt")
+    public ResponseEntity<ApiResponse<GanttScheduleResponseDTO>> getGanttSchedule(
+            @RequestParam(required = false) java.time.LocalDate from,
+            @RequestParam(required = false) java.time.LocalDate to) {
+        return ResponseEntity.ok(new ApiResponse<>("SUCCESS", schedulingService.getGanttSchedule(from, to)));
+    }
+
+    @Audited(action = "CLEAR_SCHEDULE", entityType = "ProductionOrder")
+    @PreAuthorize("hasAnyRole('PRODUCTION_ENGINEER','PRODUCTION_SUPERVISOR','MANAGER','ADMIN')")
+    @PostMapping("/schedule/clear/{orderId}")
+    public ResponseEntity<ApiResponse<Void>> clearOrderSchedule(@PathVariable Long orderId) {
+        schedulingService.clearOrderSchedule(orderId);
+        return ResponseEntity.ok(new ApiResponse<>("CLEARED", null));
     }
 }

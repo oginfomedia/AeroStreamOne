@@ -44,4 +44,7 @@ public interface SalesOrderService {
     OrderTrackingDTO getTracking(Long orderId);
 
     SalesOrderResponseDTO releaseAllocation(Long orderId);
+
+    // Step 6A: Open sales-order demand feed for MRP explosion
+    List<java.util.Map<String, Object>> getMrpDemand(boolean includeDrafts);
 }

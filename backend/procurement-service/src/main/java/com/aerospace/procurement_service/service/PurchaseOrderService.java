@@ -49,8 +49,14 @@ public interface PurchaseOrderService {
     // this session, but couldn't retroactively repair records it had already corrupted).
     PurchaseOrderResponse resyncApprovalStatus(Long id);
 
+    // Step 5B: Formal PO close-out after receiving completes (or deliberate short-close)
+    PurchaseOrderResponse closePurchaseOrder(Long id, String actor, String remarks);
+
     void createFromAwardedQuotation(PurchaseRequisition pr, RequestForQuotation rfq, Quotation winner);
 
     // Supplier portal — a supplier's own POs, so they can see what happens after they win an RFQ
     List<PurchaseOrderResponse> getForSupplier(Long supplierId);
+
+    // Step 6A: Open PO line supply feed for MRP
+    List<java.util.Map<String, Object>> getMrpSupply();
 }

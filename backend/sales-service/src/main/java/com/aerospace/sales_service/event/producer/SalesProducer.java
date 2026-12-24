@@ -49,4 +49,9 @@ public class SalesProducer {
                 event.getCreditMemoNumber(), event.getAmount(), event.getCurrency());
         kafkaTemplate.send(KafkaTopics.CUSTOMER_CREDIT_MEMO, event.getCreditMemoNumber(), event);
     }
+
+    public void sendContractMilestoneBilled(com.aerospace.sales_service.event.ContractMilestoneBilledEvent event) {
+        log.info("[KAFKA] Publishing CONTRACT_MILESTONE_BILLED → invoiceRef={} contract={}", event.getInvoiceRef(), event.getContractNumber());
+        kafkaTemplate.send(KafkaTopics.CONTRACT_MILESTONE_BILLED, event.getInvoiceRef(), event);
+    }
 }

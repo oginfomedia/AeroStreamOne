@@ -66,6 +66,11 @@ public class GlobalExceptionHandler {
                 .body("You do not have permission to do this. Your role is not allowed to perform this action.");
     }
 
+    @ExceptionHandler(ExportControlAccessDeniedException.class)
+    public ResponseEntity<String> handleExportControlDenied(ExportControlAccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ex.getMessage());
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<ApiResponse<Object>> handleGeneric(RuntimeException ex) {
         log.error("Unhandled RuntimeException", ex);

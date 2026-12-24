@@ -24,6 +24,11 @@ export const mrbCanSecondSign = (proposerRoles: string[] | null | undefined, myR
   return (isQa(p) && isEng(me)) || (isEng(p) && isQa(me));
 };
 export const CAN_MANAGE_PROCUREMENT = ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN'];
+// Matches PurchaseOrderController GET /api/purchase-orders — STORE_KEEPER gets read-only
+// access (view POs, record gate receipt); all PO actions still need CAN_MANAGE_PROCUREMENT.
+export const CAN_VIEW_PURCHASE_ORDERS = ['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'MANAGER', 'ADMIN'];
+// Matches ExportLicenceController's class-level @PreAuthorize (GET list).
+export const CAN_VIEW_EXPORT_LICENCES = ['PROCUREMENT_OFFICER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN'];
 // Must match SupplierController GET /api/suppliers — anyone else gets a 403 ("Access denied" toast).
 export const CAN_VIEW_SUPPLIERS = ['PROCUREMENT_OFFICER', 'QA_INSPECTOR', 'STORE_KEEPER', 'MANAGER', 'ADMIN'];
 export const CAN_APPROVE_PROCUREMENT = ['MANAGER', 'ADMIN'];

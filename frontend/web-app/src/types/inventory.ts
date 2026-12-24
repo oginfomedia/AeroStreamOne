@@ -46,6 +46,12 @@ export interface Part {
   effectivitySerialFrom?: string | null;
   effectivitySerialTo?: string | null;
 
+  // Module 5 (Step 5A): Trade Compliance & Export Control Classification
+  exportControlled?: boolean;
+  exportControlRegime?: 'NONE' | 'EAR' | 'ITAR';
+  eccnOrUsmlCode?: string | null;
+  minimumClearanceLevel?: 'STANDARD' | 'EXPORT_CONTROLLED' | 'ITAR_RESTRICTED';
+
   // Planning levels (ITM-BR-006: minStock <= reorderLevel <= maxStock)
   minStock: number | null;
   maxStock: number | null;
@@ -61,6 +67,13 @@ export interface Part {
   expiryTracking: boolean;
   shelfLifeDays: number | null;
   qcRequired: boolean;
+  lifeLimited?: boolean;
+  lifeLimitHours?: number | null;
+  lifeLimitCycles?: number | null;
+  lifeLimitDays?: number | null;
+  outTimeTracked?: boolean;
+  maxOutTimeMinutes?: number | null;
+  storageTempRange?: string | null;
 
   // Soft reference to procurement-service's Supplier — used to auto-raise a DRAFT PO
   // when a Work Order needs more of this part than is currently APPROVED in stock.
@@ -93,6 +106,44 @@ export interface StockBalance {
   expiryDate: string | null;
   manufacturedAt?: string | null;
   poNumber: string | null;
+  outTimeState?: string | null;
+  totalOutMinutes?: number | null;
+  effectiveLimitMinutes?: number | null;
+  remainingOutMinutes?: number | null;
+  outTimeExpired?: boolean;
+}
+
+// ============================================================
+// Matches: StockSerialDTO.java (inventory-service, Module 2 Step 2A)
+// ============================================================
+export interface StockSerial {
+  id: number;
+  partId: number;
+  serialNumber: string;
+  batchNumber: string;
+  heatLotNumber: string | null;
+  status: 'PENDING_QA' | 'APPROVED' | 'RESERVED' | 'ISSUED' | 'REJECTED' | 'SCRAPPED';
+  location: string | null;
+  poNumber: string | null;
+  grnNumber: string | null;
+  sourceProductionOrderRef: string | null;
+  manufacturedAt: string | null;
+  expiryDate: string | null;
+  issueRecordId: number | null;
+  issuedToOrderRef: string | null;
+  issuedAt: string | null;
+  createdAt: string;
+  tsnHours?: number | null;
+  csnCycles?: number | null;
+  tsoHours?: number | null;
+  csoCycles?: number | null;
+  lastOverhauledAt?: string | null;
+  backToBirthRef?: string | null;
+  installedOnRef?: string | null;
+  remainingHours?: number | null;
+  remainingCycles?: number | null;
+  remainingDays?: number | null;
+  lifeExpired?: boolean;
 }
 
 // ============================================================
@@ -121,6 +172,13 @@ export interface PartRequest {
   expiryTracking?: boolean;
   shelfLifeDays?: number;
   qcRequired?: boolean;
+  lifeLimited?: boolean;
+  lifeLimitHours?: number;
+  lifeLimitCycles?: number;
+  lifeLimitDays?: number;
+  outTimeTracked?: boolean;
+  maxOutTimeMinutes?: number;
+  storageTempRange?: string;
   preferredSupplierId?: number;
   unitPrice?: number;
   taxRatePercent?: number;
@@ -234,6 +292,8 @@ export interface MaterialReceiptItem {
   expiryDate?: string | null;
   manufacturedAt?: string | null;
   inspectionQty?: number | null;
+  heatLotNumber?: string | null;
+  serialNumbers?: string | null;
 }
 
 // ============================================================
@@ -277,6 +337,8 @@ export interface MaterialIssueRecordLine {
   location: string | null;
   expiryDate: string | null;
   manufacturedAt?: string | null;
+  serialNumbers?: string | null;
+  heatLotNumber?: string | null;
 }
 
 export interface MaterialIssueRecord {
@@ -302,6 +364,8 @@ export interface FormGrnRequest {
   expiryDate?: string;
   manufacturedAt?: string;
   inspectionQty?: number;
+  heatLotNumber?: string;
+  serialNumbersBySku?: Record<string, string[]>;
 }
 
 // ============================================================
@@ -365,10 +429,14 @@ export type CapaStatus = 'OPEN' | 'ROOT_CAUSE_LOGGED' | 'ACTION_PLANNED' | 'IN_P
 export interface CapaRecord {
   id: number;
   capaNumber: string;
-  ncrId: number;
-  ncrNumber: string;
-  ncrPartName: string;
-  ncrBatchNumber: string;
+  ncrId: number | null;
+  ncrNumber: string | null;
+  ncrPartName: string | null;
+  ncrBatchNumber: string | null;
+  title?: string | null;
+  sourceType?: 'NCR' | 'STANDALONE' | 'AUDIT_FINDING' | string;
+  sourceRef?: string | null;
+  auditFindingId?: number | null;
   capaType: 'CORRECTIVE' | 'PREVENTIVE' | 'BOTH';
   status: CapaStatus;
   rootCause: string | null;
@@ -385,6 +453,11 @@ export interface CapaRecord {
   closureSignatureValid?: boolean | null;   // only from /verify-signature
   verifiedAt: string | null;
   closedAt: string | null;
+  effectivenessDueDate?: string | null;
+  effectivenessStatus?: 'PENDING' | 'EFFECTIVE' | 'INEFFECTIVE' | string | null;
+  effectivenessNotes?: string | null;
+  effectivenessCheckedBy?: string | null;
+  effectivenessCheckedAt?: string | null;
   createdBy: string | null;
   createdAt: string;
   history: CapaHistoryEntry[];
@@ -392,10 +465,48 @@ export interface CapaRecord {
 
 export interface CapaOpenRequest {
   capaType: string;
+  title?: string;
+  sourceType?: string;
+  sourceRef?: string;
   ownerName?: string;
   targetCloseDate?: string;
   remarks?: string;
   createdBy?: string;
+}
+
+export interface AuditFinding {
+  id: number;
+  auditId: number;
+  findingNumber: string;
+  clauseRef: string;
+  severity: 'MAJOR_NC' | 'MINOR_NC' | 'OFI' | 'OBSERVATION';
+  description: string;
+  objectiveEvidence?: string | null;
+  status: 'OPEN' | 'CAPA_RAISED' | 'VERIFIED_CLOSED';
+  linkedCapaId?: number | null;
+  linkedCapaNumber?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  verificationNotes?: string | null;
+  createdAt: string;
+}
+
+export interface QualityAudit {
+  id: number;
+  auditNumber: string;
+  auditType: 'INTERNAL_AS9100' | 'CUSTOMER' | 'NADCAP' | 'SUPPLIER';
+  title: string;
+  standardClauses?: string | null;
+  departmentOrScope?: string | null;
+  leadAuditor: string;
+  auditeeContact?: string | null;
+  plannedDate: string;
+  actualDate?: string | null;
+  status: 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CLOSED';
+  summaryNotes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  findings: AuditFinding[];
 }
 
 export interface CapaTransitionRequest {
@@ -598,4 +709,150 @@ export interface ControlledDocument {
   approvedBy: string | null;
   approvedAt: string | null;
   createdAt: string;
+}
+
+// ============================================================
+// Matches: ComponentHistoryCardDTO.java (LLP back-to-birth card)
+// ============================================================
+export interface LlpUsageLog {
+  id: number;
+  eventType: 'BIRTH' | 'USAGE' | 'OVERHAUL';
+  hoursDelta: number;
+  cyclesDelta: number;
+  tsnAfter: number;
+  csnAfter: number;
+  tsoAfter: number;
+  csoAfter: number;
+  referenceDoc: string | null;
+  remarks: string | null;
+  recordedBy: string | null;
+  recordedAt: string;
+}
+
+export interface ComponentHistoryCard {
+  serialId: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  partRevision: string;
+  serialNumber: string;
+  batchNumber: string;
+  heatLotNumber: string | null;
+  poNumber: string | null;
+  grnNumber: string | null;
+  sourceProductionOrderRef: string | null;
+  status: string;
+  location: string | null;
+  lifeLimited: boolean;
+  lifeLimitHours: number | null;
+  lifeLimitCycles: number | null;
+  lifeLimitDays: number | null;
+  tsnHours: number;
+  csnCycles: number;
+  tsoHours: number;
+  csoCycles: number;
+  remainingHours: number | null;
+  remainingCycles: number | null;
+  remainingDays: number | null;
+  lifeExpired: boolean;
+  manufacturedAt: string | null;
+  lastOverhauledAt: string | null;
+  backToBirthRef: string | null;
+  installedOnRef: string | null;
+  issuedToOrderRef: string | null;
+  issuedAt: string | null;
+  logs: LlpUsageLog[];
+}
+
+// ============================================================
+// Matches: BatchOutTimeDTO.java (freezer out-time clock per batch)
+// ============================================================
+export interface OutTimeLogItem {
+  id: number;
+  actionType: 'RECEIPT_FROZEN' | 'CHECK_OUT' | 'CHECK_IN' | 'RETEST_EXTENSION';
+  minutesDelta: number;
+  totalAfterMinutes: number;
+  remainingAfterMinutes: number;
+  purposeOrRef: string | null;
+  remarks: string | null;
+  actorUsername: string | null;
+  recordedAt: string;
+}
+
+export interface BatchOutTime {
+  id: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  batchNumber: string;
+  outTimeState: 'IN_FREEZER' | 'THAWED_OUT' | 'EXPIRED_OUT_TIME';
+  lastCheckedOutAt: string | null;
+  accumulatedOutMinutes: number;
+  currentSessionMinutes: number;
+  totalOutMinutes: number;
+  maxOutTimeMinutes: number | null;
+  extendedOutMinutes: number;
+  effectiveLimitMinutes: number;
+  remainingOutMinutes: number;
+  outTimeExpired: boolean;
+  storageTempRange: string | null;
+  retestedBy: string | null;
+  retestCertRef: string | null;
+  logs: OutTimeLogItem[];
+}
+
+// ============================================================
+// Step 6A: MRP Explosion Engine (Forecasts, Runs & Planned Orders)
+// ============================================================
+export interface DemandForecast {
+  id: number;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  periodDate: string;
+  forecastQuantity: number;
+  notes?: string | null;
+  status: 'ACTIVE' | 'CONSUMED' | 'CANCELLED';
+  createdBy?: string | null;
+  createdAt?: string | null;
+}
+
+export interface MrpPlannedOrder {
+  id: number;
+  plannedOrderNumber: string;
+  partId: number;
+  skuCode: string;
+  partName: string;
+  procurementType: string;
+  actionType: 'PURCHASE_REQUISITION' | 'PRODUCTION_ORDER';
+  bomLevel: number;
+  parentSkuCode?: string | null;
+  grossRequirement: number;
+  safetyStock: number;
+  onHandStock: number;
+  openPoSupply: number;
+  openProductionSupply: number;
+  netRequirement: number;
+  leadTimeDays: number;
+  requiredDate: string;
+  suggestedReleaseDate: string;
+  lateFlag: boolean;
+  demandSources?: string | null;
+  status: 'PLANNED' | 'CONVERTED' | 'DISMISSED';
+  convertedRef?: string | null;
+}
+
+export interface MrpRun {
+  id: number;
+  runNumber: string;
+  horizonDays: number;
+  includeDraftSalesOrders: boolean;
+  includeForecasts: boolean;
+  bomType: 'MBOM' | 'EBOM';
+  totalPartsEvaluated: number;
+  totalShortages: number;
+  warnings?: string | null;
+  executedBy?: string | null;
+  executedAt: string;
+  plannedOrders: MrpPlannedOrder[];
 }

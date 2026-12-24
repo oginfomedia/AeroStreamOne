@@ -48,6 +48,10 @@ public class OperatorSignOffService {
     @Value("${app.signoff.operator-roles:PRODUCTION_ENGINEER,WAREHOUSE_OPERATOR,STORE_KEEPER,PRODUCTION_SUPERVISOR}")
     private List<String> operatorRoles = DEFAULT_OPERATOR_ROLES;
 
+    @Value("${app.signoff.rii-roles:QA_INSPECTOR,PRODUCTION_SUPERVISOR,PRODUCTION_ENGINEER,MANAGER,ADMIN}")
+    private List<String> riiRoles = List.of(
+            "QA_INSPECTOR", "PRODUCTION_SUPERVISOR", "PRODUCTION_ENGINEER", "MANAGER", "ADMIN");
+
     // One message for "no such user/badge" and "wrong password" so the endpoint can't be
     // used to discover which usernames or badge numbers exist. Deliberately NOT a
     // BadCredentialsException: that maps to HTTP 401, which the frontend could treat as
@@ -119,9 +123,74 @@ public class OperatorSignOffService {
                 .build();
     }
 
-    /** Admin: set / change / clear a user's full name and badge number (blank clears). */
+    @Transactional
+    public OperatorCosignResponse riiCosign(com.aerospace.auth_service.dto.RiiCosignRequest request, String requestedBy) {
+        boolean byBadge = notBlank(request.getBadgeNumber());
+        if (!byBadge && !notBlank(request.getUsername())) {
+            throw new IllegalArgumentException("Enter the RII inspector's username or scan their badge.");
+        }
+
+        Optional<User> found = byBadge
+                ? userRepository.findByBadgeNumber(normalizeBadge(request.getBadgeNumber()))
+                : userRepository.findByUsername(request.getUsername().trim());
+        User inspector = found.orElseThrow(() -> new IllegalArgumentException(INVALID));
+
+        if (inspector.getLockedUntil() != null && inspector.getLockedUntil().isAfter(LocalDateTime.now())) {
+            throw new IllegalStateException("Inspector account is temporarily locked after repeated failed attempts. Try again after "
+                    + inspector.getLockedUntil() + ".");
+        }
+        if (!passwordEncoder.matches(request.getPassword(), inspector.getPassword())) {
+            authService.registerFailedLogin(inspector);
+            throw new IllegalArgumentException(INVALID);
+        }
+        if (!inspector.isEnabled()) {
+            throw new IllegalStateException("RII inspector account is disabled.");
+        }
+        if (inspector.getSupplierId() != null) {
+            throw new IllegalArgumentException("Supplier portal accounts cannot issue RII stamps.");
+        }
+        if (inspector.getUsername().equalsIgnoreCase(requestedBy)) {
+            throw new IllegalArgumentException(
+                    "RII Separation of Duties: the independent second stamp must be performed by a DIFFERENT person than the one completing the stage.");
+        }
+        boolean hasRiiRole = inspector.getRoles().stream()
+                .map(Role::getName)
+                .anyMatch(r -> riiRoles.stream().anyMatch(allowed -> allowed.trim().equalsIgnoreCase(r)));
+        if (!hasRiiRole) {
+            throw new IllegalArgumentException("User " + inspector.getUsername()
+                    + " is not authorized for RII buy-off. Allowed roles: "
+                    + String.join(", ", riiRoles) + ".");
+        }
+        if (inspector.getFailedLoginAttempts() != null && inspector.getFailedLoginAttempts() != 0) {
+            inspector.setFailedLoginAttempts(0);
+            userRepository.save(inspector);
+        }
+
+        String token = jwtTokenService.generateRiiSignOffToken(
+                inspector.getUsername(), inspector.getFullName(), inspector.getBadgeNumber(),
+                requestedBy, request.getOrderId(), request.getStageLogId(), SIGNOFF_TOKEN_TTL_MS);
+        log.info("RII second-stamp token issued: inspector={} (via {}), requestedBy={}, order={}, stage={}",
+                inspector.getUsername(), byBadge ? "badge" : "login", requestedBy,
+                request.getOrderId(), request.getStageLogId());
+
+        return OperatorCosignResponse.builder()
+                .signOffToken(token)
+                .username(inspector.getUsername())
+                .fullName(inspector.getFullName())
+                .badgeNumber(inspector.getBadgeNumber())
+                .expiresAt(Instant.now().plusMillis(SIGNOFF_TOKEN_TTL_MS))
+                .build();
+    }
+
+    /** Admin: set / change / clear a user's full name, badge number, and Step 5A trade clearance. */
     @Transactional
     public UserResponse updateProfile(Long userId, String rawFullName, String rawBadge) {
+        return updateProfile(userId, rawFullName, rawBadge, null, null, null);
+    }
+
+    @Transactional
+    public UserResponse updateProfile(Long userId, String rawFullName, String rawBadge,
+                                      String rawCitizenship, String rawClearance, Boolean itarAuthorized) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
         String badge = notBlank(rawBadge) ? normalizeBadge(rawBadge) : null;
@@ -130,14 +199,17 @@ public class OperatorSignOffService {
         }
         user.setBadgeNumber(badge);
         user.setFullName(notBlank(rawFullName) ? rawFullName.trim() : null);
+        if (rawCitizenship != null) {
+            user.setCitizenshipCountry(notBlank(rawCitizenship) ? rawCitizenship.trim().toUpperCase() : null);
+        }
+        if (rawClearance != null) {
+            user.setSecurityClearance(AuthService.normalizeClearance(rawClearance));
+        }
+        if (itarAuthorized != null) {
+            user.setItarAuthorized(itarAuthorized);
+        }
         User saved = userRepository.save(user);
-        return UserResponse.builder()
-                .id(saved.getId()).username(saved.getUsername()).email(saved.getEmail())
-                .roles(saved.getRoles().stream().map(Role::getName).collect(Collectors.toSet()))
-                .enabled(saved.getEnabled()).badgeNumber(saved.getBadgeNumber())
-                .fullName(saved.getFullName())
-                .createdAt(saved.getCreatedAt())
-                .build();
+        return AuthService.toUserResponse(saved);
     }
 
     static String normalizeBadge(String badge) {

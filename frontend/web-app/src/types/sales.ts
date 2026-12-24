@@ -312,3 +312,73 @@ export interface TraceabilityPacket {
   generatedAt: string;
   items: TraceabilityBatchItem[];
 }
+
+// Step 6C: Aerospace Contracts, CLINs, Milestone Billing & EVM
+export interface ContractClin {
+  id: number;
+  clinNumber: string;
+  description: string;
+  partNumber?: string | null;
+  clinType: string;
+  quantity: number;
+  unitPrice: number;
+  totalValue: number;
+  plannedDueDate?: string | null;
+  percentComplete: number;
+  status: string;
+}
+
+export interface ContractMilestone {
+  id: number;
+  milestoneCode: string;
+  description: string;
+  billingPercent: number;
+  amount: number;
+  dueDate?: string | null;
+  status: string; // PENDING, READY_TO_BILL, BILLED, PAID
+  invoiceRef?: string | null;
+  billedBy?: string | null;
+  billedAt?: string | null;
+}
+
+export interface EvmMetrics {
+  bac: number;
+  bcws: number;
+  bcwp: number;
+  acwp: number;
+  directActualCost: number;
+  productionActualCost: number;
+  costVariance: number;
+  scheduleVariance: number;
+  cpi: number;
+  spi: number;
+  eac: number;
+  etc: number;
+  vac: number;
+  percentComplete: number;
+  billedAmount: number;
+  remainingBacklog: number;
+}
+
+export interface ProgramContract {
+  id: number;
+  contractNumber: string;
+  programCode: string;
+  title: string;
+  customerId: number;
+  customerName?: string | null;
+  contractType: 'FIXED_PRICE' | 'TIME_AND_MATERIALS' | 'COST_PLUS' | string;
+  currency: string;
+  totalContractValue: number;
+  budgetAtCompletion: number;
+  actualCostIncurred: number;
+  startDate: string;
+  endDate: string;
+  status: string;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  clins: ContractClin[];
+  milestones: ContractMilestone[];
+  evm: EvmMetrics;
+}

@@ -15,6 +15,8 @@ public interface AccountingPeriodRepository extends JpaRepository<AccountingPeri
         return findByStartDateLessThanEqualAndEndDateGreaterThanEqual(date, date);
     }
 
+    boolean existsByFiscalYear_Id(Long fiscalYearId);
+
     List<AccountingPeriod> findByStatus(PeriodStatus status);
     long countByStatus(PeriodStatus status);
 }

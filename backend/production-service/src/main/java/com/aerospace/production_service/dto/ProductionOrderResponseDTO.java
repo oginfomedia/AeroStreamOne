@@ -4,6 +4,7 @@ import com.aerospace.production_service.entity.ProductionOrderStatus;
 import com.aerospace.production_service.entity.ProductionPriority;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -58,4 +59,10 @@ public class ProductionOrderResponseDTO {
 
     private Long outputPartId;        // FK into inventory-service's Part — required before completion
     private String outputPartNumber;  // denormalized Part.skuCode, for display without a cross-service call
+
+    // Step 6C: Program / Contract Costing
+    private String programCode;
+    private String contractNumber;
+    private BigDecimal standardLabourRate;
+    private BigDecimal standardOverheadRate;
 }
