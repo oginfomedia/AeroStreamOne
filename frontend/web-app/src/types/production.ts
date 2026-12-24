@@ -512,6 +512,7 @@ export interface OrderCostBreakdown {
   standardOverheadCost: number;
   actualOverheadCost: number;
   toolingAmortizationCost: number;
+  standardToolingCost?: number;
   totalStandardCost: number;
   totalActualCost: number;
   costVariance: number;

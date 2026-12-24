@@ -116,7 +116,7 @@ const JobCostingPage: React.FC = () => {
             <span>Total Standard Cost</span><DollarSign size={15} className="text-slate-500" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{fmtMoney(summary?.totalStandardCost)}</div>
-          <div className="text-[11px] font-bold text-slate-400 mt-0.5">BOM + Planned Routing</div>
+          <div className="text-[11px] font-bold text-slate-400 mt-0.5">BOM + Planned Routing + Tooling</div>
         </div>
 
         <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">
@@ -236,6 +236,7 @@ const JobCostingPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3.5 text-right">
                       <div className="font-bold text-slate-800">{fmtMoney(row.toolingAmortizationCost)}</div>
+                      <div className="text-[10px] text-slate-400">Std: {fmtMoney(row.standardToolingCost ?? 0)}</div>
                       {row.scrapCost > 0 && (
                         <div className="text-[10px] font-black text-red-600">Scrap: {fmtMoney(row.scrapCost)}</div>
                       )}

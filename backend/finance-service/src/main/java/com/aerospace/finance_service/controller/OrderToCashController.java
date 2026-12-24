@@ -88,4 +88,11 @@ public class OrderToCashController {
                 .body(new ApiResponse<>("Open item cleared successfully",
                         orderToCashService.clearOpenItem(req, auth.getName())));
     }
+
+    /** Repairs journals of documents cancelled before cancellation withdrew/reversed them. Idempotent. */
+    @PostMapping("/ar/maintenance/reconcile-cancelled-journals")
+    @PreAuthorize("hasAnyRole('FINANCE_MANAGER','ADMIN')")
+    public ApiResponse<java.util.Map<String, Object>> reconcileCancelledJournals(org.springframework.security.core.Authentication auth) {
+        return new ApiResponse<>("RECONCILED", orderToCashService.reconcileCancelledDocumentJournals(auth.getName()));
+    }
 }

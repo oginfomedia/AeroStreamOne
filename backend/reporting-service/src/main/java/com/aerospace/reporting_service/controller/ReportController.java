@@ -53,6 +53,9 @@ public class ReportController {
         return ResponseEntity.ok(ApiResponse.success(reportService.getSalesSummary(days)));
     }
 
+    // MANAGER/ADMIN only: the dashboard is assembled by forwarding the caller's JWT to sales, finance,
+    // production and resource endpoints that only these roles can read; other roles got silent zeros.
+    @PreAuthorize("hasAnyRole('MANAGER','ADMIN')")
     @GetMapping("/aerospace-kpis")
     public ResponseEntity<ApiResponse<AerospaceKpiDashboardDTO>> getAerospaceKpis(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,

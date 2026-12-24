@@ -44,6 +44,8 @@ public class SalesOrderController {
         return ResponseEntity.ok(new ApiResponse<>("SALES_ORDER_UPDATED", salesOrderService.updateOrder(id, dto)));
     }
 
+    // Warehouse reads orders (read-only) so it can allocate, pick, pack and dispatch them.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<ApiResponse<List<SalesOrderResponseDTO>>> list(
             @RequestParam(required = false) String status) {
@@ -57,6 +59,7 @@ public class SalesOrderController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.getMrpDemand(includeDrafts)));
     }
 
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<SalesOrderResponseDTO>> getById(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.getById(id)));
@@ -65,6 +68,7 @@ public class SalesOrderController {
     // Every revision of this order's number, newest first — the regression check for
     // the versioning design: an old revision must still resolve even after a new one
     // supersedes it.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @GetMapping("/{id}/history")
     public ResponseEntity<ApiResponse<List<SalesOrderResponseDTO>>> history(@PathVariable Long id) {
         String orderNumber = salesOrderService.getById(id).getOrderNumber();
@@ -99,6 +103,7 @@ public class SalesOrderController {
 
     // §18.8: "can we ship this now, and if not, when can we?" — runs ATP for every
     // line, and (as a side effect) sets the order's promisedDeliveryDate.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @GetMapping("/{id}/atp")
     public ResponseEntity<ApiResponse<List<AtpResultDTO>>> evaluateAtp(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.evaluateAtp(id)));
@@ -106,12 +111,16 @@ public class SalesOrderController {
 
     // §18.9: reserves real stock, batch by batch, against a CONFIRMED order.
     @Audited(action = "ALLOCATE", entityType = "SalesOrder")
+    // Reserving stock is fulfilment work (same roles as release-allocation and the UI's CAN_FULFILL_ORDERS);
+    // the sales executive who sold the order does not allocate it.
+    @PreAuthorize("hasAnyRole('SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @PostMapping("/{id}/allocate")
     public ResponseEntity<ApiResponse<SalesOrderResponseDTO>> allocate(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("ALLOCATED", salesOrderService.allocateOrder(id)));
     }
 
     // §18.12: which batch, which shipment — a read-only rollup, no cross-service calls.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @GetMapping("/{id}/tracking")
     public ResponseEntity<ApiResponse<OrderTrackingDTO>> tracking(@PathVariable Long id) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", salesOrderService.getTracking(id)));

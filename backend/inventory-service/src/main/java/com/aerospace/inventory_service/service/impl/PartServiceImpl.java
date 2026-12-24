@@ -218,6 +218,51 @@ public class PartServiceImpl implements PartService {
             checkAndPublishLowStock(part, totalApprovedStock(id), batch, loc);
         }
 
+        // A non-QC item is accepted at GRN without a QA decision, so no QA_STATUS_CHANGED event
+        // would ever reach procurement and the PO line's acceptedQuantity would stay 0 — putting
+        // every vendor invoice for it on VARIANCE_HOLD in 3-way match. Publish the same acceptance
+        // event a QA approval sends (approvedQty = received qty), after commit so a rolled-back
+        // receipt is never reported. The fresh batch number keeps procurement's de-dup key unique.
+        if (targetStatus == StockStatus.APPROVED && poNumber != null && !poNumber.isBlank()) {
+            QAStatusChangedEvent autoAccepted = QAStatusChangedEvent.builder()
+                    .partId(id)
+                    .partName(part.getName())
+                    .batchNumber(batch)
+                    .newStatus("APPROVED")
+                    .decision("APPROVED")
+                    .status("APPROVED")
+                    .inspectorName("Auto-accepted (QC not required)")
+                    .location(loc != null ? loc : "")
+                    .remarks("Accepted at GRN " + systemGrnNumber + " — item is not QC-controlled")
+                    .batchExpired(false)
+                    .expiryDate(expiryDate != null ? expiryDate.toString() : "")
+                    .poNumber(poNumber)
+                    .skuCode(part.getSkuCode())
+                    .quantity(quantity)
+                    .approvedQty(quantity)
+                    .rejectedQty(0)
+                    .build();
+            Runnable publish = () -> {
+                try {
+                    inventoryProducer.sendQAStatusChangedEvent(autoAccepted);
+                } catch (Exception ex) {
+                    log.warn("[KAFKA] auto-accept QA_STATUS_CHANGED publish failed for partId={} batch={}: {}",
+                            id, batch, ex.getMessage());
+                }
+            };
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                publish.run();
+                            }
+                        });
+            } else {
+                publish.run();
+            }
+        }
+
         PartResponseDTO response = mapper.toDTO(part);
         response.setQuantity(balance.getQuantity());
         response.setBatchNumber(batch);

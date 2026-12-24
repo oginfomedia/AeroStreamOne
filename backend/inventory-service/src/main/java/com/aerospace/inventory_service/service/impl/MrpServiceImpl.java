@@ -75,8 +75,10 @@ public class MrpServiceImpl implements MrpService {
     @Override
     @Transactional
     public MrpRunResponse runMrp(RunMrpRequest request, String actor) {
-        int horizonDays = request.getHorizonDays() != null && request.getHorizonDays() > 0
-                ? request.getHorizonDays() : 90;
+        if (request.getHorizonDays() != null && (request.getHorizonDays() < 1 || request.getHorizonDays() > 730)) {
+            throw new IllegalArgumentException("horizonDays must be between 1 and 730.");
+        }
+        int horizonDays = request.getHorizonDays() != null ? request.getHorizonDays() : 90;
         boolean includeDrafts = Boolean.TRUE.equals(request.getIncludeDraftSalesOrders());
         boolean includeForecasts = request.getIncludeForecasts() == null || request.getIncludeForecasts();
         BomType preferredBomType = "EBOM".equalsIgnoreCase(request.getBomType()) ? BomType.EBOM : BomType.MBOM;
@@ -330,7 +332,7 @@ public class MrpServiceImpl implements MrpService {
     @Override
     @Transactional
     public MrpPlannedOrderResponse convertPlannedOrder(Long plannedOrderId) {
-        MrpPlannedOrder order = plannedOrderRepository.findById(plannedOrderId)
+        MrpPlannedOrder order = plannedOrderRepository.lockById(plannedOrderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Planned order not found: " + plannedOrderId));
         if (!"PLANNED".equals(order.getStatus())) {
             throw new IllegalStateException("Planned order " + order.getPlannedOrderNumber()
@@ -392,7 +394,7 @@ public class MrpServiceImpl implements MrpService {
     @Override
     @Transactional
     public MrpPlannedOrderResponse dismissPlannedOrder(Long plannedOrderId) {
-        MrpPlannedOrder order = plannedOrderRepository.findById(plannedOrderId)
+        MrpPlannedOrder order = plannedOrderRepository.lockById(plannedOrderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Planned order not found: " + plannedOrderId));
         if (!"PLANNED".equals(order.getStatus())) {
             throw new IllegalStateException("Only PLANNED orders can be dismissed.");

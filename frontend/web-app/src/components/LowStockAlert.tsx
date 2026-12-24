@@ -3,6 +3,8 @@ import { AlertTriangle, X, ShoppingCart } from 'lucide-react';
 import { Part } from '../types/inventory';
 import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { CAN_MANAGE_PROCUREMENT, hasAnyRole } from '../utils/permissions';
 
 interface Props {
   parts: Part[];
@@ -14,6 +16,9 @@ interface Props {
 export const LowStockAlert = ({ parts }: Props) => {
   const [dismissed, setDismissed] = useState(false);
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // Raising a PO is procurement-only; STORE_KEEPER sees the alert but not the Reorder shortcut.
+  const canRaisePo = hasAnyRole(user?.roles, CAN_MANAGE_PROCUREMENT);
 
   // Suggested reorder qty: cover the current shortfall plus one more reorder cycle's worth
   const suggestedQty = (p: Part) => Math.max((p.reorderLevel ?? 0) - (p.quantity ?? 0), 1) * 2;
@@ -63,6 +68,7 @@ export const LowStockAlert = ({ parts }: Props) => {
                       {p.quantity} / {p.reorderLevel}
                     </span>
                   </Link>
+                  {canRaisePo && (
                   <button
                     onClick={(e) => handleReorder(p, e)}
                     title={`Raise a PO for ${suggestedQty(p)} units`}
@@ -70,6 +76,7 @@ export const LowStockAlert = ({ parts }: Props) => {
                   >
                     <ShoppingCart size={10} /> Reorder
                   </button>
+                  )}
                 </div>
               ))}
             </div>

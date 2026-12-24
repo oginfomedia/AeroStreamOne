@@ -49,9 +49,9 @@ public class SupplierPoDocument {
     @Column(name = "sha256_checksum", nullable = false, length = 64)
     private String sha256Checksum;
 
-    @Lob
-    @Basic(fetch = FetchType.LAZY)
+    // Plain byte[] maps to PostgreSQL BYTEA cleanly under Hibernate 6; @Lob maps to OID/bigint and fails at insert time.
     @Column(name = "file_data", nullable = false, columnDefinition = "bytea")
+    @ToString.Exclude
     private byte[] fileData;
 
     @Column(name = "uploaded_by")

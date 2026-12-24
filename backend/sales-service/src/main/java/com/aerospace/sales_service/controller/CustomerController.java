@@ -36,6 +36,8 @@ public class CustomerController {
         return ResponseEntity.ok(new ApiResponse<>("CUSTOMER_UPDATED", customerService.updateCustomer(id, dto)));
     }
 
+    // Read-only for FINANCE_MANAGER too: they create program contracts and must pick the customer.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','SALES_MANAGER','FINANCE_MANAGER','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<ApiResponse<List<CustomerResponseDTO>>> list(
             @RequestParam(required = false) String status) {

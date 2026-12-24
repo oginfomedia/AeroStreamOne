@@ -61,7 +61,7 @@ public class AerospaceKpiClient {
     }
 
     public Map<String, Object> getGanttSchedule() {
-        return getWrappedMap(productionBaseUrl + "/production/scheduling/gantt");
+        return getWrappedMap(productionBaseUrl + "/production/schedule/gantt");
     }
 
     public List<Map<String, Object>> getMachines() {
@@ -86,6 +86,14 @@ public class AerospaceKpiClient {
 
     public List<Map<String, Object>> getPlants() {
         return getWrappedList(financeBaseUrl + "/finance/plants");
+    }
+
+    public List<Map<String, Object>> getExchangeRates() {
+        return getWrappedList(financeBaseUrl + "/finance/currency/exchange-rates");
+    }
+
+    public List<Map<String, Object>> getOrganizations() {
+        return getWrappedList(financeBaseUrl + "/finance/organizations");
     }
 
     public List<Map<String, Object>> getCustomerInvoices() {

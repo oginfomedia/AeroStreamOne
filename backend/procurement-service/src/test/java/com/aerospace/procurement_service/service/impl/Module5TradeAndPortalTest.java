@@ -149,4 +149,10 @@ class Module5TradeAndPortalTest {
                 .skuCode("RM-1").invoicedQuantity(1).invoicedUnitPrice(new BigDecimal("10")).build()));
         assertThrows(IllegalStateException.class, () -> invoiceService.createForSupplier(10L, invReq));
     }
+
+    @Test
+    void supplierPoDocument_fileDataMustNotUseLob_forPostgresByteaCompatibility() throws NoSuchFieldException {
+        assertNull(SupplierPoDocument.class.getDeclaredField("fileData").getAnnotation(jakarta.persistence.Lob.class),
+                "@Lob breaks PostgreSQL BYTEA inserts under Hibernate 6");
+    }
 }

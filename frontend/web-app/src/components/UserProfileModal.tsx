@@ -17,8 +17,8 @@ const ROLE_SHORTCUTS: { roles: string[]; title: string; subtitle: string; path: 
   { roles: ['PRODUCTION_ENGINEER', 'PRODUCTION_SUPERVISOR', 'MANAGER', 'ADMIN'], title: 'Production Orders', subtitle: 'Track shop-floor routing & stages', path: '/production' },
   { roles: ['PRODUCTION_SUPERVISOR', 'MAINTENANCE_ENGINEER', 'MANAGER', 'ADMIN'], title: 'Machines & Maintenance', subtitle: 'View machine status & due maintenance', path: '/machines' },
   { roles: ['STORE_KEEPER', 'WAREHOUSE_OPERATOR', 'MANAGER', 'ADMIN'], title: 'Material Receipts (GRN)', subtitle: 'Process gate entries into stock', path: '/material-receipts' },
-  { roles: ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN'], title: 'Purchase Orders', subtitle: 'Create & track supplier orders', path: '/purchase-orders' },
-  { roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN'], title: 'Sales Orders', subtitle: 'Allocate inventory & confirm dispatch', path: '/sales-orders' },
+  { roles: ['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'MANAGER', 'ADMIN'], title: 'Purchase Orders', subtitle: 'Create & track supplier orders', path: '/purchase-orders' },
+  { roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'WAREHOUSE_OPERATOR', 'MANAGER', 'ADMIN'], title: 'Sales Orders', subtitle: 'Allocate inventory & confirm dispatch', path: '/sales-orders' },
   { roles: ['ACCOUNTANT', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN'], title: 'Journal Entries', subtitle: 'Review & post GL entries', path: '/journal-entries' },
   { roles: ['ADMIN'], title: 'User Management', subtitle: 'Create accounts, roles & badges', path: '/admin/users' },
 ];

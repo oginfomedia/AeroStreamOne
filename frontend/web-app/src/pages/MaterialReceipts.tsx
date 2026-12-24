@@ -9,7 +9,7 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { MaterialReceiptDocument } from '../components/MaterialReceiptDocument';
 import { GrnReceiptDocument } from '../components/GrnReceiptDocument';
 import { useAuth } from '../context/AuthContext';
-import { CAN_MANAGE_PARTS, hasAnyRole } from '../utils/permissions';
+import { CAN_MANAGE_PARTS, CAN_VIEW_PURCHASE_ORDERS, hasAnyRole } from '../utils/permissions';
 import { parseSerialInput } from '../utils/serialInput';
 
 // Step 1→2 of the gate-to-GRN flow: Material Receipts are logged at the gate
@@ -62,8 +62,10 @@ const MaterialReceipts = () => {
       .then(res => setOrgProfile(res.data)).catch(() => {});
     procurementApi.get<Supplier[]>('/suppliers')
       .then(res => setSuppliers(res.data)).catch(() => {});
-    procurementApi.get<PurchaseOrderResponse[]>('/purchase-orders')
-      .then(res => setPurchaseOrders(res.data)).catch(() => {});
+    if (hasAnyRole(user?.roles, CAN_VIEW_PURCHASE_ORDERS)) {
+      procurementApi.get<PurchaseOrderResponse[]>('/purchase-orders')
+        .then(res => setPurchaseOrders(res.data)).catch(() => {});
+    }
     api.get<ApiResponse<Part[]>>('/inventory')
       .then(res => setParts(res.data.data)).catch(() => {});
   }, []);

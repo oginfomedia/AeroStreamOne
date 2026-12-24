@@ -1,9 +1,6 @@
 --
 -- PostgreSQL database dump
 --
-
-\restrict KvpxINAEwZ5tEn0aOfGZyQpJaPrdbo8ykMyhO8XTgEjvbGFE96eawiKmH6hObAt
-
 -- Dumped from database version 18.3
 -- Dumped by pg_dump version 18.3
 
@@ -1171,6 +1168,4 @@ ALTER TABLE ONLY public.tax_rates
 --
 -- PostgreSQL database dump complete
 --
-
-\unrestrict KvpxINAEwZ5tEn0aOfGZyQpJaPrdbo8ykMyhO8XTgEjvbGFE96eawiKmH6hObAt
 

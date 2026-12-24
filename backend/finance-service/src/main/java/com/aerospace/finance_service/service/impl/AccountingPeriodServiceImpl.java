@@ -49,6 +49,9 @@ public class AccountingPeriodServiceImpl implements AccountingPeriodService {
     public List<AccountingPeriodDTO> generateMonthlyPeriods(Long fiscalYearId) {
         FiscalYear fy = fiscalYearRepository.findById(fiscalYearId)
                 .orElseThrow(() -> new ResourceNotFoundException("Fiscal year not found: " + fiscalYearId));
+        if (periodRepository.existsByFiscalYear_Id(fiscalYearId)) {
+            throw new IllegalStateException("Periods for fiscal year " + fy.getFiscalYearCode() + " are already generated.");
+        }
 
         List<AccountingPeriod> periods = new ArrayList<>();
         LocalDate cursor = fy.getStartDate();

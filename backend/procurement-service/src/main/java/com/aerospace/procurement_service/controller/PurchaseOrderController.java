@@ -38,6 +38,10 @@ public class PurchaseOrderController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    // Read-only for STORE_KEEPER: the store needs the PO list to record gate receipts against
+    // a PO and to print ordered qty on the Material Receipt. Create/edit/submit/approve/close
+    // stay with procurement via the class-level rule.
+    @PreAuthorize("hasAnyRole('PROCUREMENT_OFFICER','STORE_KEEPER','MANAGER','ADMIN')")
     @GetMapping
     public ResponseEntity<java.util.List<PurchaseOrderResponse>> getAllPurchaseOrders() {
         return ResponseEntity.ok(poService.getAllPurchaseOrders());

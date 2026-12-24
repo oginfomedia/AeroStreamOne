@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
+import { apiErrorMessage } from '../utils/apiError';
 import toast from 'react-hot-toast';
 import {
   ClipboardList, Clock, CheckCircle2, Loader2, ChevronRight, XCircle, PlusCircle, X
@@ -112,7 +113,7 @@ const CapaPage = () => {
         {
           loading: 'Initializing CAPA...',
           success: 'CAPA initialized successfully',
-          error: (err) => err.response?.data?.message || 'Failed to open CAPA'
+          error: (err) => apiErrorMessage(err, 'Failed to open CAPA')
         }
       );
       setShowOpenModal(false);
@@ -139,7 +140,7 @@ const CapaPage = () => {
         {
           loading: 'Recording effectiveness check...',
           success: effEffective ? 'CAPA marked EFFECTIVE' : 'CAPA flagged INEFFECTIVE',
-          error: (err) => err.response?.data?.message || 'Failed to record effectiveness check.',
+          error: (err) => apiErrorMessage(err, 'Failed to record effectiveness check.'),
         }
       );
       setSelected(res.data.data);
@@ -175,7 +176,7 @@ const CapaPage = () => {
         {
           loading: 'Advancing CAPA...',
           success: `${selected.capaNumber} advanced.`,
-          error: (err) => err.response?.data?.message || 'Failed to advance CAPA.',
+          error: (err) => apiErrorMessage(err, 'Failed to advance CAPA.'),
         }
       );
       setSelected(null);
@@ -206,7 +207,7 @@ const CapaPage = () => {
     try {
       await toast.promise(
         api.post(`/inventory/capa/${selected.id}/reject`, { remarks }),
-        { loading: 'Rejecting CAPA...', success: `${selected.capaNumber} rejected.`, error: 'Failed to reject CAPA.' }
+        { loading: 'Rejecting CAPA...', success: `${selected.capaNumber} rejected.`, error: (err) => apiErrorMessage(err, 'Failed to reject CAPA.') }
       );
       setSelected(null);
       fetchAll();

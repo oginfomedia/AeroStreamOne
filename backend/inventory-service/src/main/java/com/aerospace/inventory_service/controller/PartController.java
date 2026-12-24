@@ -230,7 +230,8 @@ public class PartController {
     //issued elsewjere. releaseReservation is the reverse (eg. A cancelled work order)
     // Also called by sales-service's Sales Order allocation flow (§18.9), forwarding the
     // logged-in sales user's own JWT — hence SALES_EXECUTIVE/SALES_MANAGER on this role list.
-    @PreAuthorize("hasAnyRole('STORE_KEEPER','SALES_EXECUTIVE','SALES_MANAGER','MANAGER','ADMIN')")
+    // WAREHOUSE_OPERATOR allocates sales orders (SalesOrderController.allocate / release-allocation forward its token here).
+    @PreAuthorize("hasAnyRole('STORE_KEEPER','SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @PostMapping("/{id}/reserve")
     public ResponseEntity<ApiResponse<String>> reserveStock(
             @PathVariable Long id,
@@ -240,7 +241,8 @@ public class PartController {
         return ResponseEntity.ok(new ApiResponse<>("RESERVED", quantity + " units of batch " + batch + " reserved."));
     }
 
-    @PreAuthorize("hasAnyRole('STORE_KEEPER','SALES_EXECUTIVE','SALES_MANAGER','MANAGER','ADMIN')")
+    // WAREHOUSE_OPERATOR allocates sales orders (SalesOrderController.allocate / release-allocation forward its token here).
+    @PreAuthorize("hasAnyRole('STORE_KEEPER','SALES_EXECUTIVE','SALES_MANAGER','WAREHOUSE_OPERATOR','MANAGER','ADMIN')")
     @PostMapping("/{id}/release-reservation")
     public ResponseEntity<ApiResponse<String>> releaseReservation(
             @PathVariable Long id,

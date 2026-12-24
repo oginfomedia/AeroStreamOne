@@ -12,6 +12,8 @@ import { hasAnyRole } from '../utils/permissions';
 
 const MANAGE_CONTRACT_ROLES = ['SALES_MANAGER', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN'];
 const BILL_ROLES = ['SALES_MANAGER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN'];
+// Direct cost posting is a finance action — matches the backend /actual-cost rule (no SALES_MANAGER).
+const COST_ROLES = ['ACCOUNTANT', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN'];
 const CLIN_UPDATE_ROLES = ['SALES_EXECUTIVE', 'SALES_MANAGER', 'PRODUCTION_ENGINEER', 'FINANCE_MANAGER', 'MANAGER', 'ADMIN'];
 
 const fmtMoney = (n?: number | null, curr = 'USD') =>
@@ -21,6 +23,7 @@ const ContractsEvmPage: React.FC = () => {
   const { user } = useAuth();
   const canCreate = hasAnyRole(user?.roles, MANAGE_CONTRACT_ROLES);
   const canBill = hasAnyRole(user?.roles, BILL_ROLES);
+  const canRecordCost = hasAnyRole(user?.roles, COST_ROLES);
   const canUpdateClin = hasAnyRole(user?.roles, CLIN_UPDATE_ROLES);
 
   const [contracts, setContracts] = useState<ProgramContract[]>([]);
@@ -66,13 +69,15 @@ const ContractsEvmPage: React.FC = () => {
   const loadAll = async (keepSelectedId?: number) => {
     setLoading(true);
     try {
+      // Customers are only needed by the Create Contract form; finance / production roles
+      // cannot read the customer master, so don't fetch it for them (a 403 broke the whole page).
       const [cRes, custRes] = await Promise.all([
         salesApi.get<ApiResponse<ProgramContract[]>>('/sales/contracts'),
-        salesApi.get<ApiResponse<Customer[]>>('/sales/customers'),
+        canCreate ? salesApi.get<ApiResponse<Customer[]>>('/sales/customers') : Promise.resolve(null),
       ]);
       const list = cRes.data.data || [];
       setContracts(list);
-      setCustomers(custRes.data.data || []);
+      setCustomers(custRes?.data.data || []);
       const targetId = keepSelectedId ?? selected?.id;
       if (targetId) {
         const refreshed = list.find(x => x.id === targetId);
@@ -356,7 +361,7 @@ const ContractsEvmPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {canBill && (
+                  {canRecordCost && (
                     <form onSubmit={handleRecordDirectCost} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-2 text-xs font-black text-slate-700">
                         <TrendingUp size={15} className="text-amber-600" />

@@ -71,6 +71,10 @@ public class AerospaceKpiDTOs {
         private LocalDate toDate;
         private String programFilter;
         private String plantFilter;
+        /** All money KPIs are converted to this currency (organisation base currency). */
+        private String reportingCurrency;
+        /** Amounts left out because no exchange rate to the reporting currency exists. */
+        private List<String> currencyWarnings;
         private List<String> availablePrograms;
         private List<String> availablePlants;
 

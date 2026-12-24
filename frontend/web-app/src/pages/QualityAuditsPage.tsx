@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
+import { apiErrorMessage } from '../utils/apiError';
 import toast from 'react-hot-toast';
 import {
   ShieldCheck, PlusCircle, Calendar, ChevronRight, CheckCircle2, AlertTriangle, Loader2, X
@@ -77,7 +78,7 @@ const QualityAuditsPage = () => {
         {
           loading: 'Scheduling audit...',
           success: 'Quality audit scheduled',
-          error: (err) => err.response?.data?.message || 'Failed to schedule audit',
+          error: (err) => apiErrorMessage(err, 'Failed to schedule audit'),
         }
       );
       setShowCreate(false);
@@ -100,7 +101,7 @@ const QualityAuditsPage = () => {
         {
           loading: `Moving audit to ${status}...`,
           success: `Audit moved to ${status}`,
-          error: (err) => err.response?.data?.message || 'Failed to update audit status',
+          error: (err) => apiErrorMessage(err, 'Failed to update audit status'),
         }
       );
       await refreshSelected(selected.id);
@@ -120,7 +121,7 @@ const QualityAuditsPage = () => {
         {
           loading: 'Recording finding...',
           success: 'Audit finding added',
-          error: (err) => err.response?.data?.message || 'Failed to add finding',
+          error: (err) => apiErrorMessage(err, 'Failed to add finding'),
         }
       );
       setFindingForm({ clauseRef: '§8.5.1', severity: 'MINOR_NC', description: '', objectiveEvidence: '' });
@@ -142,7 +143,7 @@ const QualityAuditsPage = () => {
         {
           loading: 'Creating CAPA...',
           success: (res) => `CAPA ${res.data.data.linkedCapaNumber} raised`,
-          error: (err) => err.response?.data?.message || 'Failed to raise CAPA',
+          error: (err) => apiErrorMessage(err, 'Failed to raise CAPA'),
         }
       );
       await refreshSelected(selected.id);
@@ -163,7 +164,7 @@ const QualityAuditsPage = () => {
         {
           loading: 'Verifying finding closure...',
           success: `${finding.findingNumber} verified & closed`,
-          error: (err) => err.response?.data?.message || 'Cannot close finding',
+          error: (err) => apiErrorMessage(err, 'Cannot close finding'),
         }
       );
       await refreshSelected(selected.id);

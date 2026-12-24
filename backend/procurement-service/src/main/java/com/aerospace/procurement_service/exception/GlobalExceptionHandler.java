@@ -1,6 +1,7 @@
 package com.aerospace.procurement_service.exception;
 
 import java.util.*;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
@@ -11,6 +12,18 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> handleBeanValidation(MethodArgumentNotValidException ex) {
+        Map<String, String> error = new HashMap<>();
+        String msg = ex.getBindingResult().getFieldErrors().stream()
+                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
+                .findFirst()
+                .orElse("Validation failed");
+        error.put("error", "Validation Failed");
+        error.put("message", msg);
+        return ResponseEntity.status(400).body(error);
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<Map<String, String>> handleNotFound(ResourceNotFoundException ex) {
         Map<String, String> error= new HashMap<>();

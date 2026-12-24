@@ -60,6 +60,8 @@ interface AerospaceKpiDashboardData {
   plantFilter: string;
   availablePrograms: string[];
   availablePlants: string[];
+  reportingCurrency?: string;
+  currencyWarnings?: string[];
 
   otifPercent: number;
   totalSalesOrders: number;
@@ -105,8 +107,17 @@ interface AerospaceKpiDashboardData {
   programBreakdown: ProgramKpiItem[];
 }
 
-const fmtMoney = (n?: number | null) =>
-  `$${Number(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Amounts arrive already converted to the organisation's reporting currency.
+const formatMoney = (n?: number | null, currency?: string | null) => {
+  const value = Number(n ?? 0);
+  try {
+    return value.toLocaleString(undefined, {
+      style: 'currency', currency: currency || 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2,
+    });
+  } catch {
+    return `${currency ?? ''} ${value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
+  }
+};
 
 const AerospaceKpiDashboard: React.FC = () => {
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -118,6 +129,7 @@ const AerospaceKpiDashboard: React.FC = () => {
   const [plant, setPlant] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<AerospaceKpiDashboardData | null>(null);
+  const fmtMoney = (n?: number | null) => formatMoney(n, data?.reportingCurrency);
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -221,6 +233,16 @@ const AerospaceKpiDashboard: React.FC = () => {
         </div>
       ) : data && (
         <>
+          {(data.currencyWarnings?.length ?? 0) > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-800">
+              <div className="font-black uppercase mb-1">
+                Amounts excluded — no exchange rate to {data.reportingCurrency}
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {(data.currencyWarnings ?? []).map((w) => <li key={w}>{w}</li>)}
+              </ul>
+            </div>
+          )}
           {/* 6 Top Executive Scorecards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-sm">

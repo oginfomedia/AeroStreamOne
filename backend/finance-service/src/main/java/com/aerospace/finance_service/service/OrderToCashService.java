@@ -11,6 +11,11 @@ public interface OrderToCashService {
     CustomerInvoiceDTO getCustomerInvoice(Long id);
     CustomerInvoiceDTO createCustomerInvoice(CreateCustomerInvoiceRequest request, String username);
     CustomerInvoiceDTO cancelCustomerInvoice(Long id, String username);
+    CustomerInvoiceDTO createInvoiceFromContractMilestone(String invoiceRef, String contractNumber, String milestoneCode,
+                                                          String description, Long customerId, java.math.BigDecimal amount, String currency);
+
+    java.util.Map<String, Object> reconcileCancelledDocumentJournals(String username);
+
     void createAutoInvoiceFromDispatch(String dispatchNumber, String orderNumber, Long customerId,
                                        java.math.BigDecimal amount, String currency);
 

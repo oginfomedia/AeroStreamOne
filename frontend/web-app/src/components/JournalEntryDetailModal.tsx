@@ -27,6 +27,14 @@ export const JournalEntryDetailModal: React.FC<Props> = ({ journal, isOpen, onCl
   const { user } = useAuth();
   const canApprove = hasAnyRole(user?.roles, CAN_APPROVE_FINANCE);
   const canEdit = hasAnyRole(user?.roles, CAN_MANAGE_FINANCE);
+  // Journals owned by a document with its own Cancel: reversing only the journal would leave the document
+  // out of step with the ledger, so the server refuses it — point to the document instead.
+  const cancelViaPage = ({
+    CUSTOMER_INVOICE: 'Customer Invoices',
+    CASH_RECEIPT: 'Cash Receipts & Memos',
+    CREDIT_MEMO: 'Cash Receipts & Memos',
+    SUPPLIER_PAYMENT: 'Supplier Payments',
+  } as Record<string, string>)[journal?.sourceDocType || ''];
   const [acting, setActing] = useState(false);
   const [comments, setComments] = useState('');
   const [reversing, setReversing] = useState(false);
@@ -216,7 +224,15 @@ export const JournalEntryDetailModal: React.FC<Props> = ({ journal, isOpen, onCl
                   </div>
                 )}
 
-                {journal.status === 'POSTED' && canApprove && !journal.reversedByJournalId && (
+                {journal.status === 'POSTED' && canApprove && !journal.reversedByJournalId && cancelViaPage && (
+                  <p className="text-[11px] text-slate-500 font-bold">
+                    This entry belongs to {journal.sourceDocType} {journal.sourceDocRef}. To undo it, cancel{' '}
+                    {journal.sourceDocRef} on the <span className="text-slate-800">{cancelViaPage}</span> page — that
+                    reverses this entry and the document together.
+                  </p>
+                )}
+
+                {journal.status === 'POSTED' && canApprove && !journal.reversedByJournalId && !cancelViaPage && (
                   reversing ? (
                     <div className="space-y-2">
                       <input value={reason} onChange={e => setReason(e.target.value)}

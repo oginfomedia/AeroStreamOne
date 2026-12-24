@@ -36,6 +36,9 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
     private final CustomerRepository customerRepository;
     private final DocumentSequenceService documentSequenceService;
     private final SalesResourceClient salesResourceClient;
+    private final com.aerospace.sales_service.event.producer.SalesProducer salesProducer;
+
+    private static final java.util.Set<String> CLIN_STATUSES = java.util.Set.of("OPEN", "IN_PROGRESS", "COMPLETED", "ON_HOLD", "CANCELLED");
 
     @Override
     @Transactional(readOnly = true)
@@ -57,6 +60,15 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
         if (request.getEndDate().isBefore(request.getStartDate())) {
             throw new IllegalArgumentException("Contract endDate must not be before startDate.");
         }
+        String cType = request.getContractType().trim().toUpperCase();
+        if (!java.util.Set.of("FIXED_PRICE", "FFP", "FIRM_FIXED_PRICE", "TIME_AND_MATERIALS", "COST_PLUS", "IDIQ").contains(cType)) {
+            throw new IllegalArgumentException("Invalid contractType: " + request.getContractType());
+        }
+        String cStatus = (request.getStatus() != null && !request.getStatus().isBlank())
+                ? request.getStatus().trim().toUpperCase() : "ACTIVE";
+        if (!java.util.Set.of("DRAFT", "ACTIVE", "COMPLETED", "CLOSED", "CANCELLED").contains(cStatus)) {
+            throw new IllegalArgumentException("Invalid contract status: " + cStatus);
+        }
         Customer customer = customerRepository.findById(request.getCustomerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + request.getCustomerId()));
 
@@ -70,6 +82,12 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
 
         BigDecimal totalVal = request.getTotalContractValue() != null
                 ? request.getTotalContractValue() : BigDecimal.ZERO;
+        if (totalVal.signum() < 0) {
+            throw new IllegalArgumentException("totalContractValue cannot be negative.");
+        }
+        if (request.getBudgetAtCompletion() != null && request.getBudgetAtCompletion().signum() < 0) {
+            throw new IllegalArgumentException("budgetAtCompletion cannot be negative.");
+        }
         BigDecimal bac = (request.getBudgetAtCompletion() != null && request.getBudgetAtCompletion().compareTo(BigDecimal.ZERO) > 0)
                 ? request.getBudgetAtCompletion() : totalVal;
 
@@ -79,7 +97,7 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
                 .title(request.getTitle().trim())
                 .customerId(customer.getId())
                 .customerName(customer.getName())
-                .contractType(request.getContractType().trim().toUpperCase())
+                .contractType(cType)
                 .currency(request.getCurrency() != null && !request.getCurrency().isBlank()
                         ? request.getCurrency().trim().toUpperCase() : "USD")
                 .totalContractValue(totalVal)
@@ -87,8 +105,7 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
                 .actualCostIncurred(BigDecimal.ZERO)
                 .startDate(request.getStartDate())
                 .endDate(request.getEndDate())
-                .status(request.getStatus() != null && !request.getStatus().isBlank()
-                        ? request.getStatus().trim().toUpperCase() : "ACTIVE")
+                .status(cStatus)
                 .notes(request.getNotes())
                 .createdBy(username)
                 .build());
@@ -99,15 +116,28 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
     @Override
     @Transactional
     public ContractResponse addClin(Long contractId, AddClinRequest request) {
-        ProgramContract contract = findOrThrow(contractId);
-        int qty = request.getQuantity() != null && request.getQuantity() > 0 ? request.getQuantity() : 1;
+        // Lock the contract row: the duplicate-CLIN check below is read-then-insert and
+        // contract_clins has no unique (contract_id, clin_number) constraint.
+        ProgramContract contract = contractRepository.lockById(contractId)
+                .orElseThrow(() -> new ResourceNotFoundException("Contract not found: " + contractId));
+        String clinNo = request.getClinNumber().trim();
+        if (contract.getClins().stream().anyMatch(c -> clinNo.equalsIgnoreCase(c.getClinNumber()))) {
+            throw new IllegalStateException("CLIN " + clinNo + " already exists on contract " + contract.getContractNumber());
+        }
+        int qty = request.getQuantity() != null ? request.getQuantity() : 1;
+        if (qty < 1) {
+            throw new IllegalArgumentException("CLIN quantity must be at least 1.");
+        }
         BigDecimal unitPrice = request.getUnitPrice() != null ? request.getUnitPrice() : BigDecimal.ZERO;
+        if (unitPrice.signum() < 0) {
+            throw new IllegalArgumentException("CLIN unitPrice cannot be negative.");
+        }
         BigDecimal total = unitPrice.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal pct = clampPercent(request.getPercentComplete());
 
         ContractClin clin = ContractClin.builder()
                 .contract(contract)
-                .clinNumber(request.getClinNumber().trim())
+                .clinNumber(clinNo)
                 .description(request.getDescription().trim())
                 .partNumber(request.getPartNumber() != null && !request.getPartNumber().isBlank()
                         ? request.getPartNumber().trim() : null)
@@ -137,10 +167,17 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
         if (!clin.getContract().getId().equals(contract.getId())) {
             throw new IllegalArgumentException("CLIN does not belong to contract " + contractId);
         }
-        BigDecimal pct = clampPercent(request.getPercentComplete());
+        BigDecimal pct = request.getPercentComplete();
+        if (pct == null || pct.signum() < 0 || pct.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("percentComplete must be between 0 and 100.");
+        }
         clin.setPercentComplete(pct);
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            clin.setStatus(request.getStatus().trim().toUpperCase());
+            String st = request.getStatus().trim().toUpperCase();
+            if (!CLIN_STATUSES.contains(st)) {
+                throw new IllegalArgumentException("Invalid CLIN status: " + request.getStatus() + ". Allowed: " + CLIN_STATUSES);
+            }
+            clin.setStatus(st);
         } else {
             clin.setStatus(pct.compareTo(new BigDecimal("100")) >= 0 ? "COMPLETED"
                     : (pct.compareTo(BigDecimal.ZERO) > 0 ? "IN_PROGRESS" : "OPEN"));
@@ -152,12 +189,33 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
     @Override
     @Transactional
     public ContractResponse addMilestone(Long contractId, AddMilestoneRequest request) {
-        ProgramContract contract = findOrThrow(contractId);
+        // Locked so two concurrent adds cannot both pass the contract-value limit below.
+        ProgramContract contract = contractRepository.lockById(contractId)
+                .orElseThrow(() -> new ResourceNotFoundException("Contract not found: " + contractId));
         BigDecimal pct = request.getBillingPercent() != null ? request.getBillingPercent() : BigDecimal.ZERO;
+        if (pct.signum() < 0 || pct.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("Milestone billingPercent must be between 0 and 100.");
+        }
         BigDecimal amount = request.getAmount();
+        if (amount != null && amount.signum() < 0) {
+            throw new IllegalArgumentException("Milestone amount cannot be negative.");
+        }
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             BigDecimal base = contract.getTotalContractValue() != null ? contract.getTotalContractValue() : BigDecimal.ZERO;
             amount = base.multiply(pct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        }
+        if (amount.signum() <= 0) {
+            throw new IllegalArgumentException("Milestone amount must be greater than zero.");
+        }
+        BigDecimal tcv = contract.getTotalContractValue() != null ? contract.getTotalContractValue() : BigDecimal.ZERO;
+        if (tcv.signum() > 0) {
+            BigDecimal scheduled = contract.getMilestones().stream()
+                    .map(m -> m.getAmount() != null ? m.getAmount() : BigDecimal.ZERO)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (scheduled.add(amount).compareTo(tcv) > 0) {
+                throw new IllegalArgumentException("Milestones would total " + scheduled.add(amount)
+                        + ", more than the contract value " + tcv + ".");
+            }
         }
         ContractMilestone ms = ContractMilestone.builder()
                 .contract(contract)
@@ -177,6 +235,7 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
     @Transactional
     public ContractResponse markMilestoneReady(Long contractId, Long milestoneId) {
         ContractMilestone ms = findMilestoneForContract(contractId, milestoneId);
+        assertContractOpenForBilling(ms.getContract());
         if ("BILLED".equals(ms.getStatus()) || "PAID".equals(ms.getStatus())) {
             throw new IllegalStateException("Milestone is already " + ms.getStatus());
         }
@@ -188,7 +247,13 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
     @Override
     @Transactional
     public ContractResponse billMilestone(Long contractId, Long milestoneId, BillMilestoneRequest request, String username) {
-        ContractMilestone ms = findMilestoneForContract(contractId, milestoneId);
+        // Lock the milestone row so concurrent bill requests serialise on the BILLED check.
+        ContractMilestone ms = milestoneRepository.lockById(milestoneId)
+                .orElseThrow(() -> new ResourceNotFoundException("Milestone not found: " + milestoneId));
+        if (!ms.getContract().getId().equals(contractId)) {
+            throw new IllegalArgumentException("Milestone does not belong to contract " + contractId);
+        }
+        assertContractOpenForBilling(ms.getContract());
         if ("BILLED".equals(ms.getStatus()) || "PAID".equals(ms.getStatus())) {
             throw new IllegalStateException("Milestone is already billed: " + ms.getInvoiceRef());
         }
@@ -201,6 +266,23 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
         ms.setBilledAt(LocalDateTime.now());
         milestoneRepository.save(ms);
         log.info("[CONTRACT] Milestone {} billed as {} by {}", ms.getMilestoneCode(), invRef, username);
+        ProgramContract c = ms.getContract();
+        var event = com.aerospace.sales_service.event.ContractMilestoneBilledEvent.builder()
+                .invoiceRef(invRef).contractNumber(c.getContractNumber()).programCode(c.getProgramCode())
+                .milestoneCode(ms.getMilestoneCode()).description(ms.getDescription())
+                .customerId(c.getCustomerId()).customerName(c.getCustomerName())
+                .customerCode(customerRepository.findById(c.getCustomerId()).map(com.aerospace.sales_service.entity.Customer::getCustomerCode).orElse(null))
+                .amount(ms.getAmount()).currency(c.getCurrency())
+                .billedBy(username).build();
+        // Only tell finance once the BILLED state is committed, so a rollback cannot leave an orphan invoice.
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { salesProducer.sendContractMilestoneBilled(event); }
+                    });
+        } else {
+            salesProducer.sendContractMilestoneBilled(event);
+        }
         return toDTO(findOrThrow(contractId));
     }
 
@@ -236,6 +318,12 @@ public class AerospaceContractServiceImpl implements AerospaceContractService {
             throw new IllegalArgumentException("Milestone does not belong to contract " + contractId);
         }
         return ms;
+    }
+
+    private void assertContractOpenForBilling(ProgramContract contract) {
+        if (contract != null && ("CANCELLED".equalsIgnoreCase(contract.getStatus()) || "CLOSED".equalsIgnoreCase(contract.getStatus()))) {
+            throw new IllegalStateException("Cannot bill milestone on a " + contract.getStatus() + " contract.");
+        }
     }
 
     private ProgramContract findOrThrow(Long id) {

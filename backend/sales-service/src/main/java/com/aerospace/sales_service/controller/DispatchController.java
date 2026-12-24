@@ -52,6 +52,9 @@ public class DispatchController {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", dispatchService.getById(id)));
     }
 
+    // Read-only: the order detail screen shows shipment status to the sales executive who owns the
+    // order (to answer the customer). They still cannot pick, pack or dispatch — those stay above.
+    @PreAuthorize("hasAnyRole('SALES_EXECUTIVE','WAREHOUSE_OPERATOR','SALES_MANAGER','MANAGER','ADMIN')")
     @GetMapping("/by-order/{orderId}")
     public ResponseEntity<ApiResponse<List<DispatchResponseDTO>>> listByOrder(@PathVariable Long orderId) {
         return ResponseEntity.ok(new ApiResponse<>("SUCCESS", dispatchService.listByOrder(orderId)));

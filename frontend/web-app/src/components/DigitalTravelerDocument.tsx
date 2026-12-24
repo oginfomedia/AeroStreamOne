@@ -21,7 +21,7 @@ export const DigitalTravelerDocument: React.FC<Props> = ({ genealogy: g, machine
   const [org, setOrg] = useState<OrganizationProfile | null>(null);
 
   useEffect(() => {
-    procurementApi.get('/organization-profile').then(res => setOrg(res.data)).catch(() => {});
+    procurementApi.get('/organization-profile', { silentError: true }).then(res => setOrg(res.data)).catch(() => {});
   }, []);
 
   const machineLabel = (id?: number | null) =>

@@ -193,8 +193,12 @@ function App() {
             <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>
               <Route path="/suppliers" element={<ProcurementSuppliers />} />
             </Route>
-            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']} />}>
+            {/* STORE_KEEPER gets read-only PO access (view + record gate receipt) — not
+                invoices/PRs/RFQs/debit notes, so it has its own guard. */}
+            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/purchase-orders" element={<ProcurementOrders />} />
+            </Route>
+            <Route element={<ProtectedRoute requiredRoles={['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/vendor-invoices" element={<VendorInvoices />} />
               <Route path="/purchase-requisitions" element={<PurchaseRequisitions />} />
               <Route path="/rfqs" element={<Rfqs />} />
@@ -211,7 +215,8 @@ function App() {
               <Route path="/audit-trail" element={<AuditTrail />} />
               <Route path="/operations-analytics" element={<OperationsAnalytics />} />
             </Route>
-            <Route element={<ProtectedRoute requiredRoles={['MANAGER', 'ADMIN', 'PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'PROCUREMENT_OFFICER', 'SALES_MANAGER', 'FINANCE_MANAGER']} />}>
+            <Route element={<ProtectedRoute requiredRoles={['MANAGER', 'ADMIN']} />}>
+              {/* MANAGER/ADMIN only: the KPIs aggregate sales, finance, production and resource data that other roles cannot read downstream */}
               <Route path="/aerospace-kpis" element={<AerospaceKpiDashboard />} />
             </Route>
 
@@ -224,11 +229,14 @@ function App() {
             <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/customers" element={<CustomersPage />} />
               <Route path="/quotations" element={<QuotationsPage />} />
-              <Route path="/sales-orders" element={<SalesOrdersPage />} />
             </Route>
             {/* Aerospace Contracts, CLINs & EVM */}
             <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'ACCOUNTANT', 'FINANCE_MANAGER', 'PRODUCTION_ENGINEER', 'MANAGER', 'ADMIN']} />}>
               <Route path="/contracts" element={<ContractsEvmPage />} />
+            </Route>
+            {/* Sales orders — warehouse also opens them (read-only) to allocate, pick, pack & dispatch */}
+            <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'WAREHOUSE_OPERATOR', 'MANAGER', 'ADMIN']} />}>
+              <Route path="/sales-orders" element={<SalesOrdersPage />} />
             </Route>
             {/* Returns — its own guard: warehouse staff receive, sales/QA inspect */}
             <Route element={<ProtectedRoute requiredRoles={['SALES_EXECUTIVE', 'SALES_MANAGER', 'WAREHOUSE_OPERATOR', 'QA_INSPECTOR', 'MANAGER', 'ADMIN']} />}>

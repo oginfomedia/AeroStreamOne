@@ -1,6 +1,9 @@
 package com.aerospace.finance_service.dto;
 
 import com.aerospace.finance_service.entity.SupplierPayment.PaymentMethod;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -19,8 +22,11 @@ public class OrderToCashDTOs {
         @NotBlank(message = "Line description is required")
         private String description;
         private String partNumber;
+        @Min(value = 1, message = "Quantity must be at least 1")
         private Integer quantity;
+        @DecimalMin(value = "0.0", inclusive = true, message = "Unit price cannot be negative")
         private BigDecimal unitPrice;
+        @DecimalMin(value = "0.0", inclusive = true, message = "Tax percent cannot be negative")
         private BigDecimal taxPercent;
     }
 
@@ -37,6 +43,7 @@ public class OrderToCashDTOs {
         private String remarks;
         private Long costCenterId;
         private Long profitCenterId;
+        @Valid
         private List<CustomerInvoiceLineRequest> lines;
     }
 

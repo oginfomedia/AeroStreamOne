@@ -4,6 +4,14 @@ import { tokenStorage } from '../utils/tokenStorage';
 import { API_URLS } from '../config/apiConfig';
 import { attachAutoLogoutOn401 } from '../utils/authSession';
 
+// Lets a caller mark a request as optional: its failure is handled by the caller and no toast is shown
+// (e.g. the letterhead lookup on printable documents — the document still renders without it).
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    silentError?: boolean;
+  }
+}
+
 const procurementApi = axios.create({
   baseURL: API_URLS.procurement,
   headers: { 'Content-Type': 'application/json' },
@@ -28,7 +36,7 @@ procurementApi.interceptors.response.use(
       err.response?.data?.message ||
       err.response?.data?.error ||
       'Procurement service unreachable.';
-    toast.error(msg);
+    if (!err.config?.silentError) toast.error(msg);
     return Promise.reject(err);
   }
 );

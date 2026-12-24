@@ -11,6 +11,9 @@ import com.aerospace.production_service.entity.ProductionMaterial;
 import com.aerospace.production_service.entity.ProductionOrder;
 import com.aerospace.production_service.entity.ProductionOrderStatus;
 import com.aerospace.production_service.entity.ProductionStageLog;
+import com.aerospace.production_service.entity.OperationType;
+import com.aerospace.production_service.entity.RoutingOperation;
+import com.aerospace.production_service.repository.RoutingOperationRepository;
 import com.aerospace.production_service.exception.ResourceNotFoundException;
 import com.aerospace.production_service.repository.ProductionOrderRepository;
 import com.aerospace.production_service.repository.ProductionStageLogRepository;
@@ -42,6 +45,7 @@ public class JobCostingServiceImpl implements JobCostingService {
     private final ProductionStageLogRepository stageLogRepository;
     private final InventoryCostClient inventoryCostClient;
     private final ProductionResourceClient productionResourceClient;
+    private final RoutingOperationRepository routingOperationRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -101,6 +105,10 @@ public class JobCostingServiceImpl implements JobCostingService {
     public OrderCostBreakdownDTO updateOrderCostConfig(Long orderId, UpdateOrderCostConfigRequest request) {
         ProductionOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Production order not found: " + orderId));
+        if ((request.getStandardLabourRate() != null && request.getStandardLabourRate().signum() < 0)
+                || (request.getStandardOverheadRate() != null && request.getStandardOverheadRate().signum() < 0)) {
+            throw new IllegalArgumentException("Standard labour and overhead rates cannot be negative.");
+        }
         if (request.getProgramCode() != null) {
             order.setProgramCode(request.getProgramCode().isBlank() ? null : request.getProgramCode().trim());
         }
@@ -139,6 +147,42 @@ public class JobCostingServiceImpl implements JobCostingService {
                 .build();
     }
 
+    /**
+     * Standard (planned) minutes of a stage, taken from its routing operation so the standard
+     * does not move when the finite scheduler writes, or clears, durationMinutes. Same per-unit
+     * rule as the scheduler: production operations scale with quantity, QA inspection is once.
+     * Stages without a routing standard keep the previous behaviour (scheduled duration, else 30).
+     */
+    private int standardStageMinutes(ProductionStageLog s, int plannedQty, Map<Long, Integer> cache) {
+        if (s.getRoutingOperationId() != null) {
+            int perUnit = cache.computeIfAbsent(s.getRoutingOperationId(), id -> routingOperationRepository.findById(id)
+                    .map(RoutingOperation::getExpectedDurationMinutes)
+                    .filter(m -> m != null && m > 0)
+                    .orElse(0));
+            if (perUnit > 0) {
+                return Math.max(5, s.getOperationType() == OperationType.QA_INSPECTION ? perUnit : perUnit * plannedQty);
+            }
+        }
+        return s.getDurationMinutes() != null && s.getDurationMinutes() > 0 ? s.getDurationMinutes() : 30;
+    }
+
+    // Standard tool wear for one planned operation: the tool on its routing step × the units that
+    // step is planned to process (the BOM line's required qty, else the order's planned qty).
+    // Read from the routing step, not the stage, so it is known before the stage starts.
+    private BigDecimal standardStageTooling(ProductionStageLog s, int plannedQty, Map<Long, BigDecimal> toolingAmortCache) {
+        if (s.getRoutingOperationId() == null) return BigDecimal.ZERO;
+        Long toolId = routingOperationRepository.findById(s.getRoutingOperationId())
+                .map(RoutingOperation::getRequiredToolingId)
+                .orElse(null);
+        if (toolId == null) return BigDecimal.ZERO;
+        BigDecimal perUnit = resolveToolingAmort(toolId, toolingAmortCache);
+        int units = (s.getProductionMaterial() != null && s.getProductionMaterial().getQuantityRequired() != null
+                && s.getProductionMaterial().getQuantityRequired() > 0)
+                ? s.getProductionMaterial().getQuantityRequired()
+                : plannedQty;
+        return perUnit.multiply(BigDecimal.valueOf(units));
+    }
+
     private OrderCostBreakdownDTO computeBreakdown(
             ProductionOrder order,
             Map<Long, BigDecimal> partPriceCache,
@@ -172,12 +216,18 @@ public class JobCostingServiceImpl implements JobCostingService {
         BigDecimal actLabour = BigDecimal.ZERO;
         BigDecimal actOverhead = BigDecimal.ZERO;
         BigDecimal toolingAmort = BigDecimal.ZERO;
+        BigDecimal stdTooling = BigDecimal.ZERO;
 
+        Map<Long, Integer> routingMinutesCache = new HashMap<>();
+        int plannedQty = Math.max(1, order.getPlannedQuantity() != null ? order.getPlannedQuantity() : 1);
         for (ProductionStageLog s : stages) {
-            int dur = s.getDurationMinutes() != null && s.getDurationMinutes() > 0 ? s.getDurationMinutes() : 30;
+            int dur = standardStageMinutes(s, plannedQty, routingMinutesCache);
             // Only count planned duration on first attempt (attemptNumber == null or 1)
             if (s.getAttemptNumber() == null || s.getAttemptNumber() <= 1) {
                 plannedMinutes += dur;
+                // Planned tool wear belongs in the standard too — otherwise every tooled job shows its
+                // whole amortisation as an unfavourable variance. Rework attempts stay actual-only.
+                stdTooling = stdTooling.add(standardStageTooling(s, plannedQty, toolingAmortCache));
             }
 
             if (s.getActualMinutes() != null) {
@@ -217,7 +267,7 @@ public class JobCostingServiceImpl implements JobCostingService {
         BigDecimal stdLabour = plannedHours.multiply(labourRate);
         BigDecimal stdOverhead = plannedHours.multiply(overheadRate);
 
-        BigDecimal totalStd = stdMat.add(stdLabour).add(stdOverhead);
+        BigDecimal totalStd = stdMat.add(stdLabour).add(stdOverhead).add(stdTooling);
         BigDecimal totalAct = actMat.add(actLabour).add(actOverhead).add(toolingAmort);
         BigDecimal variance = totalAct.subtract(totalStd);
 
@@ -253,6 +303,7 @@ public class JobCostingServiceImpl implements JobCostingService {
                 .standardOverheadCost(stdOverhead.setScale(2, RoundingMode.HALF_UP))
                 .actualOverheadCost(actOverhead.setScale(2, RoundingMode.HALF_UP))
                 .toolingAmortizationCost(toolingAmort.setScale(2, RoundingMode.HALF_UP))
+                .standardToolingCost(stdTooling.setScale(2, RoundingMode.HALF_UP))
                 .totalStandardCost(totalStd.setScale(2, RoundingMode.HALF_UP))
                 .totalActualCost(totalAct.setScale(2, RoundingMode.HALF_UP))
                 .costVariance(variance.setScale(2, RoundingMode.HALF_UP))

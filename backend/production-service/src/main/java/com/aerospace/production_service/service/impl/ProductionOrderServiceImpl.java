@@ -334,8 +334,30 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
                 "Cannot delete: this order has Non-Conformance Records (NCRs) that must be " +
                 "preserved for quality traceability. Cancel the order instead if it's no longer needed.");
         }
+        // Deleting cascades the stage logs away — free whatever a still-running stage holds
+        // first, or the machine/employee/tool stay IN_OPERATION against a stage that no longer exists.
+        releaseResourcesOfRunningStages(id);
         orderRepository.delete(order);
         log.info("ERP: Production order deleted — id={}", id);
+    }
+
+    // Frees the machine, employee and tool held by any IN_PROGRESS stage of the order without
+    // recording output — used when the order is cancelled or deleted mid-stage. No tool shots
+    // are added because the operation never completed.
+    private void releaseResourcesOfRunningStages(Long orderId) {
+        for (ProductionStageLog stage : stageLogRepository.findByProductionOrderIdAndStatus(orderId, StageStatus.IN_PROGRESS)) {
+            if (stage.getMachineId() != null) {
+                productionResourceClient.releaseMachine(stage.getMachineId());
+            }
+            if (stage.getEmployeeId() != null) {
+                productionResourceClient.releaseEmployee(stage.getEmployeeId());
+            }
+            if (stage.getToolingId() != null) {
+                productionResourceClient.releaseTooling(stage.getToolingId(), 0);
+            }
+            log.info("ERP: Released resources of running stage {} ('{}') on order {}",
+                    stage.getId(), stage.getStageName(), orderId);
+        }
     }
 
 
@@ -597,6 +619,7 @@ public class ProductionOrderServiceImpl implements ProductionOrderService {
         order.setStatus(ProductionOrderStatus.CANCELLED);
         order.setClosureNotes(reason);
         orderRepository.save(order);
+        releaseResourcesOfRunningStages(order.getId());
 
         try {
             producer.sendProductionOrderCancelled(order.getId(), order.getPoNumber(), reason);

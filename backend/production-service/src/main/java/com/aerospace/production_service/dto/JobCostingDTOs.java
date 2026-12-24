@@ -43,7 +43,8 @@ public class JobCostingDTOs {
         private BigDecimal standardOverheadCost;
         private BigDecimal actualOverheadCost;
 
-        private BigDecimal toolingAmortizationCost;
+        private BigDecimal toolingAmortizationCost;   // actual tool wear
+        private BigDecimal standardToolingCost;       // planned tool wear (routing tool × planned qty)
 
         private BigDecimal totalStandardCost;
         private BigDecimal totalActualCost;

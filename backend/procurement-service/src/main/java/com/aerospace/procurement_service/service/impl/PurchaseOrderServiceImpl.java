@@ -655,7 +655,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             return; // not traceable to a PO (e.g. manual stock add) — nothing to update
         }
 
-        PurchaseOrder po = poRepository.findByPoNumber(event.getPoNumber()).orElse(null);
+        PurchaseOrder po = poRepository.lockByPoNumber(event.getPoNumber()).orElse(null);
         if (po == null) {
             log.warn("QA outcome for PO {} — no matching purchase order found", event.getPoNumber());
             return;
@@ -714,7 +714,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @Override
     @Transactional
     public void applyMaterialReceipt(com.aerospace.procurement_service.event.MaterialReceivedEvent event) {
-        PurchaseOrder po = poRepository.findByPoNumber(event.getPoNumber()).orElse(null);
+        PurchaseOrder po = poRepository.lockByPoNumber(event.getPoNumber()).orElse(null);
         if (po == null) {
             log.warn("Material receipt for PO {} — no matching purchase order found", event.getPoNumber());
             return;
@@ -866,6 +866,23 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 item.put("expectedDate", po.getDeliveryDate() != null ? po.getDeliveryDate().toLocalDate() : null);
                 out.add(item);
             }
+        }
+        // Open purchase requisitions are firm supply too (e.g. converted MRP planned orders):
+        // without them every MRP re-run re-plans the same shortage and raises a duplicate PR.
+        // PO_RAISED requisitions are excluded — their quantity is already on the PO line above.
+        for (com.aerospace.procurement_service.entity.PurchaseRequisition pr : purchaseRequisitionRepository.findAll()) {
+            if (pr.getStatus() == null
+                    || pr.getStatus() == com.aerospace.procurement_service.entity.PRStatus.PO_RAISED
+                    || pr.getStatus() == com.aerospace.procurement_service.entity.PRStatus.CANCELLED) continue;
+            int qty = pr.getQuantityNeeded() != null ? pr.getQuantityNeeded() : 0;
+            if (qty <= 0 || pr.getSkuCode() == null) continue;
+            java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("prNumber", pr.getPrNumber());
+            item.put("status", pr.getStatus().name());
+            item.put("skuCode", pr.getSkuCode());
+            item.put("openQuantity", qty);
+            item.put("expectedDate", pr.getRequiredByDate() != null ? pr.getRequiredByDate().toLocalDate() : null);
+            out.add(item);
         }
         return out;
     }

@@ -70,7 +70,7 @@ const navItems = [
     label: 'Purchase Orders',
     icon: <ShoppingCart size={18} />,
     description: 'Procurement tracking',
-    roles: ['PROCUREMENT_OFFICER', 'MANAGER', 'ADMIN']
+    roles: ['PROCUREMENT_OFFICER', 'STORE_KEEPER', 'MANAGER', 'ADMIN']
   },
   {
     path: '/vendor-invoices',
@@ -275,7 +275,7 @@ const navItems = [
     label: 'Sales Orders',
     icon: <ShoppingBag size={18} />,
     description: 'Approval, ATP, allocation & dispatch',
-    roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'MANAGER', 'ADMIN']
+    roles: ['SALES_EXECUTIVE', 'SALES_MANAGER', 'WAREHOUSE_OPERATOR', 'MANAGER', 'ADMIN']
   },
   {
     path: '/contracts',
@@ -429,7 +429,7 @@ const navItems = [
     label: 'Aerospace KPIs',
     icon: <Gauge size={18} />,
     description: 'OTIF, FPY, COPQ, PPM, Book-to-Bill & Util',
-    roles: ['MANAGER', 'ADMIN', 'PRODUCTION_ENGINEER', 'QA_INSPECTOR', 'PROCUREMENT_OFFICER', 'SALES_MANAGER', 'FINANCE_MANAGER']
+    roles: ['MANAGER', 'ADMIN']
   },
   {
     path: '/audit-trail',

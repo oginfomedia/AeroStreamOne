@@ -64,12 +64,12 @@ public class SchedulingServiceImpl implements SchedulingService {
             }
         }
 
-        // Cancel previous auto-reservations on orders we're re-scheduling before seeding busy map
-        if (reserveMachines && !replaceableReservationIds.isEmpty()) {
-            for (Long resId : replaceableReservationIds) {
-                resourceClient.cancelMachineReservation(resId);
-            }
-        }
+        // Previous auto-reservations of the re-scheduled stages are replaced regardless of reserveMachines
+        // (each stage drops its old reservation id below). They are excluded from the busy map now and only
+        // cancelled once this transaction commits; reservations created by this run are cancelled again
+        // if it rolls back (e.g. a concurrent schedule wins the optimistic lock) — no orphan reservations.
+        List<Long> createdReservationIds = new ArrayList<>();
+        reconcileReservationsOnCompletion(new ArrayList<>(replaceableReservationIds), createdReservationIds);
 
         try {
             for (Map<String, Object> r : resourceClient.getActiveMachineReservations()) {
@@ -163,6 +163,7 @@ public class SchedulingServiceImpl implements SchedulingService {
                             try {
                                 reservationId = resourceClient.createMachineReservation(
                                         chosenMachine.getId(), slot.start, slot.end, order.getId(), actor);
+                                if (reservationId != null) createdReservationIds.add(reservationId);
                             } catch (Exception ex) {
                                 warnings.add("Could not reserve " + chosenMachine.getMachineCode()
                                         + " for " + order.getPoNumber() + ": " + ex.getMessage());
@@ -319,9 +320,10 @@ public class SchedulingServiceImpl implements SchedulingService {
         ProductionOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Production order not found: " + orderId));
         if (order.getStageLogs() == null) return;
+        List<Long> toCancel = new ArrayList<>();
         for (ProductionStageLog st : order.getStageLogs()) {
             if (st.getMachineReservationId() != null) {
-                resourceClient.cancelMachineReservation(st.getMachineReservationId());
+                toCancel.add(st.getMachineReservationId()); // cancelled after commit
                 st.setMachineReservationId(null);
             }
             st.setScheduledStart(null);
@@ -331,6 +333,7 @@ public class SchedulingServiceImpl implements SchedulingService {
             st.setDurationMinutes(null);
             stageLogRepository.save(st);
         }
+        reconcileReservationsOnCompletion(toCancel, List.of());
     }
 
     private List<ProductionOrder> selectTargetOrders(List<Long> ids) {
@@ -452,5 +455,37 @@ public class SchedulingServiceImpl implements SchedulingService {
         final LocalDateTime start;
         final LocalDateTime end;
         TimeWindow(LocalDateTime s, LocalDateTime e) { this.start = s; this.end = e; }
+    }
+
+    /**
+     * Keeps remote machine reservations consistent with this transaction's outcome:
+     * after commit cancel {@code cancelOnCommit}; after rollback cancel {@code cancelOnRollback}.
+     * Without an active transaction the commit-side cancellations run immediately.
+     */
+    private void reconcileReservationsOnCompletion(List<Long> cancelOnCommit, List<Long> cancelOnRollback) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            cancelOnCommit.forEach(this::cancelQuietly);
+            cancelOnCommit.clear();
+            return;
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_COMMITTED) {
+                            cancelOnCommit.forEach(SchedulingServiceImpl.this::cancelQuietly);
+                        } else if (status == STATUS_ROLLED_BACK) {
+                            cancelOnRollback.forEach(SchedulingServiceImpl.this::cancelQuietly);
+                        }
+                    }
+                });
+    }
+
+    private void cancelQuietly(Long reservationId) {
+        try {
+            resourceClient.cancelMachineReservation(reservationId);
+        } catch (Exception ex) {
+            log.warn("[SCHEDULER] Could not cancel machine reservation {}: {}", reservationId, ex.getMessage());
+        }
     }
 }

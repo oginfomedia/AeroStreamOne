@@ -63,6 +63,36 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     @Override
     @Transactional
     public CustomerInvoiceDTO createCustomerInvoice(CreateCustomerInvoiceRequest request, String username) {
+        return createInvoiceInternal(request, username, null);
+    }
+
+    /**
+     * AR invoice for a billed sales contract milestone. The invoice number is the milestone's
+     * CINV reference, which makes Kafka redelivery idempotent and keeps sales and finance traceable.
+     */
+    @Override
+    @Transactional
+    public CustomerInvoiceDTO createInvoiceFromContractMilestone(String invoiceRef, String contractNumber, String milestoneCode,
+                                                                 String description, Long customerId, BigDecimal amount, String currency) {
+        if (invoiceRef == null || invoiceRef.isBlank() || customerId == null || amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException("Milestone invoice event is missing invoiceRef, customer or a positive amount.");
+        }
+        Optional<CustomerInvoice> existing = invoiceRepository.findByInvoiceNumber(invoiceRef.trim());
+        if (existing.isPresent()) {
+            return toInvoiceDTO(existing.get());
+        }
+        CreateCustomerInvoiceRequest req = new CreateCustomerInvoiceRequest();
+        req.setCustomerId(customerId);
+        req.setContractNumber(contractNumber);
+        req.setCurrency(currency);
+        req.setRemarks("Contract " + contractNumber + " milestone " + milestoneCode + " billed (" + invoiceRef + ")");
+        req.setLines(List.of(new CustomerInvoiceLineRequest(
+                "Milestone " + milestoneCode + (description != null && !description.isBlank() ? " - " + description : ""),
+                null, 1, amount, BigDecimal.ZERO)));
+        return createInvoiceInternal(req, "system", invoiceRef.trim());
+    }
+
+    private CustomerInvoiceDTO createInvoiceInternal(CreateCustomerInvoiceRequest request, String username, String presetInvoiceNumber) {
         CustomerReference customer = findCustomerOrThrow(request.getCustomerId());
         if (request.getLines() == null || request.getLines().isEmpty()) {
             throw new IllegalArgumentException("At least one invoice line is required.");
@@ -70,8 +100,11 @@ public class OrderToCashServiceImpl implements OrderToCashService {
 
         LocalDate invDate = request.getInvoiceDate() != null ? request.getInvoiceDate() : LocalDate.now();
         LocalDate dueDate = request.getDueDate() != null ? request.getDueDate() : invDate.plusDays(30);
+        if (dueDate.isBefore(invDate)) {
+            throw new IllegalArgumentException("Invoice dueDate cannot be before invoiceDate.");
+        }
         String currency = normalizeCurrency(request.getCurrency());
-        String invoiceNo = documentSequenceService.generate("INV");
+        String invoiceNo = presetInvoiceNumber != null ? presetInvoiceNumber : documentSequenceService.generate("INV");
 
         CustomerInvoice invoice = CustomerInvoice.builder()
                 .tenantId(TenantContext.getTenantId())
@@ -93,9 +126,15 @@ public class OrderToCashServiceImpl implements OrderToCashService {
         BigDecimal totalTax = BigDecimal.ZERO;
 
         for (CustomerInvoiceLineRequest lr : request.getLines()) {
-            int qty = lr.getQuantity() != null && lr.getQuantity() > 0 ? lr.getQuantity() : 1;
+            int qty = lr.getQuantity() != null ? lr.getQuantity() : 1;
+            if (qty < 1) {
+                throw new IllegalArgumentException("Invoice line quantity must be at least 1.");
+            }
             BigDecimal price = lr.getUnitPrice() != null ? lr.getUnitPrice() : BigDecimal.ZERO;
             BigDecimal taxPct = lr.getTaxPercent() != null ? lr.getTaxPercent() : BigDecimal.ZERO;
+            if (price.signum() < 0 || taxPct.signum() < 0) {
+                throw new IllegalArgumentException("Invoice unitPrice and taxPercent cannot be negative.");
+            }
             BigDecimal base = price.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP);
             BigDecimal taxAmt = base.multiply(taxPct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
             BigDecimal lineTotal = base.add(taxAmt);
@@ -161,7 +200,7 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     @Override
     @Transactional
     public CustomerInvoiceDTO cancelCustomerInvoice(Long id, String username) {
-        CustomerInvoice inv = invoiceRepository.findById(id)
+        CustomerInvoice inv = invoiceRepository.lockById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Customer invoice not found: " + id));
         if ("CANCELLED".equals(inv.getStatus())) {
             throw new IllegalStateException("Invoice is already cancelled.");
@@ -183,7 +222,12 @@ public class OrderToCashServiceImpl implements OrderToCashService {
         if (invoiceRepository.findByDispatchNumber(dispatchNumber).isPresent()) return;
 
         CustomerReference customer = customerReferenceRepository.findById(customerId).orElse(null);
-        if (customer == null) return;
+        if (customer == null) {
+            log.warn("[O2C] No AR invoice for dispatch {}: customer id {} is not in finance's customer list "
+                    + "(customer-registered event never reached finance). Edit & save the customer in Sales to resync.",
+                    dispatchNumber, customerId);
+            return;
+        }
 
         String cur = normalizeCurrency(currency);
         String invoiceNo = documentSequenceService.generate("INV");
@@ -288,8 +332,10 @@ public class OrderToCashServiceImpl implements OrderToCashService {
 
         // Auto-clear against target Customer Invoice if specified and open
         if (receipt.getInvoiceNumber() != null) {
-            invoiceRepository.findByInvoiceNumber(receipt.getInvoiceNumber()).ifPresent(inv -> {
-                if (inv.getCustomer().getId().equals(customer.getId()) && inv.getOpenBalance().signum() > 0) {
+            invoiceRepository.lockByInvoiceNumber(receipt.getInvoiceNumber()).ifPresent(inv -> {
+                assertAutoClearCurrency(inv, currency, "cash receipt");
+                if (!"CANCELLED".equals(inv.getStatus())
+                        && inv.getCustomer().getId().equals(customer.getId()) && inv.getOpenBalance().signum() > 0) {
                     BigDecimal toApply = amount.min(inv.getOpenBalance());
                     applyArClearing(inv, receipt.getReceiptNumber(), "CASH_RECEIPT", toApply,
                             "Auto-cleared on cash receipt " + rcptNo, username);
@@ -305,7 +351,7 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     @Override
     @Transactional
     public CashReceiptDTO cancelCashReceipt(Long id, String username) {
-        CashReceipt r = receiptRepository.findById(id)
+        CashReceipt r = receiptRepository.lockById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Cash receipt not found: " + id));
         if ("CANCELLED".equals(r.getStatus())) {
             throw new IllegalStateException("Cash receipt is already cancelled.");
@@ -380,8 +426,10 @@ public class OrderToCashServiceImpl implements OrderToCashService {
                 .build());
 
         if (cm.getInvoiceNumber() != null) {
-            invoiceRepository.findByInvoiceNumber(cm.getInvoiceNumber()).ifPresent(inv -> {
-                if (inv.getCustomer().getId().equals(customer.getId()) && inv.getOpenBalance().signum() > 0) {
+            invoiceRepository.lockByInvoiceNumber(cm.getInvoiceNumber()).ifPresent(inv -> {
+                assertAutoClearCurrency(inv, currency, "credit memo");
+                if (!"CANCELLED".equals(inv.getStatus())
+                        && inv.getCustomer().getId().equals(customer.getId()) && inv.getOpenBalance().signum() > 0) {
                     BigDecimal toApply = amount.min(inv.getOpenBalance());
                     applyArClearing(inv, cm.getCreditMemoNumber(), "CREDIT_MEMO", toApply,
                             "Applied credit memo " + cmNo, username);
@@ -398,7 +446,7 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     @Override
     @Transactional
     public CustomerCreditMemoDTO cancelCreditMemo(Long id, String username) {
-        CustomerCreditMemo cm = creditMemoRepository.findById(id)
+        CustomerCreditMemo cm = creditMemoRepository.lockById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Credit memo not found: " + id));
         if ("CANCELLED".equals(cm.getStatus())) {
             throw new IllegalStateException("Credit memo is already cancelled.");
@@ -615,9 +663,12 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     public OpenClearingRecordDTO clearOpenItem(ClearOpenItemRequest request, String username) {
         String ledger = request.getLedgerType().trim().toUpperCase();
         BigDecimal amt = request.getAmount().setScale(2, RoundingMode.HALF_UP);
+        if (amt.signum() <= 0) {
+            throw new IllegalArgumentException("Clearing amount must be positive.");
+        }
 
         if ("AR".equals(ledger)) {
-            CustomerInvoice inv = invoiceRepository.findByInvoiceNumber(request.getInvoiceRef().trim())
+            CustomerInvoice inv = invoiceRepository.lockByInvoiceNumber(request.getInvoiceRef().trim())
                     .orElseThrow(() -> new ResourceNotFoundException("Customer invoice not found: " + request.getInvoiceRef()));
             if ("CANCELLED".equals(inv.getStatus())) {
                 throw new IllegalStateException("Cannot clear against a cancelled invoice.");
@@ -627,10 +678,16 @@ public class OrderToCashServiceImpl implements OrderToCashService {
             }
 
             if ("CASH_RECEIPT".equalsIgnoreCase(request.getSettlementType())) {
-                CashReceipt rcpt = receiptRepository.findByReceiptNumber(request.getSettlementRef().trim())
+                CashReceipt rcpt = receiptRepository.lockByReceiptNumber(request.getSettlementRef().trim())
                         .orElseThrow(() -> new ResourceNotFoundException("Cash receipt not found: " + request.getSettlementRef()));
+                if ("CANCELLED".equals(rcpt.getStatus())) {
+                    throw new IllegalStateException("Cannot clear using a cancelled cash receipt.");
+                }
                 if (!rcpt.getCustomer().getId().equals(inv.getCustomer().getId())) {
                     throw new IllegalArgumentException("Cash receipt belongs to a different customer.");
+                }
+                if (!inv.getCurrency().equalsIgnoreCase(rcpt.getCurrency())) {
+                    throw new IllegalArgumentException("Currency mismatch: invoice is " + inv.getCurrency() + " but receipt is " + rcpt.getCurrency() + ".");
                 }
                 if (amt.compareTo(rcpt.getUnallocatedAmount()) > 0) {
                     throw new IllegalArgumentException("Clearing amount exceeds receipt unallocated balance (" + rcpt.getUnallocatedAmount() + ").");
@@ -639,10 +696,16 @@ public class OrderToCashServiceImpl implements OrderToCashService {
                 receiptRepository.save(rcpt);
                 return toClearingDTO(applyArClearing(inv, rcpt.getReceiptNumber(), "CASH_RECEIPT", amt, request.getRemarks(), username));
             } else if ("CREDIT_MEMO".equalsIgnoreCase(request.getSettlementType())) {
-                CustomerCreditMemo cm = creditMemoRepository.findByCreditMemoNumber(request.getSettlementRef().trim())
+                CustomerCreditMemo cm = creditMemoRepository.lockByCreditMemoNumber(request.getSettlementRef().trim())
                         .orElseThrow(() -> new ResourceNotFoundException("Credit memo not found: " + request.getSettlementRef()));
+                if ("CANCELLED".equals(cm.getStatus())) {
+                    throw new IllegalStateException("Cannot clear using a cancelled credit memo.");
+                }
                 if (!cm.getCustomer().getId().equals(inv.getCustomer().getId())) {
                     throw new IllegalArgumentException("Credit memo belongs to a different customer.");
+                }
+                if (!inv.getCurrency().equalsIgnoreCase(cm.getCurrency())) {
+                    throw new IllegalArgumentException("Currency mismatch: invoice is " + inv.getCurrency() + " but credit memo is " + cm.getCurrency() + ".");
                 }
                 if (amt.compareTo(cm.getRemainingAmount()) > 0) {
                     throw new IllegalArgumentException("Clearing amount exceeds credit memo remaining amount (" + cm.getRemainingAmount() + ").");
@@ -654,6 +717,7 @@ public class OrderToCashServiceImpl implements OrderToCashService {
             }
             throw new IllegalArgumentException("Unsupported AR settlementType: " + request.getSettlementType());
         } else if ("AP".equals(ledger)) {
+            clearingRepository.lockApClearing(); // serialise before reading the open balances below
             OpenItemClearingSummaryDTO snapshot = getClearingSummary();
             OpenDocumentItemDTO apInv = snapshot.getApOpenInvoices().stream()
                     .filter(i -> i.getDocumentRef().equals(request.getInvoiceRef().trim()))
@@ -665,6 +729,9 @@ public class OrderToCashServiceImpl implements OrderToCashService {
                     .orElseThrow(() -> new ResourceNotFoundException("AP settlement not found: " + request.getSettlementRef()));
             if (!Objects.equals(apInv.getCounterpartyRef(), apSettle.getCounterpartyRef())) {
                 throw new IllegalArgumentException("Payable and settlement belong to different suppliers.");
+            }
+            if (!Objects.equals(apInv.getCurrency(), apSettle.getCurrency())) {
+                throw new IllegalArgumentException("Currency mismatch between payable (" + apInv.getCurrency() + ") and settlement (" + apSettle.getCurrency() + ").");
             }
             if (amt.compareTo(apInv.getOpenAmount()) > 0) {
                 throw new IllegalArgumentException("Clearing amount exceeds AP open balance (" + apInv.getOpenAmount() + ").");
@@ -738,13 +805,71 @@ public class OrderToCashServiceImpl implements OrderToCashService {
         return journalEntryService.submit(created.getId(), username);
     }
 
-    private void reverseJournalIfPosted(String journalNumber, String username, String reason) {
-        if (journalNumber == null || journalNumber.isBlank()) return;
-        journalEntryRepository.findByJournalNumber(journalNumber).ifPresent(j -> {
-            if (j.getStatus() == JournalEntry.JournalStatus.POSTED && j.getReversedByJournalId() == null) {
-                journalEntryService.reverse(j.getId(), username, reason);
+    /** Same rule as manual clearOpenItem: an AR item is only settled in its own currency. */
+    private void assertAutoClearCurrency(CustomerInvoice inv, String settlementCurrency, String what) {
+        if (inv.getCurrency() != null && !inv.getCurrency().equalsIgnoreCase(settlementCurrency)) {
+            throw new IllegalArgumentException("Currency mismatch: invoice " + inv.getInvoiceNumber() + " is "
+                    + inv.getCurrency() + " but " + what + " is " + settlementCurrency + ".");
+        }
+    }
+
+    /** @return "REVERSED", "WITHDRAWN" or null when the journal needed nothing. */
+    private String reverseJournalIfPosted(String journalNumber, String username, String reason) {
+        if (journalNumber == null || journalNumber.isBlank()) return null;
+        JournalEntry j = journalEntryRepository.findByJournalNumber(journalNumber).orElse(null);
+        if (j == null) return null;
+        if (j.getStatus() == JournalEntry.JournalStatus.POSTED) {
+            // Follow reversal chains: if this journal's reversal was itself reversed, the original effect is
+            // back in the ledger, so the live tail of the chain is what must be reversed now.
+            JournalEntry live = j;
+            int hops = 0;
+            while (live.getReversedByJournalId() != null && hops++ < 10) {
+                JournalEntry rev = journalEntryRepository.findById(live.getReversedByJournalId()).orElse(null);
+                if (rev == null || rev.getReversedByJournalId() == null) { live = null; break; }
+                live = journalEntryRepository.findById(rev.getReversedByJournalId()).orElse(null);
+                if (live == null) break;
             }
-        });
+            if (live != null && live.getStatus() == JournalEntry.JournalStatus.POSTED && live.getReversedByJournalId() == null) {
+                journalEntryService.reverse(live.getId(), username, reason);
+                return "REVERSED";
+            }
+            return null;
+        }
+        if (j.getStatus() == JournalEntry.JournalStatus.PENDING_APPROVAL
+                || j.getStatus() == JournalEntry.JournalStatus.DRAFT) {
+            // Not in the ledger yet: withdraw it so it cannot be approved for a cancelled document.
+            journalEntryService.withdraw(j.getId(), username, reason);
+            return "WITHDRAWN";
+        }
+        return null;
+    }
+
+    /**
+     * One-off / repeatable repair for documents cancelled before cancellation handled unposted
+     * journals: withdraws their still-pending journals and reverses any that were approved (posted)
+     * after the cancellation. Idempotent — a second run finds nothing to do.
+     */
+    @Override
+    @Transactional
+    public Map<String, Object> reconcileCancelledDocumentJournals(String username) {
+        List<String> withdrawn = new ArrayList<>();
+        List<String> reversed = new ArrayList<>();
+        java.util.function.BiConsumer<String, String> fix = (jeRef, doc) -> {
+            String action = reverseJournalIfPosted(jeRef, username, "Reconciliation: " + doc + " is cancelled");
+            if ("WITHDRAWN".equals(action)) withdrawn.add(jeRef + " (" + doc + ")");
+            if ("REVERSED".equals(action)) reversed.add(jeRef + " (" + doc + ")");
+        };
+        invoiceRepository.findAll().stream().filter(i -> "CANCELLED".equals(i.getStatus()))
+                .forEach(i -> fix.accept(i.getJournalEntryRef(), "invoice " + i.getInvoiceNumber()));
+        receiptRepository.findAll().stream().filter(r -> "CANCELLED".equals(r.getStatus()))
+                .forEach(r -> fix.accept(r.getJournalEntryRef(), "cash receipt " + r.getReceiptNumber()));
+        creditMemoRepository.findAll().stream().filter(m -> "CANCELLED".equals(m.getStatus()))
+                .forEach(m -> fix.accept(m.getJournalEntryRef(), "credit memo " + m.getCreditMemoNumber()));
+        log.info("[O2C] Reconciled cancelled-document journals by {}: withdrawn={} reversed={}", username, withdrawn, reversed);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("withdrawnJournals", withdrawn);
+        out.put("reversedJournals", reversed);
+        return out;
     }
 
     private String resolveAccountCode(String preferredCode, Account.AccountType fallbackType) {
@@ -769,7 +894,11 @@ public class OrderToCashServiceImpl implements OrderToCashService {
     }
 
     private String normalizeCurrency(String c) {
-        return (c != null && !c.isBlank()) ? c.trim().toUpperCase() : "INR";
+        String cur = (c != null && !c.isBlank()) ? c.trim().toUpperCase() : "INR";
+        if (!cur.matches("[A-Z]{3}")) {
+            throw new IllegalArgumentException("Currency must be a 3-letter ISO code, got: " + c);
+        }
+        return cur;
     }
 
     private String trimOrNull(String s) {

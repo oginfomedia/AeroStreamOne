@@ -21,9 +21,12 @@ salesApi.interceptors.request.use(
 salesApi.interceptors.response.use(
   (response) => response,
   (error) => {
+    // sales-service errors are ApiResponse(code, text): message holds a code like "CONFLICT" and
+    // data holds the readable reason — show the reason when there is one.
+    const body = error.response?.data;
     const message =
-      error.response?.data?.message ||
-      error.response?.data?.data ||
+      (typeof body?.data === 'string' && body.data.trim() ? body.data : null) ||
+      body?.message ||
       'Sales service error. Check if sales-service is running on port 8091.';
     if (error.response?.status !== 401) toast.error(message);
     return Promise.reject(error);

@@ -218,8 +218,11 @@ services:
   reporting-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: reporting-service}}
+    # 96m Metaspace was too small: the Aerospace KPI request (6 downstream REST clients) crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reporting_db
     ports:
       - "8088:8088"
@@ -251,8 +254,11 @@ services:
   finance-service:
     <<: *service
     build: {context: ./backend, args: {SERVICE: finance-service}}
+    # 96m Metaspace was too small: http-nio-8092-Acceptor crashed with OutOfMemoryError: Metaspace
+    deploy: *large-service-deploy
     environment:
       <<: *service-env
+      JAVA_TOOL_OPTIONS: *large-service-jvm
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/finance_db
     ports:
       - "8092:8092"

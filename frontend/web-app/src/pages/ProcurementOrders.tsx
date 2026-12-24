@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { ShoppingCart, Plus, RefreshCw, Trash2, Edit3, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Globe, Lock, Download, FileText, Truck, CheckCircle2 } from 'lucide-react';
+import { ShoppingCart, Plus, RefreshCw, Trash2, Edit3, ChevronDown, ChevronRight, AlertTriangle, ShieldCheck, Globe, Lock, Download, FileText, Truck, CheckCircle2, Search, X } from 'lucide-react';
+import { SearchableSelect } from '../components/SearchableSelect';
 import toast from 'react-hot-toast';
 import procurementApi from '../api/procurementAxios';
 import api from '../api/axios';
@@ -11,7 +12,7 @@ import { ReceiptModal } from '../components/ReceiptModal';
 import { POReceiptDocument } from '../components/POReceiptDocument';
 import { Part, isPurchasable, MaterialReceipt } from '../types/inventory';
 import { useAuth } from '../context/AuthContext';
-import { CAN_MANAGE_PROCUREMENT, CAN_APPROVE_PROCUREMENT, CAN_MANAGE_PARTS, hasAnyRole } from '../utils/permissions';
+import { CAN_MANAGE_PROCUREMENT, CAN_APPROVE_PROCUREMENT, CAN_MANAGE_PARTS, CAN_VIEW_EXPORT_LICENCES, hasAnyRole } from '../utils/permissions';
 import { numVal, parseNum } from '../utils/numberInput';
 
 type POLineItemForm = Omit<POLineItemDTO, 'quantity' | 'unitPrice'> & {
@@ -24,6 +25,9 @@ const ProcurementOrders = () => {
   const canManage = hasAnyRole(user?.roles, CAN_MANAGE_PROCUREMENT);
   const canApprove = hasAnyRole(user?.roles, CAN_APPROVE_PROCUREMENT);
   const canReceiveMaterial = hasAnyRole(user?.roles, CAN_MANAGE_PARTS);
+  // STORE_KEEPER reaches this page read-only; it has no access to PRs or export licences,
+  // so those calls are skipped (procurementApi toasts every 403).
+  const canViewLicences = hasAnyRole(user?.roles, CAN_VIEW_EXPORT_LICENCES);
   const [orders, setOrders] = useState<PurchaseOrderResponse[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [parts, setParts] = useState<Part[]>([]);
@@ -41,6 +45,7 @@ const ProcurementOrders = () => {
   const [selectedPOForReceipt, setSelectedPOForReceipt] = useState<PurchaseOrderResponse | null>(null);
   const [orgProfile, setOrgProfile] = useState<OrganizationProfile | null>(null);
   const [activeTab, setActiveTab] = useState<'orders' | 'licences'>('orders');
+  const [poSearch, setPoSearch] = useState('');
   const [exportLicences, setExportLicences] = useState<ExportLicence[]>([]);
   const [showLicenceModal, setShowLicenceModal] = useState(false);
   const [editingLicence, setEditingLicence] = useState<ExportLicence | null>(null);
@@ -108,8 +113,8 @@ const ProcurementOrders = () => {
         procurementApi.get('/purchase-orders'),
         api.get('/inventory'),
         procurementApi.get('/organization-profile'),
-        procurementApi.get('/purchase-requisitions'),
-        procurementApi.get('/purchase-orders/export-licences'),
+        canManage ? procurementApi.get('/purchase-requisitions') : Promise.reject(new Error('skipped')),
+        canViewLicences ? procurementApi.get('/purchase-orders/export-licences') : Promise.reject(new Error('skipped')),
       ]);
 
       // Separate call so a store-side failure never blocks the PO list itself.
@@ -143,7 +148,7 @@ const ProcurementOrders = () => {
   }, []);
 
   useEffect(() => {
-    if (state?.prefillItems && state.prefillItems.length > 0) {
+    if (canManage && state?.prefillItems && state.prefillItems.length > 0) {
       setItems(state.prefillItems.map(i => ({ skuCode: i.skuCode, quantity: i.quantity, unitPrice: '', uom: 'PCS' })));
       setShowModal(true);
       if (state.woNumber) {
@@ -508,12 +513,38 @@ const ProcurementOrders = () => {
     orders.find(o => o.status !== 'CANCELLED' &&
       o.items.some(i => i.replacementForNcrNumber === ncrNumber));
 
+  // PO list search: matches PO no., supplier, status, WO, SKU and item name; every typed
+  // word must match. PO numbers / suppliers that START with the text are listed first.
+  const visibleOrders = (() => {
+    const q = poSearch.trim().toLowerCase();
+    if (!q) return orders;
+    const partName = new Map(parts.map(p => [p.serialNumber, p.name]));
+    const tokens = q.split(/\s+/);
+    return orders
+      .map(o => {
+        const head = `${o.poNumber} ${o.supplierName ?? ''}`.toLowerCase();
+        const hay = [
+          head, o.status, o.sourceWoNumber, o.exportLicenceNumber, o.remarks,
+          ...(o.items ?? []).flatMap(i => [i.skuCode, partName.get(i.skuCode)]),
+        ].filter(Boolean).join(' ').toLowerCase();
+        if (!tokens.every(t => hay.includes(t))) return null;
+        const score = o.poNumber.toLowerCase().startsWith(q) || (o.supplierName ?? '').toLowerCase().startsWith(q) ? 0
+          : head.includes(q) ? 1 : 2;
+        return { o, score };
+      })
+      .filter((x): x is { o: PurchaseOrderResponse; score: number } => x !== null)
+      .sort((a, b) => a.score - b.score)
+      .map(x => x.o);
+  })();
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Purchase Orders</h1>
-          <p className="text-slate-500 text-sm font-medium mt-1">Draft and track supplier orders</p>
+          <p className="text-slate-500 text-sm font-medium mt-1">
+            {canManage ? 'Draft and track supplier orders' : 'View supplier orders and record material receipts (read-only)'}
+          </p>
         </div>
         <div className="flex gap-3">
           <div className="flex bg-slate-100 p-1 rounded-xl">
@@ -521,10 +552,12 @@ const ProcurementOrders = () => {
               className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all ${activeTab === 'orders' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
               Purchase Orders ({orders.length})
             </button>
+            {canViewLicences && (
             <button onClick={() => setActiveTab('licences')}
               className={`px-3 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'licences' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}`}>
               <Globe size={13} /> Export Licences ({exportLicences.length})
             </button>
+            )}
           </div>
           <button
             onClick={fetchData}
@@ -652,6 +685,29 @@ const ProcurementOrders = () => {
         </div>
       ) : (
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+        <div className="p-4 border-b border-slate-100 flex items-center gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={poSearch}
+              onChange={e => setPoSearch(e.target.value)}
+              placeholder="Search PO no., supplier, item / SKU, status, WO..."
+              className="w-full pl-9 pr-9 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            />
+            {poSearch && (
+              <button type="button" onClick={() => setPoSearch('')} title="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          {poSearch && (
+            <span className="text-xs font-bold text-slate-400">
+              {visibleOrders.length} of {orders.length}
+            </span>
+          )}
+        </div>
         <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase text-xs tracking-wider">
@@ -665,7 +721,7 @@ const ProcurementOrders = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {orders.map(order => {
+            {visibleOrders.map(order => {
               const hasQaOutcome = order.items?.some(i => (i.acceptedQuantity ?? 0) > 0 || (i.rejectedQuantity ?? 0) > 0);
               const isExpanded = expandedId === order.id;
               return (
@@ -979,12 +1035,14 @@ const ProcurementOrders = () => {
               </React.Fragment>
               );
             })}
-            {orders.length === 0 && !loading && (
+            {visibleOrders.length === 0 && !loading && (
               <tr>
                 <td colSpan={6} className="px-6 py-12 text-center text-slate-500">
                   <ShoppingCart className="w-12 h-12 mx-auto text-slate-300 mb-3" />
                   <p className="font-medium">No purchase orders found</p>
-                  <p className="text-sm mt-1">Draft a new PO to get started.</p>
+                  <p className="text-sm mt-1">
+                    {orders.length > 0 ? `Nothing matches "${poSearch}".` : 'Draft a new PO to get started.'}
+                  </p>
                 </td>
               </tr>
             )}
@@ -1009,31 +1067,41 @@ const ProcurementOrders = () => {
                                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-semibold text-slate-700 mb-1.5">Purchase Requisition</label>
-                    <select required value={purchaseRequisitionId} onChange={e => setPurchaseRequisitionId(Number(e.target.value))}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
-                      <option value="" disabled>Select an approved PR...</option>
-                      {availablePrs.map(pr => (
-                        <option key={pr.id} value={pr.id}>{pr.prNumber} — {pr.partName} (qty {pr.quantityNeeded})</option>
-                      ))}
-                      {editingPO?.sourcePurchaseRequisitionId && !availablePrs.some(pr => pr.id === editingPO.sourcePurchaseRequisitionId) && (
-                        <option value={editingPO.sourcePurchaseRequisitionId}>Current PR (already linked)</option>
-                      )}
-                    </select>
+                    <SearchableSelect<number>
+                      required
+                      value={purchaseRequisitionId}
+                      onChange={v => setPurchaseRequisitionId(v)}
+                      placeholder="Select an approved PR..."
+                      emptyText="No approved PR matches"
+                      options={[
+                        ...availablePrs.map(pr => ({
+                          value: pr.id,
+                          label: `${pr.prNumber} — ${pr.partName} (qty ${pr.quantityNeeded})`,
+                          keywords: pr.skuCode ?? '',
+                        })),
+                        ...(editingPO?.sourcePurchaseRequisitionId && !availablePrs.some(pr => pr.id === editingPO.sourcePurchaseRequisitionId)
+                          ? [{ value: editingPO.sourcePurchaseRequisitionId, label: 'Current PR (already linked)' }]
+                          : []),
+                      ]}
+                    />
                     <p className="text-[10px] text-slate-400 mt-1">PUR-BR-002: every PO must trace back to an approved PR.</p>
                   </div>
                   <div>
                     <label className="block text-sm font-semibold text-slate-700 mb-1.5">Supplier</label>
-                    <select required value={supplierId} onChange={e => setSupplierId(Number(e.target.value))}
-                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all">
-                      <option value="" disabled>Select a supplier...</option>
-                      {/* Deactivated suppliers can't take new orders — keep only the one already on a PO being edited */}
-                      {/* Suspended suppliers stay listed but disabled, so users see why they can't be picked */}
-                      {suppliers.filter(s => s.active || s.id === supplierId).map(s => (
-                        <option key={s.id} value={s.id} disabled={s.aslSuspended && s.id !== supplierId}>
-                          {s.name} ({s.vendorCode}){!s.active ? ' (deactivated)' : ''}{s.aslSuspended ? ' (suspended – quality risk)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                    {/* Deactivated suppliers can't take new orders — keep only the one already on a PO being edited */}
+                    {/* Suspended suppliers stay listed but disabled, so users see why they can't be picked */}
+                    <SearchableSelect<number>
+                      required
+                      value={supplierId}
+                      onChange={v => setSupplierId(v)}
+                      placeholder="Select a supplier..."
+                      emptyText="No supplier matches"
+                      options={suppliers.filter(s => s.active || s.id === supplierId).map(s => ({
+                        value: s.id,
+                        label: `${s.name} (${s.vendorCode})${!s.active ? ' (deactivated)' : ''}${s.aslSuspended ? ' (suspended – quality risk)' : ''}`,
+                        disabled: s.aslSuspended && s.id !== supplierId,
+                      }))}
+                    />
                   </div>
                 </div>
                 <div>
@@ -1189,16 +1257,22 @@ const ProcurementOrders = () => {
                       return (
                       <div key={idx} className="flex gap-3 items-start p-3 bg-slate-50 rounded-xl border border-slate-200">
                         <div className="flex-1">
-                          <select required value={item.skuCode}
-                            onChange={e => handleItemChange(idx, 'skuCode', e.target.value)}
-                            className={`w-full px-3 py-2 text-sm bg-white border rounded-lg focus:outline-none focus:border-blue-500 ${unresolvedSku ? 'border-red-300' : 'border-slate-200'}`}>
-                            <option value="" disabled>Select an item...</option>
-                            {parts.filter(p => isPurchasable(p) || p.serialNumber === item.skuCode).map(p => (
-                              <option key={p.id} value={p.serialNumber}>{p.name} ({p.serialNumber})</option>
-                            ))}
-                            {/* Keep a prefilled/legacy SKU visible even if it's not a known part, so it's obvious it needs fixing */}
-                            {unresolvedSku && <option value={item.skuCode}>⚠ Unknown SKU: {item.skuCode}</option>}
-                          </select>
+                          {/* Keep a prefilled/legacy SKU visible even if it's not a known part, so it's obvious it needs fixing */}
+                          <SearchableSelect<string>
+                            required
+                            value={item.skuCode}
+                            onChange={v => handleItemChange(idx, 'skuCode', v)}
+                            placeholder="Select an item..."
+                            emptyText="No item matches"
+                            inputClassName={`w-full px-3 py-2 text-sm bg-white border rounded-lg text-left ${unresolvedSku ? 'border-red-300' : 'border-slate-200'}`}
+                            options={[
+                              ...parts.filter(p => isPurchasable(p) || p.serialNumber === item.skuCode).map(p => ({
+                                value: p.serialNumber,
+                                label: `${p.name} (${p.serialNumber})`,
+                              })),
+                              ...(unresolvedSku ? [{ value: item.skuCode, label: `⚠ Unknown SKU: ${item.skuCode}` }] : []),
+                            ]}
+                          />
                           {unresolvedSku && (
                             <p className="text-[10px] text-red-500 font-bold mt-1">
                               This SKU doesn't match any item in Inventory — GRN receipt will fail. Pick a real item.

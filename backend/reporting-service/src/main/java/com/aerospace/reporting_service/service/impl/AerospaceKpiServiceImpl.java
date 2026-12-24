@@ -57,6 +57,7 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
         List<Map<String, Object>> ncrs = kpiClient.getNcrs();
         List<Map<String, Object>> plants = kpiClient.getPlants();
         List<Map<String, Object>> customerInvoices = kpiClient.getCustomerInvoices();
+        Fx fx = new Fx(resolveBaseCurrency(kpiClient.getOrganizations()), kpiClient.getExchangeRates());
 
         // Discover filter dropdown options
         Set<String> availablePrograms = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -147,29 +148,41 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
         BigDecimal contractBookings = BigDecimal.ZERO;
         BigDecimal contractBacklog = BigDecimal.ZERO;
         BigDecimal contractBilled = BigDecimal.ZERO;
-        Map<String, Map<String, Object>> contractsByProgram = new HashMap<>();
+        // A program can carry several contracts: keep all of them (a single map entry lost all but one).
+        Map<String, List<Map<String, Object>>> contractsByProgram = new HashMap<>();
 
+        Set<String> matchingContractNums = new HashSet<>();
         for (Map<String, Object> c : contracts) {
             String pCode = str(c.get("programCode"));
             if (progFilter != null && !pCode.equalsIgnoreCase(progFilter)) continue;
 
-            contractsByProgram.put(pCode.toUpperCase(), c);
+            String cNum = str(c.get("contractNumber"));
+            if (!cNum.isBlank()) matchingContractNums.add(cNum.toUpperCase());
+            contractsByProgram.computeIfAbsent(pCode.toUpperCase(), k -> new ArrayList<>()).add(c);
             LocalDate cDate = parseDate(c.get("startDate"));
+            String cCur = str(c.get("currency"));
             if (cDate == null || (!cDate.isBefore(start) && !cDate.isAfter(end))) {
-                contractBookings = contractBookings.add(bd(c.get("totalContractValue")));
+                contractBookings = contractBookings.add(fx.toBase(bd(c.get("totalContractValue")), cCur, cDate, "contract " + cNum));
             }
             if (c.get("evm") instanceof Map<?, ?> evm) {
-                contractBacklog = contractBacklog.add(bd(evm.get("remainingBacklog")));
-                contractBilled = contractBilled.add(bd(evm.get("billedAmount")));
+                contractBacklog = contractBacklog.add(fx.toBase(bd(evm.get("remainingBacklog")), cCur, null, "contract " + cNum));
+                contractBilled = contractBilled.add(fx.toBase(bd(evm.get("billedAmount")), cCur, null, "contract " + cNum));
             }
         }
 
         BigDecimal invoiceBillings = BigDecimal.ZERO;
         for (Map<String, Object> inv : customerInvoices) {
             if ("CANCELLED".equals(str(inv.get("status")))) continue;
+            // Milestone invoices (numbered with the milestone's CINV ref) are already counted in contractBilled.
+            if (str(inv.get("invoiceNumber")).toUpperCase().startsWith("CINV")) continue;
+            if (progFilter != null) {
+                String invCtr = str(inv.get("contractNumber")).toUpperCase();
+                if (invCtr.isBlank() || !matchingContractNums.contains(invCtr)) continue;
+            }
             LocalDate invDate = parseDate(inv.get("invoiceDate"));
             if (invDate == null || (!invDate.isBefore(start) && !invDate.isAfter(end))) {
-                invoiceBillings = invoiceBillings.add(bd(inv.get("totalAmount")));
+                invoiceBillings = invoiceBillings.add(fx.toBase(bd(inv.get("totalAmount")), str(inv.get("currency")), invDate,
+                        "invoice " + str(inv.get("invoiceNumber"))));
             }
         }
 
@@ -266,7 +279,14 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
         BigDecimal reworkEstimate = BigDecimal.valueOf(openNcrs * 250L + ncrRejectedQty * 45L);
         BigDecimal copq = scrapCost.add(reworkEstimate).setScale(2, RoundingMode.HALF_UP);
 
-        List<WorkOrderFact> wos = workOrderFactRepository.findAll();
+        List<WorkOrderFact> wos = workOrderFactRepository.findAll().stream()
+                .filter(w -> plantFilter == null || plantFilter.equalsIgnoreCase(str(w.getLocation())))
+                .filter(w -> {
+                    LocalDate refDate = w.getCompletedAt() != null ? w.getCompletedAt().toLocalDate()
+                            : (w.getCreatedAt() != null ? w.getCreatedAt().toLocalDate() : null);
+                    return refDate == null || (!refDate.isBefore(winStart) && !refDate.isAfter(winEnd));
+                })
+                .toList();
         double avgMroDays = wos.stream()
                 .filter(w -> w.getDaysToComplete() != null)
                 .mapToLong(WorkOrderFact::getDaysToComplete)
@@ -394,7 +414,7 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
 
         List<ProgramKpiItem> programBreakdown = new ArrayList<>();
         for (String pk : allProgKeys) {
-            Map<String, Object> c = contractsByProgram.get(pk);
+            List<Map<String, Object>> progContracts = contractsByProgram.getOrDefault(pk, List.of());
             List<Map<String, Object>> ordList = ordersByProgram.getOrDefault(pk, List.of());
 
             BigDecimal pWip = BigDecimal.ZERO;
@@ -405,19 +425,30 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
                 pAct = pAct.add(bd(o.get("totalActualCost")));
                 pVar = pVar.add(bd(o.get("costVariance")));
             }
-            BigDecimal cVal = c != null ? bd(c.get("totalContractValue")) : BigDecimal.ZERO;
+            BigDecimal cVal = BigDecimal.ZERO;
             BigDecimal bLog = BigDecimal.ZERO;
-            BigDecimal cpi = BigDecimal.ONE;
-            BigDecimal spi = BigDecimal.ONE;
-            if (c != null && c.get("evm") instanceof Map<?, ?> evm) {
-                bLog = bd(evm.get("remainingBacklog"));
-                cpi = bd(evm.get("cpi"));
-                spi = bd(evm.get("spi"));
+            BigDecimal sumBcwp = BigDecimal.ZERO, sumBcws = BigDecimal.ZERO, sumAcwp = BigDecimal.ZERO;
+            List<String> contractNums = new ArrayList<>();
+            for (Map<String, Object> c : progContracts) {
+                String cn = str(c.get("contractNumber"));
+                String cCur = str(c.get("currency"));
+                String what = "contract " + cn;
+                cVal = cVal.add(fx.toBase(bd(c.get("totalContractValue")), cCur, null, what));
+                if (!cn.isBlank()) contractNums.add(cn);
+                if (c.get("evm") instanceof Map<?, ?> evm) {
+                    bLog = bLog.add(fx.toBase(bd(evm.get("remainingBacklog")), cCur, null, what));
+                    sumBcwp = sumBcwp.add(fx.toBase(bd(evm.get("bcwp")), cCur, null, what));
+                    sumBcws = sumBcws.add(fx.toBase(bd(evm.get("bcws")), cCur, null, what));
+                    sumAcwp = sumAcwp.add(fx.toBase(bd(evm.get("acwp")), cCur, null, what));
+                }
             }
+            // Program-level EVM indices roll up from the summed values (same formula as each contract).
+            BigDecimal cpi = sumAcwp.signum() > 0 ? sumBcwp.divide(sumAcwp, 3, RoundingMode.HALF_UP) : BigDecimal.ONE;
+            BigDecimal spi = sumBcws.signum() > 0 ? sumBcwp.divide(sumBcws, 3, RoundingMode.HALF_UP) : BigDecimal.ONE;
 
             programBreakdown.add(ProgramKpiItem.builder()
                     .programCode(pk)
-                    .contractNumber(c != null ? str(c.get("contractNumber")) : null)
+                    .contractNumber(contractNums.isEmpty() ? null : String.join(", ", contractNums))
                     .orderCount(ordList.size())
                     .wipValue(pWip.setScale(2, RoundingMode.HALF_UP))
                     .actualCost(pAct.setScale(2, RoundingMode.HALF_UP))
@@ -434,6 +465,8 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
                 .toDate(end)
                 .programFilter(progFilter != null ? progFilter : "ALL")
                 .plantFilter(plantFilter != null ? plantFilter : "ALL")
+                .reportingCurrency(fx.base)
+                .currencyWarnings(new ArrayList<>(fx.warnings))
                 .availablePrograms(new ArrayList<>(availablePrograms))
                 .availablePlants(new ArrayList<>(availablePlants))
                 .otifPercent(round1(otifPercent))
@@ -518,5 +551,75 @@ public class AerospaceKpiServiceImpl implements AerospaceKpiService {
 
     private double round1(double v) {
         return Math.round(v * 10.0) / 10.0;
+    }
+
+    // ── Currency handling ───────────────────────────────────────────────
+    static final String DEFAULT_BASE_CURRENCY = "INR";
+
+    /** Base currency of the first active organisation, else the finance default (INR). */
+    static String resolveBaseCurrency(List<Map<String, Object>> orgs) {
+        if (orgs != null) {
+            for (Map<String, Object> o : orgs) {
+                Object active = o.get("activeStatus");
+                String cur = o.get("baseCurrency") != null ? String.valueOf(o.get("baseCurrency")).trim().toUpperCase() : "";
+                if (!cur.isEmpty() && (active == null || Boolean.TRUE.equals(active) || "true".equalsIgnoreCase(String.valueOf(active)))) {
+                    return cur;
+                }
+            }
+        }
+        return DEFAULT_BASE_CURRENCY;
+    }
+
+    /**
+     * Converts amounts to the reporting currency with finance's exchange-rate table
+     * (1 from = rate to; latest rate effective on/before the document date, inverse pair as fallback).
+     * Without a usable rate the amount is left out and a warning is reported — never summed unconverted.
+     */
+    static final class Fx {
+        final String base;
+        final List<Map<String, Object>> rates;
+        final Set<String> warnings = new LinkedHashSet<>();
+
+        Fx(String base, List<Map<String, Object>> rates) {
+            this.base = base;
+            this.rates = rates != null ? rates : List.of();
+        }
+
+        BigDecimal toBase(BigDecimal amount, String currency, LocalDate asOf, String what) {
+            if (amount == null || amount.signum() == 0) return BigDecimal.ZERO;
+            String cur = currency == null || currency.isBlank() ? base : currency.trim().toUpperCase();
+            if (cur.equals(base)) return amount;
+            LocalDate date = asOf != null ? asOf : LocalDate.now();
+            BigDecimal direct = rate(cur, base, date);
+            if (direct != null) return amount.multiply(direct).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal inverse = rate(base, cur, date);
+            if (inverse != null && inverse.signum() > 0) return amount.divide(inverse, 2, RoundingMode.HALF_UP);
+            warnings.add("No exchange rate " + cur + "->" + base + " on/before " + date + ": " + what + " excluded");
+            return BigDecimal.ZERO;
+        }
+
+        private BigDecimal rate(String from, String to, LocalDate date) {
+            BigDecimal best = null;
+            LocalDate bestDate = null;
+            for (Map<String, Object> r : rates) {
+                if (!from.equalsIgnoreCase(String.valueOf(r.get("fromCurrency"))) || !to.equalsIgnoreCase(String.valueOf(r.get("toCurrency")))) continue;
+                LocalDate eff = parseLocalDate(r.get("effectiveDate"));
+                if (eff == null || eff.isAfter(date)) continue;
+                if (bestDate == null || eff.isAfter(bestDate)) {
+                    bestDate = eff;
+                    best = r.get("rate") != null ? new BigDecimal(String.valueOf(r.get("rate"))) : null;
+                }
+            }
+            return best;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static LocalDate parseLocalDate(Object v) {
+            if (v == null) return null;
+            if (v instanceof List<?> l && l.size() >= 3) {
+                return LocalDate.of(((Number) l.get(0)).intValue(), ((Number) l.get(1)).intValue(), ((Number) l.get(2)).intValue());
+            }
+            try { return LocalDate.parse(String.valueOf(v).substring(0, 10)); } catch (Exception e) { return null; }
+        }
     }
 }
